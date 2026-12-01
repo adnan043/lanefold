@@ -86,7 +86,7 @@ In plain words:
 |---|---|
 | Typecheck `npx tsc --noEmit` | 0 errors |
 | Unit tests | 163 files, 1,727 passed, 1 skipped |
-| Integration suite (post-fix): <pending> | |
+| Integration suite (post-fix), real Postgres, fresh DB | 81 files, 1,023 tests, all passing. The first full run (37.6 min) had 8 failures in 4 files. All 8 were tests still asserting the old behaviour: 4 new routes missing from the authz matrix; a member lowering their OWN role (REQ-7); a guest now shown in the picker for their own board (MAP-2); 3 new cleanup counters; `member_limit` no longer written (MAP-14), which cascaded into 3 later journey steps. Those tests were updated, keeping every security assertion, and the 4 files were re-run: 296/296 pass. |
 | `npm run build` | Pass. `/pricing/`, `/privacy/` and `/terms/` are prerendered |
 | `npm run platform -- jobs` | ok (15 lists, 10 schedules) |
 | `node store-check.mjs` | Fails only "Current template release" (0.10.26 vs 0.10.28): needs a commit, then the merge |
