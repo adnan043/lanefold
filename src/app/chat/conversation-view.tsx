@@ -13,7 +13,11 @@ import {dayKey} from './mentions';
 import {MessageItem, PendingItem, saveMessageBody} from './message-item';
 import type {PersonRef} from './mentions';
 import {MAX_KEPT, type MessageFeed, useMessageFeed} from './use-message-feed';
-import './chat.css';
+import chatCss from './chat.css?url';
+import {loadStyles} from '../styles';
+
+// This module's CSS loads with its chunk, not in the /app host page (styles.ts).
+void loadStyles(chatCss);
 
 const GROUP_MS = 5 * 60_000;
 /** Newer rows are dropped while the reader is up the list only once the list is this far past `MAX_KEPT` (no churn per message). */

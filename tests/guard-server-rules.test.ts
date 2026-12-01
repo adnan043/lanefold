@@ -151,6 +151,7 @@ describe('server guard: queries', () => {
   const EMAIL_SELECT_ALLOWED: Record<string, string> = {
     'src/server/jobs/notification-email.ts': 'the opt-in recipient\'s OWN address, read at send time and handed to the mail sender only; never stored, logged or returned',
     'src/server/routes/members.ts': 'member directory: selected only to build maskEmail(), shown to admins+ (never the full address)',
+    'src/server/routes/account-export.ts': 'PRIV-4 data export: the signed-in person\'s OWN row (where id = viewer), returned only to them',
     'src/server/routes/user-search.ts': 'admin Users list (site:user:read): full address only to the site owner or the user themselves, maskEmail() for every other admin, as the template\'s /admin/users does',
   };
   it('no email selected in a Prisma select (another person\'s address never leaves the server)', () => {
@@ -168,12 +169,18 @@ describe('server guard: environment, logs, timers', () => {
     const hits = unlisted(scan(/console\.\w+\(/, (rel, text, m) => /secret|token|password|passwd|apikey|api_key|siteKey|jwt|cookie|authorization|\bemail\b/i.test(callText(text, m.index! + m[0].length - 1))), {
       'src/server/jobs/notification-email.ts': 'only the word "email" in the log tag; logs a user id and a result kind, never an address',
       'src/server/jobs/invite-email.ts': 'only the word "email" in the log tag; logs invite ids and status codes, never an address or token',
+      'src/server/jobs/morning-digest.ts': 'only the word "email" in the message; logs a count, a user id and a result kind, never an address',
     });
     expect(hits).toEqual([]);
   });
 
   it('no setTimeout / setInterval for later work (send a job)', () => {
-    expect(scan(/\bset(?:Timeout|Interval)\s*\(/)).toEqual([]);
+    expect(
+      unlisted(scan(/\bset(?:Timeout|Interval)\s*\(/), {
+        'src/server/app.ts': 'the /health database probe races a short timeout inside the request (cleared after), not later work',
+        'src/server/jobs/morning-digest.ts': 'the bounded wait (1 s, 3 s) between mail retries INSIDE one job run, under its deadline; not later work',
+      }),
+    ).toEqual([]);
   });
 });
 
@@ -186,6 +193,8 @@ describe('server guard: route guards', () => {
     'src/server/routes/public-board.ts:GET /public/boards/:token': 'public read-only board: the unguessable hashed share token in the where is the capability; no viewer is read',
     'src/server/routes/billing.ts:GET /billing/public-plans': 'public pricing page data: plan limits and catalogue amounts only, cached, no viewer read, price keys stripped',
     'src/server/routes/site.ts:GET /': 'the public brand (name, logo), re-projected field by field',
+    'src/server/routes/email-unsubscribe.ts:GET /email/unsubscribe': 'one-click unsubscribe (RFC 8058): the HMAC-signed token is the capability; reads only on/off, never an address',
+    'src/server/routes/email-unsubscribe.ts:POST /email/unsubscribe': 'one-click unsubscribe (RFC 8058) posted by mail providers with no session: the signed token can only switch email OFF',
   };
 
   type Route = {rel: string; id: string; head: string; line: number};

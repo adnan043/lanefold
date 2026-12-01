@@ -58,7 +58,7 @@ export function Body({
           <Link
             key={i}
             to={
-              `/b/${refs![part.number]!.boardId}/c/${refs![part.number]!.id}` as never
+              `/b/${refs![part.number]!.boardId}/c/${refs![part.number]!.id}`
             }
             className="chat-card-number"
             title={refs![part.number]!.title}

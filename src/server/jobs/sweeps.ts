@@ -5,6 +5,8 @@ import {forgetEntitlements, startGraceForWorkspaces} from '../entitlements';
 import {cutoff, DEFAULT_RETENTION, DELETE_BATCH, keepDays, MAX_DELETE_BATCHES, MAX_PAGES, nextCursor, PAGE_SIZE} from './logic';
 
 const UPLOAD_BATCH = 25;
+/** A bigger plan than `p` can be bought (entitlements.ts UPGRADABLE, the same rule): grace only applies then (REQ-8). */
+const UPGRADABLE = Prisma.sql`EXISTS (SELECT 1 FROM plan_limits u WHERE u.rank > p.rank AND u.price_key_monthly <> '')`;
 const UPLOAD_BATCHES = 4;
 /** Rows per delete for sign-in housekeeping (small rows on their own time index). */
 const SESSION_BATCH = 5000;
@@ -40,7 +42,7 @@ export async function sweepEndedMemberships(db: PrismaClient): Promise<{moved: n
       // The plan falls to the HIGHEST plan another membership still grants (an older, lower subscription cancelled at
       // period end still has paid days left), as in applyWorkspacePlan (payments-hooks.ts); to free only with none.
       const moves = await db.$queryRaw<{id: number; from_plan: string; to_plan: string}[]>`
-        UPDATE workspaces w SET plan = t.to_plan, member_limit = pl.max_members
+        UPDATE workspaces w SET plan = t.to_plan
         FROM (
           SELECT r.id, r.plan AS from_plan, COALESCE((
             SELECT p.plan FROM memberships m JOIN plan_limits p ON p.price_key_monthly = m.price_key AND p.price_key_monthly <> ''
@@ -94,9 +96,9 @@ export async function sweepGrace(db: PrismaClient): Promise<{checked: number}> {
       WHERE w.id > ${cursor}
         AND (
           (s.billing_mode = 'PAID' AND w.grace_until IS NULL
-            AND w.member_count > p.max_members)
+            AND w.member_count > p.max_members AND ${UPGRADABLE})
           OR (w.grace_until IS NOT NULL
-            AND (s.billing_mode = 'FREE_FOR_ALL' OR w.member_count <= p.max_members)))
+            AND (s.billing_mode = 'FREE_FOR_ALL' OR w.member_count <= p.max_members OR NOT ${UPGRADABLE})))
       ORDER BY w.id LIMIT ${PAGE_SIZE}`;
     if (rows.length) {
       const ids = rows.map(r => r.id);
@@ -111,12 +113,65 @@ export async function sweepGrace(db: PrismaClient): Promise<{checked: number}> {
   return {checked};
 }
 
+/**
+ * Retention of the history tables (DATA-4 / PRIV-8). Each may be set in `background.json` (`old-data-cleanup` data:
+ * `activityDays`, `auditDays`, `boardExitDays`; 7 to 3650 days, `keepDays`):
+ *  - `activity` (card and board history): 400 days, a year of history plus a margin;
+ *  - `audit_events` (security log: actor ids, IP hashes, the workspace audit log): 365 days; the short-window limits
+ *    counted in it (invite-token misses, board invite lookups, exports: an hour at most) are never affected;
+ *  - `card_board_exits` (only read by a board's delta poll for `rev > since`): 30 days. A tab that has not polled for
+ *    a month reloads the board anyway (its delta is far past the change cap), so nothing it needs is gone.
+ */
+export const HISTORY_RETENTION = {activityDays: 400, auditDays: 365, boardExitDays: 30} as const;
+
+/**
+ * Deletes rows older than `before` from one history table, oldest first, at most MAX_DELETE_BATCHES × DELETE_BATCH a
+ * run (the rest goes on the next run). These tables have no `created_at` index; ids grow with time, so it finds the
+ * first row young enough to keep (a primary-key walk past only rows this run deletes) and deletes below that id.
+ */
+async function purgeOlderThan(
+  table: 'activity' | 'audit_events' | 'card_board_exits',
+  db: PrismaClient,
+  before: Date,
+): Promise<number> {
+  // Fixed statements per table (never a table name built from input).
+  const firstKept = (): Promise<{id: bigint}[]> =>
+    table === 'activity'
+      ? db.$queryRaw`SELECT id FROM activity WHERE created_at >= ${before} ORDER BY id LIMIT 1`
+      : table === 'audit_events'
+        ? db.$queryRaw`SELECT id FROM audit_events WHERE created_at >= ${before} ORDER BY id LIMIT 1`
+        : db.$queryRaw`SELECT id FROM card_board_exits WHERE created_at >= ${before} ORDER BY id LIMIT 1`;
+  const [keep] = await firstKept();
+  const below = keep ? Prisma.sql`AND id < ${keep.id}` : Prisma.empty;
+  const batch = (after: bigint): Promise<{id: bigint}[]> =>
+    table === 'activity'
+      ? db.$queryRaw`
+          WITH batch AS (SELECT id FROM activity WHERE id > ${after} AND created_at < ${before} ${below} ORDER BY id LIMIT ${DELETE_BATCH})
+          DELETE FROM activity WHERE id IN (SELECT id FROM batch) RETURNING id`
+      : table === 'audit_events'
+        ? db.$queryRaw`
+          WITH batch AS (SELECT id FROM audit_events WHERE id > ${after} AND created_at < ${before} ${below} ORDER BY id LIMIT ${DELETE_BATCH})
+          DELETE FROM audit_events WHERE id IN (SELECT id FROM batch) RETURNING id`
+        : db.$queryRaw`
+          WITH batch AS (SELECT id FROM card_board_exits WHERE id > ${after} AND created_at < ${before} ${below} ORDER BY id LIMIT ${DELETE_BATCH})
+          DELETE FROM card_board_exits WHERE id IN (SELECT id FROM batch) RETURNING id`;
+  let deleted = 0;
+  let after = 0n;
+  for (let i = 0; i < MAX_DELETE_BATCHES; i++) {
+    const rows = await batch(after);
+    deleted += rows.length;
+    for (const row of rows) if (row.id > after) after = row.id;
+    if (rows.length < DELETE_BATCH) break;
+  }
+  return deleted;
+}
+
 /** Daily: delete old expired/used invites, expired/revoked join links, old read and very old unread notifications and abandoned uploads, in bounded batches. */
 export async function cleanupOld(
   db: PrismaClient,
   data: unknown,
   now = Date.now(),
-): Promise<{invites: number; joinLinks: number; notifications: number; uploads: number; sessions: number}> {
+): Promise<{invites: number; joinLinks: number; notifications: number; uploads: number; sessions: number; activity: number; audit: number; boardExits: number}> {
   const d = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
   const inviteBefore = cutoff(now, keepDays(d.inviteDays, DEFAULT_RETENTION.inviteDays));
   const notifBefore = cutoff(now, keepDays(d.notificationDays, DEFAULT_RETENTION.notificationDays));
@@ -258,5 +313,9 @@ export async function cleanupOld(
         SELECT id FROM login_attempts WHERE created_at < ${attemptBefore} ORDER BY created_at LIMIT ${SESSION_BATCH})`;
     if (n < SESSION_BATCH) break;
   }
-  return {invites, joinLinks, notifications, uploads, sessions};
+  // History tables (HISTORY_RETENTION), each bounded like the rest.
+  const activity = await purgeOlderThan('activity', db, cutoff(now, keepDays(d.activityDays, HISTORY_RETENTION.activityDays)));
+  const auditRows = await purgeOlderThan('audit_events', db, cutoff(now, keepDays(d.auditDays, HISTORY_RETENTION.auditDays)));
+  const boardExits = await purgeOlderThan('card_board_exits', db, cutoff(now, keepDays(d.boardExitDays, HISTORY_RETENTION.boardExitDays)));
+  return {invites, joinLinks, notifications, uploads, sessions, activity, audit: auditRows, boardExits};
 }

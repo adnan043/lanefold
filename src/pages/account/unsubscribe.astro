@@ -1,0 +1,85 @@
+---
+/**
+ * Stop an opt-in email (notification emails or the morning digest) from the link in that email (`?t=`), WITHOUT
+ * signing in. PRERENDERED. A button press, not the page load, uses the token: email scanners open links too.
+ * The token is checked by `GET /site-api/email/unsubscribe` (which email it is) and used by its `POST`
+ * (src/server/routes/email-unsubscribe.ts); the mail client's own one-click button posts to the same route.
+ */
+import Base from '../../layouts/Base.astro';
+import {staticContext} from '../../server/page';
+
+export const prerender = true;
+
+const {site, viewer} = await staticContext(Astro.request);
+---
+
+<Base site={site} viewer={viewer} isStatic noindex secretInUrl title="Unsubscribe">
+  <main id="main" tabindex="-1" class="wrap auth-wrap section">
+    <div class="card auth-card">
+      <h1>Unsubscribe</h1>
+      <form id="unsubscribe-form" class="auth-form" novalidate>
+        <p class="muted" data-unsubscribe-what>Checking the link…</p>
+        <p class="notice" data-form-status hidden></p>
+        <button class="button" type="submit" disabled>Unsubscribe</button>
+      </form>
+      <p class="muted"><a href="/privacy/" data-astro-prefetch>Privacy policy</a></p>
+    </div>
+  </main>
+</Base>
+
+<script>
+  import {replaceWithMessage} from '../../lib/account';
+  import {bindForm, postJson} from '../../lib/form';
+  import {siteFetch} from '../../platform/browser';
+
+  const WHAT: Record<string, string> = {
+    notifications: 'Stop the notification emails about mentions and assignments.',
+    digest: 'Turn off the morning digest (in the app and by email).',
+    all: 'Stop every email from this site to this address (invites, notifications and the digest).',
+  };
+
+  // Client navigation (ClientRouter): runs on every `astro:page-load` while this is the page.
+  document.addEventListener('astro:page-load', async () => {
+    const form = document.querySelector<HTMLFormElement>('#unsubscribe-form');
+    if (!form) return;
+    const url = new URL(window.location.href);
+    const token = url.searchParams.get('t');
+    if (token) {
+      url.searchParams.delete('t');
+      window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}`);
+    }
+    if (!token || token.length > 60) {
+      replaceWithMessage(form, 'This link is not complete. Open it from the email again.');
+      return;
+    }
+    const path = `/site-api/email/unsubscribe?t=${encodeURIComponent(token)}`;
+    let check: {kind?: string; subscribed?: boolean} | null = null;
+    try {
+      const res = await siteFetch(path, {headers: {accept: 'application/json'}});
+      check = res.ok ? ((await res.json()) as {kind?: string; subscribed?: boolean}) : null;
+    } catch {
+      check = null;
+    }
+    if (!check || typeof check.kind !== 'string' || !(check.kind in WHAT)) {
+      replaceWithMessage(form, 'This unsubscribe link is not valid. You can switch emails off in Settings > Notifications after signing in.');
+      return;
+    }
+    if (check.subscribed === false) {
+      replaceWithMessage(form, 'You are already unsubscribed from these emails.');
+      return;
+    }
+    const what = form.querySelector<HTMLElement>('[data-unsubscribe-what]');
+    if (what) what.textContent = WHAT[check.kind]!;
+    const button = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+    if (button) button.disabled = false;
+    bindForm(form, {
+      rules: {},
+      pendingLabel: 'Unsubscribing…',
+      async submit() {
+        const {result} = await postJson(siteFetch, path, {});
+        if (result.ok) replaceWithMessage(form, result.message ?? 'Done. You are unsubscribed.');
+        return result;
+      },
+    });
+  });
+</script>

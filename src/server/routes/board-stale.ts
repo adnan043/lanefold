@@ -7,7 +7,7 @@ import {isStaleDays, type StaleDays} from '../../lib/stale';
 import {accessSelect, boardAccessGated, resolveAccess, workspaceReadOnly} from '../board-access-via';
 import {idOf, invalid, objectOf} from '../validation';
 import {boardReachable, notFound} from '../workspaces';
-import {noStore} from './boards';
+import {bumpRev, noStore} from './boards';
 
 /**
  * Stale card warning, the board's setting (the job is src/server/jobs/stale-cards.ts). Mounted ONCE at `/` in `app.ts`.
@@ -17,7 +17,7 @@ import {noStore} from './boards';
  *
  * Guards: validator, withViewer, requireAuth, withDb, then the board access (the visitor's workspace membership is IN
  * its query: another workspace's board is a 404) and board ADMIN (403). The write also refuses an archived board, a
- * read-only workspace (409); a personal Inbox is a 404 (the UPDATE's `where` excludes it). One conditional UPDATE with the workspace in its `where`.
+ * read-only workspace (409); a personal Inbox is a 404 (the UPDATE's `where` excludes it). One conditional UPDATE with the workspace in its `where`, the rev bump and an activity row, in one transaction.
  */
 
 const forbidden = (c: {json: (b: unknown, s: 403) => Response}) => c.json(problem('forbidden', 'You do not have access to this.'), 403);
@@ -54,11 +54,20 @@ export const boardStaleRoutes = new Hono()
     if (access.archived) return c.json(problem('board_archived', 'This board is archived.'), 409);
     if (await workspaceReadOnly(db, access.workspaceId, gated.graceUntil)) return c.json(problem('workspace_read_only', 'This workspace is read-only until its plan limits are fixed.'), 409);
     const {staleDays} = c.req.valid('json');
-    const {count} = await db.board.updateMany({
-      where: {id: boardId, workspaceId: access.workspaceId, archivedAt: null, inboxOf: null},
-      data: {staleDays},
+    const {workspaceId} = access;
+    // Like every other board write: the rev moves (another admin's open board sees the new setting) and an activity
+    // row says who changed it, in one transaction; nothing moves when the board went meanwhile (CODE-3).
+    const rev = await db.$transaction(async tx => {
+      const {count} = await tx.board.updateMany({
+        where: {id: boardId, workspaceId, archivedAt: null, inboxOf: null},
+        data: {staleDays},
+      });
+      if (count === 0) return null;
+      const next = await bumpRev(tx, boardId, workspaceId);
+      await tx.activity.create({data: {workspaceId, boardId, actorId: userId, kind: 'board.updated'}});
+      return next;
     });
-    if (count === 0) return notFound(c, 'board');
-    await audit(db, {actorUserId: userId, action: 'board.stale.set', target: ['board', boardId], meta: {workspaceId: access.workspaceId, staleDays}});
+    if (rev === null) return notFound(c, 'board');
+    await audit(db, {actorUserId: userId, action: 'board.stale.set', target: ['board', boardId], meta: {workspaceId, staleDays}});
     return c.json({staleDays});
   });

@@ -1,0 +1,18 @@
+board open (20 lanes x 500) | 200 | 68858 bytes | ms 302/163/154
+board rev | 200 | 28 bytes | ms 131/450/517
+changes, nothing new | 200 | 283 bytes | ms 548/193/89
+bulk 50 cards | 200 | ms 125 
+changes after bulk 50 | 200 | 22237 bytes | ms 142/390/402
+changes since 0 (truncated) | 200 | 282 bytes | ms 138/327/109
+lane cards page | 200 | 13180 bytes | ms 119/663/513
+export.json 10k cards | 200 | 2518098 bytes | ms 2638/3570/2331
+export.csv 10k cards | 200 | 1257137 bytes | ms 3649/5259/4626
+search "invoice" (20k cards) | 200 | 3482 bytes | ms 113/357/486
+search "zzqx" (no hit) | 200 | 54 bytes | ms 245/467/255
+my-day (50 boards) | 200 | 46809 bytes | ms 167/193/480
+chat pulse | 200 | 3255 bytes | ms 447/630/540
+messages newest page | 200 | 17660 bytes | ms 510/384/307
+messages deep page | 200 | 17342 bytes | ms 131/107/420
+notifications list | 200 | 4062 bytes | ms 430/316/145
+notifications unread count | 200 | 24 bytes | ms 455/97/105
+members list | 200 | 4474 bytes | ms 155/513/518

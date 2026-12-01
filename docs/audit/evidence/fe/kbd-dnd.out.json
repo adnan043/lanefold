@@ -1,0 +1,49 @@
+Saved filters
+AA
+BB
+2+
+Share
+Board
+Calendar
+Select
+Chat
+Board settings
+Left
+3
+Cards: 3
+#1
+A1
+#2
+A2
+#3
+A3
+Add a card
+Right
+2
+Cards: 2
+#4
+B1
+#5
+B2
+Add a card
+Add a lane
+{
+ "start": "Left:[A1,A2,A3] Right:[B1,B2]",
+ "pick": "Card A1 is now in Left, position 1 of 3.",
+ "right": "Card A1 is now in Left, position 1 of 3.",
+ "drop": "Dropped card A1 in Left, position 1 of 3.",
+ "afterRight": "Left:[A2,A1,A3] Right:[B1,B2]",
+ "down": "Card B1 is now in Right, position 1 of 2.",
+ "afterDown": "Left:[A2,A1,A3] Right:[B1,B2]",
+ "laneDraggable": [
+  "HEADER.lf-lane-head sortable",
+  "LI.lf-card sortable",
+  "LI.lf-card sortable",
+  "LI.lf-card sortable"
+ ],
+ "log": {
+  "console": [],
+  "pageErrors": [],
+  "csp": [],
+  "failed": []
+ },

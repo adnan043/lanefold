@@ -4,12 +4,14 @@ import {useState, type FormEvent} from 'react';
 
 import {useI18n, useT, type MessageKey} from '../../i18n';
 import {Button, buttonClass, Card, EmptyState, Field, LoadingBlock, Modal, Notice, PageHeader, Select, useForm, useToast} from '../../portal/ui';
-import {call} from '../api';
+import {ApiError, call} from '../api';
 import {useDraft} from '../use-draft';
 import {membersListQuery} from '../members/queries';
 import {useWorkspace} from '../workspace';
 import {useWriteCooldown} from '../write-cooldown';
 import {SettingsNav} from './nav';
+
+const isCode = (err: unknown, code: string) => err instanceof ApiError && err.code === code;
 
 const NAME_MAX = 80;
 const KNOWN_ROLES = ['owner', 'admin', 'member', 'viewer'];
@@ -94,6 +96,8 @@ function TransferDialog({open, onClose, workspaceId, workspaceName}: {open: bool
   const cooldown = useWriteCooldown();
   const transfer = useMutation({
     mutationFn: (userId: number) => call('POST', `/workspaces/${workspaceId}/transfer`, {userId}),
+    // 409 `limit_reached` here is the owned-workspace cap, not the plan: said below, never as "See plans".
+    meta: {planLimitToast: false},
   });
   const person = others.find(m => String(m.userId) === target);
   const matches = typed.trim() === workspaceName;
@@ -118,7 +122,7 @@ function TransferDialog({open, onClose, workspaceId, workspaceName}: {open: bool
     try {
       await transfer.mutateAsync(person.userId);
     } catch (err) {
-      setError(errorMessage(err));
+      setError(isCode(err, 'limit_reached') ? t('workspaceSettings.transfer.limit') : errorMessage(err));
       return;
     }
     await Promise.all([queryClient.invalidateQueries({queryKey: ['workspaces']}), queryClient.invalidateQueries({queryKey: ['members']})]);
@@ -190,6 +194,8 @@ function ArchiveDialog({open, onClose, workspaceId, workspaceName}: {open: boole
   const queryClient = useQueryClient();
   const [typed, setTyped] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // 409 `plan_active`: a paid plan still renews; the dialog says so with a way to Billing (MAP-5).
+  const [planActive, setPlanActive] = useState(false);
   const cooldown = useWriteCooldown();
   const archive = useMutation({
     mutationFn: (confirmName: string) => call('POST', `/workspaces/${workspaceId}/archive`, {confirmName}),
@@ -199,6 +205,7 @@ function ArchiveDialog({open, onClose, workspaceId, workspaceName}: {open: boole
     if (archive.isPending) return;
     setTyped('');
     setError(null);
+    setPlanActive(false);
     onClose();
   };
   const submit = async (event: FormEvent) => {
@@ -208,10 +215,12 @@ function ArchiveDialog({open, onClose, workspaceId, workspaceName}: {open: boole
       return;
     }
     setError(null);
+    setPlanActive(false);
     try {
       await archive.mutateAsync(typed.trim());
     } catch (err) {
-      setError(errorMessage(err));
+      if (isCode(err, 'plan_active')) setPlanActive(true);
+      else setError(errorMessage(err));
       return;
     }
     await Promise.all([queryClient.invalidateQueries({queryKey: ['workspaces']}), queryClient.invalidateQueries({queryKey: ['archived-workspaces']})]);
@@ -241,6 +250,17 @@ function ArchiveDialog({open, onClose, workspaceId, workspaceName}: {open: boole
           <input id="f-archive-confirm" value={typed} placeholder={workspaceName} autoComplete="off" disabled={archive.isPending} onChange={event => setTyped(event.target.value)} />
         </Field>
         <p className="muted">{t('workspaceSettings.archive.billingWarning')}</p>
+        {planActive && (
+          <Notice
+            tone="warning"
+            action={
+              <Link to="/settings/billing" onClick={close} className={buttonClass({variant: 'secondary', size: 'sm'})}>
+                {t('workspaceSettings.archive.openBilling')}
+              </Link>
+            }>
+            {t('workspaceSettings.archive.planActive')}
+          </Notice>
+        )}
         {error && (
           <p className="field-error" role="alert">
             {error}
@@ -272,7 +292,8 @@ function ArchivedList() {
       toast.success(t('workspaceSettings.archive.restored', {name: ws.name}));
     } catch (err) {
       cooldown.note(err);
-      setError(errorMessage(err));
+      // 409 `limit_reached`: the owner already owns the most workspaces anyone may own (not a plan limit).
+      setError(isCode(err, 'limit_reached') ? t('workspaceSettings.archive.restoreLimit') : errorMessage(err));
     } finally {
       setBusyId(null);
     }

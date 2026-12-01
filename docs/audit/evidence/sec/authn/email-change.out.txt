@@ -1,0 +1,8 @@
+wrong password 422 invalid_input
+to a taken address 202 Check <addr> we sent a link to confirm it. Until then, you sign in with your current address.
+to a new address 202 Check <addr> we sent a link to confirm it. Until then, you sign in with your current address.
+confirm link mailed only to the new address: true
+confirm 200 ok
+confirm again 400 invalid_token
+other session after change 401 signed_out
+old address can sign in 401

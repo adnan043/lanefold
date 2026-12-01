@@ -75,7 +75,8 @@ describe.skipIf(!DATABASE_URL)('invite emails (integration, real Postgres)', () 
     expect(res.json.emailStatus).toBe('not_configured');
     expect(res.json.emailPreview.configured).toBe(false);
     expect(res.json.emailPreview.text).toContain(`/app/join/${res.json.token}`);
-    expect(res.json.emailPreview.subject).toContain('Alpha');
+    expect(res.json.emailPreview.subject).not.toContain('Alpha'); // SEC-2: fixed subject, the workspace is named in the body
+    expect(res.json.emailPreview.text).toContain('Alpha');
     expect((await row(res.json.id)).emailStatus).toBe('not_configured');
     const list = await bob.get(`/site-api/workspaces/${ws}/invites`);
     expect(list.json.items[0].emailStatus).toBe('not_configured');

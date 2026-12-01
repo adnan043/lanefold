@@ -15,8 +15,9 @@ describe('invite email templates', () => {
   it.each([...LOCALES])('renders %s with the link, the names, no placeholder left and a one-line subject', locale => {
     for (const role of ['viewer', 'member', 'admin']) {
       const mail = renderInviteEmail({...base, role, locale});
-      expect(mail.subject).toContain('Ana Silva');
-      expect(mail.subject).toContain('Design Team');
+      expect(mail.subject).not.toContain('Ana Silva');
+      expect(mail.subject).not.toContain('Design Team');
+      expect(mail.text).toContain('Ana Silva');
       expect(mail.subject).not.toMatch(/[\r\n]/);
       expect(mail.subject.length).toBeLessThanOrEqual(150);
       expect(mail.text).toContain(LINK);
@@ -27,8 +28,10 @@ describe('invite email templates', () => {
   });
 
   it('falls back to English for an unknown locale', () => {
-    expect(renderInviteEmail({...base, locale: 'xx'}).subject).toBe('Ana Silva invited you to Design Team on Lanefold');
-    expect(renderInviteEmail({...base, locale: null}).subject).toBe('Ana Silva invited you to Design Team on Lanefold');
+    expect(renderInviteEmail({...base, locale: 'xx'}).subject).toBe("You're invited to a workspace on Lanefold");
+    expect(renderInviteEmail({...base, locale: null}).subject).toBe("You're invited to a workspace on Lanefold");
+    expect(renderInviteEmail({...base, locale: null, boardName: 'B'}).subject).toBe("You're invited to a board on Lanefold");
+    expect(renderInviteEmail({...base, locale: 'xx'}).text).toContain('https://lanefold.example/privacy/');
   });
 
   it('never injects markup from names into the HTML version', () => {

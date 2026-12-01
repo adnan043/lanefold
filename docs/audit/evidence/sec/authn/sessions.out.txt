@@ -1,0 +1,15 @@
+set-cookie                                       site_device=<v>; Path=/; Max-Age=15552000; SameSite=Lax; HttpOnly
+set-cookie                                       site_at=<v>; Path=/; Max-Age=600; SameSite=Lax; HttpOnly
+set-cookie                                       site_rt=<v>; Path=/; Max-Age=2591999; SameSite=Lax; HttpOnly
+refresh #1                                       200
+reuse of rotated refresh token                   409 refresh_race
+legit session after reuse detected (family revoked?) 200
+legit refresh after reuse                        200 undefined
+old access cookie after logout                   401 token_expired
+old refresh cookie after logout                  401 signed_out
+logout-all                                       200
+device2 access after logout-all                  401 signed_out
+device2 refresh after logout-all                 401 signed_out
+access claims keys                               ["sub","sid","sv","typ","iat","exp"]
+tampered sub                                     401 token_expired viewer=undefined
+alg none                                         401 token_expired

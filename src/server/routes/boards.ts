@@ -13,6 +13,8 @@ import {boardLimitMessage, boardLimitReached, getEntitlements, MAX_CARDS_PER_LAN
 import {notifyWatchers} from '../card-watch';
 import {runFlows} from '../flows/engine';
 import {ensureGeneralChannel} from '../general-channel';
+import {ownedWorkspaceCapReached, workspaceCapMessage} from '../workspace-cap';
+import {BoardGone, bumpRev} from '../board-rev';
 import {boardAccess, membership, notFound, rankOf, type BoardAccess, boardReachable} from '../workspaces';
 import {bgImageUrl} from '../bg-image';
 import {HEX_RE, idOf, intField, invalid, objectOf, textField, type FieldError} from '../validation';
@@ -54,7 +56,6 @@ const BOARD_CARD_CAP = 150;
 export const MAX_LANES = 50;
 const MAX_NEW_CARDS = 20;
 const CHANGES_CAP = 300;
-const MAX_OWN_WORKSPACES = 10;
 /** Boards one person may create in one workspace per hour. */
 const BOARDS_PER_HOUR = 20;
 const VISIBILITIES = ['private', 'workspace', 'public'] as const;
@@ -82,6 +83,7 @@ const cardCols = {
   priority: true,
   startDate: true,
   dueDate: true,
+  dueAt: true,
   createdAt: true,
   completedAt: true,
   checklistTotal: true,
@@ -101,6 +103,8 @@ type CardRow = {
   priority: string;
   startDate?: Date | null;
   dueDate: Date | null;
+  /** FE-2: the due TIME when one was picked (the card face and the Overdue filter use it); null = a due day only. */
+  dueAt: Date | null;
   createdAt?: Date;
   completedAt: Date | null;
   checklistTotal: number;
@@ -122,6 +126,7 @@ function cardShape(r: CardRow) {
     position: r.position,
     priority: r.priority,
     dueDate: dayOf(r.dueDate),
+    dueAt: r.dueAt?.toISOString() ?? null,
     startDate: r.startDate === undefined ? undefined : dayOf(r.startDate),
     createdAt: r.createdAt === undefined ? undefined : dayOf(r.createdAt),
     completed: r.completedAt !== null,
@@ -137,10 +142,10 @@ function cardShape(r: CardRow) {
 /** The page after a (position, id) cursor, same order as the first page (`position` is COLLATE "C"). */
 async function cardsAfter(db: PrismaClient, workspaceId: number, laneId: number, cursor: {position: string; id: number}) {
   const rows = await db.$queryRaw<
-    {id: number; number: number | null; lane_id: number; title: string; position: string; priority: string; start_date: Date | null; due_date: Date | null; created_at: Date; completed_at: Date | null;
+    {id: number; number: number | null; lane_id: number; title: string; position: string; priority: string; start_date: Date | null; due_date: Date | null; due_at: Date | null; created_at: Date; completed_at: Date | null;
      checklist_total: number; checklist_done: number; comment_count: number; attachment_count: number; archived_at: Date | null; updated_rev: bigint}[]
   >`
-    SELECT id, number, lane_id, title, position, priority, start_date, due_date, created_at, completed_at, checklist_total, checklist_done,
+    SELECT id, number, lane_id, title, position, priority, start_date, due_date, due_at, created_at, completed_at, checklist_total, checklist_done,
            comment_count, attachment_count, archived_at, updated_rev
     FROM cards
     WHERE workspace_id = ${workspaceId} AND lane_id = ${laneId} AND archived_at IS NULL
@@ -148,7 +153,7 @@ async function cardsAfter(db: PrismaClient, workspaceId: number, laneId: number,
     ORDER BY position COLLATE "C", id
     LIMIT ${CARDS_PAGE + 1}`;
   return rows.map(r => ({
-    id: r.id, number: r.number, laneId: r.lane_id, title: r.title, position: r.position, priority: r.priority, startDate: r.start_date, dueDate: r.due_date, createdAt: r.created_at,
+    id: r.id, number: r.number, laneId: r.lane_id, title: r.title, position: r.position, priority: r.priority, startDate: r.start_date, dueDate: r.due_date, dueAt: r.due_at, createdAt: r.created_at,
     completedAt: r.completed_at, checklistTotal: r.checklist_total, checklistDone: r.checklist_done,
     commentCount: r.comment_count, attachmentCount: r.attachment_count, archivedAt: r.archived_at, updatedRev: r.updated_rev,
   }));
@@ -337,15 +342,17 @@ const laneBody = (partial: boolean) =>
 const moveBody = (withLane: boolean) =>
   validator('json', (value, c) => {
     const v = objectOf(value);
+    // Reject, don't repair (security.md A05): a body that is not a JSON object never moves anything to the start.
+    if (!v) return invalid(c, {afterId: {code: 'invalid', message: 'Send the position as a JSON object.'}});
     const errors: Record<string, FieldError> = {};
     let afterId: number | null = null;
-    if (v?.afterId !== null && v?.afterId !== undefined) {
+    if (v.afterId !== null && v.afterId !== undefined) {
       if (typeof v.afterId === 'number' && Number.isSafeInteger(v.afterId) && v.afterId > 0 && v.afterId <= 2_147_483_647) afterId = v.afterId;
       else errors.afterId = {code: 'invalid', message: 'Unknown position.'};
     }
     let laneId = 0;
     if (withLane) {
-      if (typeof v?.laneId === 'number' && Number.isSafeInteger(v.laneId) && v.laneId > 0) laneId = v.laneId;
+      if (typeof v.laneId === 'number' && Number.isSafeInteger(v.laneId) && v.laneId > 0) laneId = v.laneId;
       else errors.laneId = {code: 'required', message: 'Choose a lane.'};
     }
     if (Object.keys(errors).length) return invalid(c, errors);
@@ -500,14 +507,17 @@ export const DUE_BEFORE_START = 'The due date must not be before the start date.
 
 export type Tx = Parameters<Parameters<PrismaClient['$transaction']>[0]>[0];
 
-/** `boards.rev + 1`, row-locked: concurrent writers on one board queue here, so every change gets its own rev. */
-export async function bumpRev(tx: Tx, boardId: number, workspaceId: number): Promise<bigint> {
-  const rows = await tx.$queryRaw<{rev: bigint}[]>`
-    UPDATE boards SET rev = rev + 1, updated_at = now()
-    WHERE id = ${boardId} AND workspace_id = ${workspaceId} RETURNING rev`;
-  if (!rows[0]) throw new Error('board vanished');
-  return rows[0].rev;
-}
+/**
+ * Options for every board write transaction (API-4 / DATA-2). Writes on one board queue on its row lock (`bumpRev`),
+ * so a burst waits longer than Prisma's defaults (2 s to start, 5 s in all) allow; these give a queue of a few dozen
+ * writes room to drain. What still times out (P2028) or deadlocks (P2034) is answered 503 `busy` by app.ts, never 500.
+ */
+export const WRITE_TX = {maxWait: 5_000, timeout: 10_000} as const;
+/** `db.$transaction(fn)` with WRITE_TX. */
+export const writeTx = <T>(db: PrismaClient, fn: (tx: Tx) => Promise<T>): Promise<T> => db.$transaction(fn, WRITE_TX);
+
+/** `boards.rev + 1`, row-locked (CODE-4: the one copy lives in board-rev.ts; re-exported for the routes that import it here). */
+export {bumpRev};
 
 type Sibling = {id: number; position: string};
 
@@ -661,11 +671,9 @@ export const boardRoutes = new Hono()
   .post('/workspaces', workspaceBody, withViewer, requireAuth, withDb, noStore, async c => {
     const userId = c.var.viewer.id!;
     const {name} = c.req.valid('json');
-    // Count and insert under a lock on the creator's user row: two parallel requests cannot both pass the cap.
-    const workspace = await c.var.db.$transaction(async tx => {
-      await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
-      const owned = await tx.workspace.count({where: {createdBy: userId, archivedAt: null}});
-      if (owned >= MAX_OWN_WORKSPACES) return null;
+    // Count owned live workspaces and insert under a lock on the creator's user row (MAP-17 / REQ-5).
+    const workspace = await writeTx(c.var.db, async tx => {
+      if (await ownedWorkspaceCapReached(tx, userId)) return null;
       const created = await tx.workspace.create({
         data: {name, slug: slugOf(name), createdBy: userId, memberCount: 1, members: {create: {userId, role: 'owner'}}},
         select: {id: true, name: true, slug: true, plan: true, memberCount: true},
@@ -674,7 +682,7 @@ export const boardRoutes = new Hono()
       await ensureGeneralChannel(tx, created.id, userId);
       return created;
     });
-    if (!workspace) return c.json(problem('limit_reached', `You can create up to ${MAX_OWN_WORKSPACES} workspaces.`), 409);
+    if (!workspace) return c.json(problem('limit_reached', workspaceCapMessage), 409);
     return c.json({workspace: {...workspace, role: 'owner'}}, 201);
   })
 
@@ -730,7 +738,7 @@ export const boardRoutes = new Hono()
     }
     const body = c.req.valid('json') as NewBoard;
     const keys = keysAtEnd(null, body.lanes.length);
-    const board = await c.var.db.$transaction(async tx => {
+    const board = await writeTx(c.var.db, async tx => {
       if (await boardCapReached(tx, workspaceId, userId)) return null;
       // The plan's open-board limit (Free: 10), decided under the workspace row lock.
       if (ent && (await boardLimitReached(tx, workspaceId, ent.limits.maxBoards))) return 'board_limit' as const;
@@ -792,15 +800,15 @@ export const boardRoutes = new Hono()
     const prefOf = new Map(prefs.map(p => [p.laneId, p]));
     const cards = lanes.length
       ? await db.$queryRaw<
-          {id: number; number: number | null; lane_id: number; title: string; position: string; priority: string; start_date: Date | null; due_date: Date | null; created_at: Date; completed_at: Date | null;
+          {id: number; number: number | null; lane_id: number; title: string; position: string; priority: string; start_date: Date | null; due_date: Date | null; due_at: Date | null; created_at: Date; completed_at: Date | null;
            checklist_total: number; checklist_done: number; comment_count: number; attachment_count: number}[]
         >`
-          SELECT id, number, lane_id, title, position, priority, start_date, due_date, created_at, completed_at, checklist_total, checklist_done,
+          SELECT id, number, lane_id, title, position, priority, start_date, due_date, due_at, created_at, completed_at, checklist_total, checklist_done,
                  comment_count, attachment_count
           FROM (
             ${Prisma.join(
               lanes.map(
-                (l, i) => Prisma.sql`(SELECT ${i}::int AS ord, id, number, lane_id, title, position, priority, start_date, due_date, created_at, completed_at, checklist_total, checklist_done,
+                (l, i) => Prisma.sql`(SELECT ${i}::int AS ord, id, number, lane_id, title, position, priority, start_date, due_date, due_at, created_at, completed_at, checklist_total, checklist_done,
                       comment_count, attachment_count
                     FROM cards
                     WHERE workspace_id = ${workspaceId} AND board_id = ${ctx.boardId} AND lane_id = ${l.id} AND archived_at IS NULL
@@ -829,6 +837,7 @@ export const boardRoutes = new Hono()
           priority: r.priority,
           startDate: r.start_date,
           dueDate: r.due_date,
+          dueAt: r.due_at,
           createdAt: r.created_at,
           completedAt: r.completed_at,
           checklistTotal: r.checklist_total,
@@ -894,7 +903,7 @@ export const boardRoutes = new Hono()
     // Bringing an archived board back counts against the plan's open-board limit (archived boards don't).
     const restoring = archived === false && ctx.access.archived;
     const ent = restoring ? await getEntitlements(c.var.db, workspaceId) : null;
-    const rev = await c.var.db.$transaction(async tx => {
+    const rev = await writeTx(c.var.db, async tx => {
       if (ent && (await boardLimitReached(tx, workspaceId, ent.limits.maxBoards))) return 'board_limit' as const;
       const next = await bumpRev(tx, ctx.boardId, workspaceId);
       await tx.board.updateMany({where: {id: ctx.boardId, workspaceId}, data});
@@ -920,12 +929,8 @@ export const boardRoutes = new Hono()
     const userId = c.var.viewer.id!;
     const ctx = await boardFor(c.var.db, userId, idOf(c.req.param('id')), 'read');
     if (refused(ctx)) return c.json(ctx.body, ctx.status);
-    await c.var.db.boardStar.upsert({
-      where: {userId_boardId: {userId, boardId: ctx.boardId}},
-      create: {userId, boardId: ctx.boardId},
-      update: {},
-      select: {userId: true},
-    });
+    // ON CONFLICT DO NOTHING: a double click (two parallel PUTs) never races into a unique-key error (API-5).
+    await c.var.db.boardStar.createMany({data: [{userId, boardId: ctx.boardId}], skipDuplicates: true});
     return c.json({ok: true, starred: true});
   })
 
@@ -1011,7 +1016,7 @@ export const boardRoutes = new Hono()
     if (refused(ctx)) return c.json(ctx.body, ctx.status);
     const {workspaceId} = ctx.access;
     const input = c.req.valid('json');
-    const result = await c.var.db.$transaction(async tx => {
+    const result = await writeTx(c.var.db, async tx => {
       const rev = await bumpRev(tx, ctx.boardId, workspaceId);
       // Count and last key are read AFTER the board lock: two parallel adds cannot share a key or pass the cap together.
       const [count, last] = await Promise.all([
@@ -1045,7 +1050,7 @@ export const boardRoutes = new Hono()
     const input = c.req.valid('json');
     if (!Object.keys(input).length) return c.json(problem('invalid_input', 'Nothing to change.'), 422);
     const {workspaceId} = ctx.access;
-    const out = await c.var.db.$transaction(async tx => {
+    const out = await writeTx(c.var.db, async tx => {
       const rev = await bumpRev(tx, ctx.boardId, workspaceId);
       const {count} = await tx.lane.updateMany({
         where: {id: ctx.lane.id, boardId: ctx.boardId, workspaceId, archivedAt: null},
@@ -1068,8 +1073,7 @@ export const boardRoutes = new Hono()
     const {afterId} = c.req.valid('json');
     // No pre-check outside the transaction (it cost 2-3 round trips and is recomputed under the lock anyway): a stale
     // move throws StaleMove inside it, which rolls the rev bump back, as the card move does.
-    const out = await c.var.db
-      .$transaction(async tx => {
+    const out = await writeTx(c.var.db, async tx => {
         const rev = await bumpRev(tx, ctx.boardId, workspaceId);
         // Recomputed under the board lock (bumpRev took it): the siblings are exactly as they are now.
         let key = await keyAfter(laneFinder(tx, workspaceId, ctx.boardId), afterId, ctx.lane.id, 'signal');
@@ -1095,7 +1099,7 @@ export const boardRoutes = new Hono()
     const ctx = await laneFor(c.var.db, userId, idOf(c.req.param('id')), 'write');
     if (refused(ctx)) return c.json(ctx.body, ctx.status);
     const {workspaceId} = ctx.access;
-    const rev = await c.var.db.$transaction(async tx => {
+    const rev = await writeTx(c.var.db, async tx => {
       const next = await bumpRev(tx, ctx.boardId, workspaceId);
       await tx.lane.updateMany({where: {id: ctx.lane.id, boardId: ctx.boardId, workspaceId}, data: {archivedAt: new Date(), updatedRev: next}});
       await tx.activity.create({data: {workspaceId, boardId: ctx.boardId, actorId: userId, kind: 'lane.archived', meta: {laneId: ctx.lane.id}}});
@@ -1136,26 +1140,34 @@ export const boardRoutes = new Hono()
     if (refused(ctx)) return c.json(ctx.body, ctx.status);
     const {workspaceId} = ctx.access;
     const {titles} = c.req.valid('json');
-    const out = await c.var.db.$transaction(async tx => {
-      // ONE statement takes the board lock, bumps the rev AND reserves the card numbers (card-number.ts's rule: one
-      // UPDATE boards ... RETURNING under the row lock, so two parallel adds never share numbers).
-      const head = await tx.$queryRaw<{rev: bigint; first: number}[]>`
-        UPDATE boards SET rev = rev + 1, updated_at = now(), next_card_number = next_card_number + ${titles.length}::int
-        WHERE id = ${ctx.boardId} AND workspace_id = ${workspaceId}
-        RETURNING rev, next_card_number - ${titles.length}::int AS first`;
-      if (!head[0]) throw new Error('board vanished');
+    const out = await writeTx(c.var.db, async tx => {
+      // The board lock is held from the first statement to the commit, so this transaction is kept to FOUR statements
+      // (API-4 / DATA-2): a burst of adds on one board queues on that lock, and each hold is a few round trips.
+      // 1. ONE statement takes the board lock, bumps the rev, reserves the card numbers (card-number.ts's rule: one
+      //    UPDATE boards ... RETURNING under the row lock, so two parallel adds never share numbers) AND takes room in
+      //    the lane: the per-lane cap is a conditional update of the lane row, so two parallel adds cannot both pass it.
+      const head = await tx.$queryRaw<{rev: bigint; first: number; room: boolean}[]>`
+        WITH b AS (
+          UPDATE boards SET rev = rev + 1, updated_at = now(), next_card_number = next_card_number + ${titles.length}::int
+          WHERE id = ${ctx.boardId} AND workspace_id = ${workspaceId}
+          RETURNING rev, next_card_number - ${titles.length}::int AS first
+        ), l AS (
+          UPDATE lanes SET card_count = card_count + ${titles.length}::int, updated_rev = (SELECT rev FROM b)
+          WHERE id = ${ctx.lane.id} AND board_id = ${ctx.boardId} AND workspace_id = ${workspaceId}
+            AND card_count + ${titles.length}::int <= ${MAX_CARDS_PER_LANE}::int
+            AND EXISTS (SELECT 1 FROM b)
+          RETURNING id
+        )
+        SELECT b.rev, b.first, EXISTS (SELECT 1 FROM l) AS room FROM b`;
+      if (!head[0]) throw new BoardGone();
+      // Full: roll it all back, so the numbers reserved above are not used up.
+      if (!head[0].room) throw new LaneFull();
       const {rev, first: firstNumber} = head[0];
-      // The last key is read AFTER the board lock, so two parallel adds never get the same keys.
+      // 2. The last key is read AFTER the board lock (its own statement, so it sees every add committed before the
+      //    lock was granted): two parallel adds never get the same keys.
       const last = await cardFinder(tx, workspaceId, ctx.lane.id)({}, 'desc');
       const keys = keysAtEnd(last?.position ?? null, titles.length);
-      // The per-lane cap is ONE conditional update, so two parallel adds cannot both pass it.
-      const room = await tx.$queryRaw<{id: number}[]>`
-        UPDATE lanes SET card_count = card_count + ${titles.length}::int, updated_rev = ${rev}
-        WHERE id = ${ctx.lane.id} AND board_id = ${ctx.boardId} AND workspace_id = ${workspaceId}
-          AND card_count + ${titles.length}::int <= ${MAX_CARDS_PER_LANE}::int
-        RETURNING id`;
-      // Full: roll it all back, so the numbers reserved above are not used up.
-      if (!room[0]) throw new LaneFull();
+      // 3. The cards.
       const cards = await tx.card.createManyAndReturn({
         data: titles.map((title, i) => ({
           number: firstNumber + i,
@@ -1169,11 +1181,17 @@ export const boardRoutes = new Hono()
         })),
         select: cardCols,
       });
-      await tx.activity.createMany({
-        data: cards.map(card => ({workspaceId, boardId: ctx.boardId, cardId: card.id, actorId: userId, kind: 'card.created', meta: {title: card.title}})),
-      });
-      // Whoever makes a card follows it (one statement for all the new cards).
-      await tx.cardWatcher.createMany({data: cards.map(card => ({cardId: card.id, userId})), skipDuplicates: true});
+      // 4. Their activity rows and the creator following them (whoever makes a card follows it), in ONE statement.
+      const ids = cards.map(card => card.id);
+      await tx.$executeRaw`
+        WITH a AS (
+          INSERT INTO activity (workspace_id, board_id, card_id, actor_id, kind, meta)
+          SELECT ${workspaceId}::int, ${ctx.boardId}::int, x.id, ${userId}::int, 'card.created', jsonb_build_object('title', x.title)
+          FROM unnest(${ids}::int[], ${cards.map(card => card.title)}::text[]) AS x(id, title)
+        )
+        INSERT INTO card_watchers (card_id, user_id)
+        SELECT x.id, ${userId}::int FROM unnest(${ids}::int[]) AS x(id)
+        ON CONFLICT DO NOTHING`;
       return {cards, rev};
     }).catch(err => {
       if (err instanceof LaneFull) return null;
@@ -1192,7 +1210,7 @@ export const boardRoutes = new Hono()
     if (refused(ctx)) return c.json(ctx.body, ctx.status);
     const {workspaceId} = ctx.access;
     const {completed, ...fields} = c.req.valid('json');
-    const out = await c.var.db.$transaction(async tx => {
+    const out = await writeTx(c.var.db, async tx => {
       const rev = await bumpRev(tx, ctx.boardId, workspaceId);
       // What it was, read under the board lock, so followers hear only about a real change.
       const before = await tx.card.findFirst({where: {id: ctx.card.id, boardId: ctx.boardId, workspaceId}, select: {startDate: true, dueDate: true, completedAt: true}});
@@ -1246,8 +1264,7 @@ export const boardRoutes = new Hono()
       return c.json(problem('not_found', 'No such lane.'), 404);
     }
     const from = ctx.card.laneId;
-    const out = await db
-      .$transaction(async tx => {
+    const out = await writeTx(db, async tx => {
       // ONE statement under the board lock: bump rev, move the card (only while it is still in `from`), move the
       // lane counters (the target only below the cap) and write the activity row. Flags say what did not apply;
       // throwing rolls the whole statement back, so a refused move changes nothing.
@@ -1260,7 +1277,7 @@ export const boardRoutes = new Hono()
         readOnly,
       ]);
       if (ro) throw new ReadOnly();
-      if (!locked[0]) throw new Error('board vanished');
+      if (!locked[0]) throw new BoardGone();
       let fresh = await cardKeyAfter(tx, workspaceId, laneId, afterId, ctx.card.id, 'signal');
       if (fresh === 'exhausted') {
         // The gap is used up: renumber the lane's cards, stamped with the rev the statement below will commit
@@ -1304,7 +1321,7 @@ export const boardRoutes = new Hono()
                (NOT ${cross}::boolean OR EXISTS (SELECT 1 FROM t)) AS room,
                EXISTS (SELECT 1 FROM lanes WHERE id = ${laneId}::int AND board_id = ${ctx.boardId}::int AND archived_at IS NULL) AS open`;
       const row = rows[0];
-      if (!row?.rev) throw new Error('board vanished');
+      if (!row?.rev) throw new BoardGone();
       if (!row.moved) throw new StaleMove(); // rolls back the rev bump: nothing changed
       if (!row.room) throw row.open ? new LaneFull() : new LaneGone(); // rolls back the bump and the card update
       const rev = row.rev;
@@ -1345,8 +1362,7 @@ async function archiveCard(
   const ctx = await cardFor(c.var.db, userId, idOf(c.req.param('id')), 'write');
   if (refused(ctx)) return c.json(ctx.body, ctx.status);
   const {workspaceId} = ctx.access;
-  const rev = await c.var.db
-    .$transaction(async tx => {
+  const rev = await writeTx(c.var.db, async tx => {
       const next = await bumpRev(tx, ctx.boardId, workspaceId);
       // The lane is read AFTER the row lock: a concurrent move cannot make the counter follow the wrong lane.
       const current = await tx.card.findFirst({

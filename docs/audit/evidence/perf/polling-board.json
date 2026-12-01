@@ -1,0 +1,19 @@
+{
+ "which": "board",
+ "windowS": 60,
+ "states": [
+  "visible",
+  "hidden"
+ ],
+ "visibleActive": {
+  "/site-api/boards/:n/changes": 11,
+  "/site-api/notifications/unread-count": 2,
+  "/site-api/chat/pulse": 2
+ },
+ "hidden": {},
+ "visibleIdleAfterReturn": {
+  "/site-api/boards/:n/changes": 11,
+  "/site-api/notifications/unread-count": 2,
+  "/site-api/chat/pulse": 2
+ }
+}

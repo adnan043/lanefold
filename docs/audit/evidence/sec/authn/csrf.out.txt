@@ -1,0 +1,17 @@
+baseline: Origin same + token + JSON                           200 {"user":{"id":2,"name":"csrf-probe","email":"sec2-a@audit.example.com","emailVerified":tru
+no token                                                       403 {"error":"csrf_failed","message":"This form has expired. Reload the page and try again."}
+wrong token                                                    403 {"error":"csrf_failed","message":"This form has expired. Reload the page and try again."}
+cross-site Origin + token                                      403 {"error":"cross_site","message":"Cross-site requests are not allowed."}
+Sec-Fetch-Site: cross-site + token                             403 Cross-origin request blocked
+Sec-Fetch-Site: same-site (sibling subdomain) + token          403 {"error":"cross_site","message":"Cross-site requests are not allowed."}
+Origin: null + token                                           403 {"error":"cross_site","message":"Cross-site requests are not allowed."}
+no Origin, token                                               200 {"user":{"id":2,"name":"csrf-probe","email":"sec2-a@audit.example.com","emailVerified":tru
+text/plain cross-site form-ish (no token)                      403 Cross-site PATCH form submissions are forbidden
+text/plain, no Origin, no token (old browser form)             403 {"error":"csrf_failed","message":"This form has expired. Reload the page and try again."}
+logout-all, no token, no Origin                                403 {"error":"csrf_failed","message":"This form has expired. Reload the page and try again."}
+workspace create, form-urlencoded, no token                    403 {"error":"csrf_failed","message":"This form has expired. Reload the page and try again."}
+checkout: cross-site form (Origin evil)                        403 Cross-origin request blocked
+checkout: form, no Origin, no fetch metadata, no token         403 {"error":"csrf_failed","message":"This form has expired. Reload the page and try again."}
+checkout: form, Sec-Fetch-Site same-origin, no token           422 {"error":"invalid_input","message":"Choose something to buy.","fields":{"price":"Choose so
+checkout: JSON, same Origin, no token                          403 {"error":"csrf_failed","message":"This form has expired. Reload the page and try again."}
+checkout: cancel, no token                                     403 {"error":"csrf_failed","message":"This form has expired. Reload the page and try again."}

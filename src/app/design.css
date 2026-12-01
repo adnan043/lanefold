@@ -481,8 +481,20 @@ button.app-nav-link {
     display: grid;
   }
   /* collapsed and not hovered: only the icons */
-  .app-shell[data-rail='collapsed'] .app-sidebar:is(:not(:hover):not(:focus-within), [data-locked]) :is(.app-brand-name, .app-nav-text, .app-nav-label, .lf-switcher-name, .lf-switcher .menu-trigger > svg:last-child, .lf-nav-unread) {
+  /* Decorative parts go; the NAMES only leave the screen (clipped, still read by screen readers and voice control). */
+  .app-shell[data-rail='collapsed'] .app-sidebar:is(:not(:hover):not(:focus-within), [data-locked]) :is(.app-nav-label, .lf-switcher .menu-trigger > svg:last-child) {
     display: none;
+  }
+  .app-shell[data-rail='collapsed'] .app-sidebar:is(:not(:hover):not(:focus-within), [data-locked]) :is(.app-brand-name, .app-nav-text, .lf-switcher-name, .lf-nav-unread) {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
   }
   .app-shell[data-rail='collapsed'] .app-sidebar:is(:not(:hover):not(:focus-within), [data-locked]) .lf-switcher .menu-trigger {
     justify-content: center;
@@ -516,3 +528,30 @@ button.app-nav-link {
     backdrop-filter: none;
   }
 }
+
+/* Board skeleton (BoardSkeleton, polish.tsx): shown as the board route's pending screen, before the board chunk and its
+   CSS load, so it lives here. Lanes as wide as the real ones (trello.css), so nothing shifts when the board paints. */
+.lf-skel-lanes {
+  padding-inline: 0.75rem;
+}
+.lf-skel-lane {
+  flex: 0 0 272px;
+  inline-size: 272px;
+  gap: 0.5rem;
+  padding: 0.75rem 0.5rem;
+}
+.lf-skel-title {
+  height: 14px;
+  margin-block-end: 0.25rem;
+}
+.lf-skel-card {
+  display: block;
+  height: 56px;
+  border-radius: 10px;
+}
+.lf-skel-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+

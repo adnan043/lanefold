@@ -1,0 +1,79 @@
+{
+ "searchSequential": {
+  "promised": "90/min",
+  "statuses": {
+   "200": 90,
+   "429": 5
+  },
+  "first429": 90
+ },
+ "invitesCreateParallel": {
+  "error": "TypeError: Cannot read properties of undefined (reading 'id')"
+ },
+ "shareOps": {
+  "error": "TypeError: Cannot read properties of undefined (reading 'id')"
+ },
+ "publicTokenGuess": {
+  "statuses": {
+   "404": 20,
+   "429": 20
+  },
+  "first429": 20
+ },
+ "loginLimit": {
+  "statuses": {
+   "401": 5,
+   "429": 10
+  },
+  "first429": 5
+ },
+ "trelloChunkResend": {
+  "start": [
+   201,
+   200,
+   true
+  ],
+  "chunk1": 200,
+  "chunk1Again": 200,
+  "parallelNewChunk": {
+   "409": 5
+  },
+  "cardsOnBoard": 2,
+  "expected": 3
+ },
+ "bulkTwice": {
+  "archive1": 200,
+  "archive2": 404,
+  "second": "not_found",
+  "parallel": {
+   "404": 5
+  }
+ },
+ "checkoutKey": {
+  "workspaceCheckout": [
+   500,
+   "internal_error",
+   500,
+   "internal_error",
+   true
+  ],
+  "genericCheckout": [
+   500,
+   "internal_error"
+  ]
+ },
+ "inviteEmailTwice": {
+  "statuses": {
+   "404": 4
+  },
+  "errors": [
+   "not_found",
+   "not_found",
+   "not_found",
+   "not_found"
+  ]
+ },
+ "laneCopyParallel": {
+  "error": "TypeError: Cannot read properties of undefined (reading 'id')"
+ }
+}

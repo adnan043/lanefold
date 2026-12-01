@@ -1,6 +1,6 @@
 import {DndContext, type DragEndEvent, DragOverlay, type DragStartEvent, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors} from '@dnd-kit/core';
 import {CSS} from '@dnd-kit/utilities';
-import {useEffect, useMemo, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 
 import {useI18n, useT} from '../../../i18n';
 import {Button, IconButton, Notice, useToast} from '../../../portal/ui';
@@ -8,6 +8,7 @@ import {addDays, todayISO} from '../../../portal/ui/date';
 import type {BoardData, CardT} from '../../api';
 import {pauseBoardSync} from '../../use-board-sync';
 import {type BoardActions, isTemp} from '../actions';
+import {useDragStyle} from '../dnd-style';
 import {LoadMoreBar, useFirstPages} from './use-lanes-loaded';
 import {agendaDays, dropChangesDue, dueBeforeStart, groupByDue, isInMonth, monthOf, monthWeeks, shiftMonth, weekdayOrder} from './view-logic';
 
@@ -19,14 +20,18 @@ const SUNDAY = '2026-11-01'; // a known Sunday: weekday names come from Intl, in
 
 function CardChip({card, canDrag, onOpen}: {card: CardT; canDrag: boolean; onOpen: (card: CardT) => void}) {
   const {setNodeRef, attributes, listeners, transform, isDragging} = useDraggable({id: `cal-${card.id}`, disabled: !canDrag || isTemp(card.id)});
+  const self = useRef<HTMLButtonElement | null>(null);
+  useDragStyle(self, transform ? CSS.Translate.toString(transform) : undefined);
   return (
     <button
-      ref={setNodeRef}
+      ref={node => {
+        self.current = node;
+        setNodeRef(node);
+      }}
       type="button"
       className={`lf-cal-chip${card.completed ? ' is-done' : ''}${isDragging ? ' is-dragging' : ''}`}
       {...attributes}
       {...listeners}
-      style={transform ? {transform: CSS.Translate.toString(transform)} : undefined}
       dir="auto"
       onClick={() => onOpen(card)}>
       {card.title}

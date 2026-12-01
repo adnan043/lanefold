@@ -1,0 +1,8 @@
+GET /boards/:id/changes (nothing moved): 13.94 statements/request (raw 2095 over 60 requests in 20168 ms; background 62.4/s)
+GET /chat/pulse: 4.62 statements/request (raw 279 over 60 requests in 6835 ms; background 0.2/s)
+GET /notifications/unread-count: 5.12 statements/request (raw 309 over 60 requests in 7416 ms; background 0.2/s)
+GET /site-api/health: -1.16 statements/request (raw 151 over 60 requests in 8137 ms; background 27.1/s)
+GET /boards/:id/changes (nothing moved): 6.38 statements/request (raw 500 over 60 requests in 9979 ms; background 11.8/s)
+GET /chat/pulse: 3.88 statements/request (raw 243 over 60 requests in 6023 ms; background 1.7/s)
+GET /notifications/unread-count: 5.32 statements/request (raw 330 over 60 requests in 8756 ms; background 1.2/s)
+GET /site-api/health: -0.54 statements/request (raw 27 over 60 requests in 3487 ms; background 17.0/s)

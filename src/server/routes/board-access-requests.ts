@@ -4,10 +4,10 @@ import {validator} from 'hono/validator';
 import type {PrismaClient} from '../../generated/prisma/client';
 import {audit} from '../../platform/auth';
 import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
-import {afterResponse} from '../after-response';
+import {notifyAfterResponse} from '../after-response';
 import {acceptSeat, canInvite} from '../board-seats';
 import {enqueueAccessApprovedEmail} from '../jobs/access-request-email';
-import {notify} from '../notifications';
+import {sha256Hex} from '../../platform/auth/encoding';
 import {idOf, invalid, objectOf} from '../validation';
 import {boardAccess} from '../workspaces';
 import {boardFor, noStore, refused} from './boards';
@@ -41,9 +41,23 @@ const MAX_LIST = 50;
 const MAX_APPROVERS_NOTIFIED = 20;
 
 const roleBody = validator('json', (value, c) => {
-  const role = objectOf(value)?.role ?? 'member';
+  // Reject, don't repair: a body that is not a JSON object never approves anyone (API-6).
+  const body = objectOf(value);
+  if (!body) return invalid(c, {role: {code: 'invalid', message: 'Choose member or viewer.'}});
+  const role = body.role ?? 'member';
   if (role !== 'member' && role !== 'viewer') return invalid(c, {role: {code: 'invalid', message: 'Choose member or viewer.'}});
   return {role: role as 'member' | 'viewer'};
+});
+
+/** An optional board invite link or emailed invite token the request comes with (only its hash is compared). */
+const TOKEN_RE = /^[A-Za-z0-9_-]{16,200}$/;
+
+const requestBody = validator('json', (value, c) => {
+  const body = objectOf(value);
+  if (!body) return invalid(c, {input: {code: 'invalid', message: 'Send a JSON object.'}});
+  if (body.token === undefined || body.token === null || body.token === '') return {token: null};
+  if (typeof body.token !== 'string' || !TOKEN_RE.test(body.token)) return invalid(c, {token: {code: 'invalid', message: 'That link is not valid.'}});
+  return {token: body.token};
 });
 
 const NO_REQUEST = problem('not_found', 'No such request.');
@@ -75,31 +89,50 @@ export const boardAccessRequestRoutes = new Hono()
     return c.json({status: row && row.status !== 'approved' ? 'pending' : 'none'});
   })
 
-  .post('/boards/:id/access-request', withViewer, requireAuth, withDb, noStore, async c => {
+  .post('/boards/:id/access-request', requestBody, withViewer, requireAuth, withDb, noStore, async c => {
     const db = c.var.db;
     const me = c.var.viewer.id!;
     const boardId = idOf(c.req.param('id'));
     if (!boardId) return c.json({status: 'pending'}, 202);
+    const {token} = c.req.valid('json');
+    const tokenHash = token ? await sha256Hex(token) : null;
     const since = new Date(Date.now() - 3600_000);
-    const [access, recent, board] = await Promise.all([
+    const [access, recent, [board]] = await Promise.all([
       boardAccess(db, boardId, me),
       // Bounded on @@index([userId, requestedAt]).
       db.boardAccessRequest.findMany({where: {userId: me, requestedAt: {gt: since}}, select: {id: true}, take: NEW_REQUESTS_PER_HOUR}),
-      db.board.findFirst({where: {id: boardId, archivedAt: null, inboxOf: null, workspace: {archivedAt: null}}, select: {workspaceId: true}}),
+      // The board, and whether the visitor already has a way to it (SEC-1 / MAP-9): a member of its workspace (any
+      // role), removed from that workspace or from this board earlier, a seat on it, or a valid link or invite to it.
+      // Each test is one primary-key or unique-index probe.
+      db.$queryRaw<{workspace_id: number; has_path: boolean}[]>`
+        SELECT b.workspace_id,
+          (EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id = b.workspace_id AND m.user_id = ${me})
+            OR EXISTS (SELECT 1 FROM workspace_removals wr WHERE wr.workspace_id = b.workspace_id AND wr.user_id = ${me})
+            OR EXISTS (SELECT 1 FROM board_members bm WHERE bm.board_id = b.id AND bm.user_id = ${me})
+            OR EXISTS (SELECT 1 FROM board_removals br WHERE br.board_id = b.id AND br.user_id = ${me})
+            OR (${tokenHash}::text IS NOT NULL AND (
+              b.invite_link_hash = ${tokenHash}::text
+              OR EXISTS (SELECT 1 FROM workspace_invites i
+                WHERE i.token_hash = ${tokenHash}::text AND i.workspace_id = b.workspace_id AND (i.board_id IS NULL OR i.board_id = b.id)
+                  AND i.used_at IS NULL AND i.expires_at > now())))) AS has_path
+        FROM boards b JOIN workspaces w ON w.id = b.workspace_id AND w.archived_at IS NULL
+        WHERE b.id = ${boardId} AND b.archived_at IS NULL AND b.inbox_of IS NULL`,
     ]);
     if (access) return c.json({status: 'member'});
     if (recent.length >= NEW_REQUESTS_PER_HOUR) {
       c.header('Retry-After', '3600');
       return c.json(problem('rate_limited', 'Too many access requests. Try again in an hour.'), 429);
     }
-    // No such board (or one nobody can join): the same answer as a real one, and nothing stored.
-    if (!board) return c.json({status: 'pending'}, 202);
+    // No such board (or one nobody can join), or a stranger with no way to it: the same answer as a real request, and
+    // nothing stored, nobody notified. Any signed-in account could otherwise put its chosen name in the bell of every
+    // tenant's admins by walking board ids (SEC-1), and tell real boards from missing ones (MAP-9).
+    if (!board || !board.has_path) return c.json({status: 'pending'}, 202);
     // ONE statement: a new request, or a closed one opened again (approved earlier but no access now, or declined
     // long enough ago). An open request, or one declined recently, is left as it is and nobody is notified.
     const quiet = new Date(Date.now() - DECLINE_QUIET_DAYS * 86_400_000);
     const opened = await db.$queryRaw<{id: number}[]>`
       INSERT INTO board_access_requests (board_id, workspace_id, user_id)
-      VALUES (${boardId}, ${board.workspaceId}, ${me})
+      VALUES (${boardId}, ${board.workspace_id}, ${me})
       ON CONFLICT (board_id, user_id) DO UPDATE
         SET status = 'pending', requested_at = now(), decided_at = NULL, decided_by = NULL, workspace_id = EXCLUDED.workspace_id
         WHERE board_access_requests.status = 'approved'
@@ -107,12 +140,12 @@ export const boardAccessRequestRoutes = new Hono()
       RETURNING id`;
     if (opened[0]) {
       const requestId = opened[0].id;
-      await afterResponse(c, 'access request notify', async () => {
-        const approvers = await approversOf(db, boardId, board.workspaceId);
-        await Promise.all([
-          notify(db, approvers, {workspaceId: board.workspaceId, kind: 'access_request', actorId: me, boardId}),
+      await notifyAfterResponse(c, db, 'access request notify', async () => {
+        const [approvers] = await Promise.all([
+          approversOf(db, boardId, board.workspace_id),
           audit(db, {actorUserId: me, action: 'board.access.requested', target: ['board', boardId], meta: {requestId}}),
         ]);
+        return [{userIds: approvers, input: {workspaceId: board.workspace_id, kind: 'access_request', actorId: me, boardId}}];
       });
     }
     return c.json({status: 'pending'}, 202);
@@ -187,13 +220,13 @@ export const boardAccessRequestRoutes = new Hono()
     // Another admin answered first (the claim found nothing): nothing more to do here.
     if (!decidedAt) return c.json(NO_REQUEST, 404);
     const at: Date = decidedAt;
-    await afterResponse(c, 'access approved', async () => {
+    // In app for workspace members and the guest seated on this board (notify() skips anyone else); the email reaches everyone.
+    await notifyAfterResponse(c, db, 'access approved', async () => {
       await Promise.all([
-        // In app for workspace members (notify() skips people outside the workspace); the email reaches everyone.
-        notify(db, [row.userId], {workspaceId, kind: 'access_granted', actorId: me, boardId: row.boardId}),
         enqueueAccessApprovedEmail(c.req.url, id, at),
         audit(db, {actorUserId: me, action: 'board.access.approved', target: ['board', row.boardId], meta: {requestId: id, userId: row.userId, role: seat.role}}),
       ]);
+      return [{userIds: [row.userId], input: {workspaceId, kind: 'access_granted', actorId: me, boardId: row.boardId}}];
     });
     return c.json({ok: true, alreadyMember: seat.alreadyMember, guest: seat.guest});
   })

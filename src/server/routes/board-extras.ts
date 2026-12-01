@@ -9,7 +9,8 @@ import {boardLimitMessage, boardLimitReached, getEntitlements} from '../entitlem
 import {boardAccess, membership, notFound, rankOf, boardReachable} from '../workspaces';
 import {idOf, invalid, objectOf, textField} from '../validation';
 import {seatFilter} from './card-detail';
-import {boardCapReached} from './boards';
+import {boardCapReached, writeTx} from './boards';
+import {bumpRev} from '../board-rev';
 
 /**
  * Phase 1 board extras. Mounted ONCE at `/` in `app.ts`.
@@ -176,12 +177,8 @@ export const boardExtraRoutes = new Hono()
     const ent = await getEntitlements(db, access.workspaceId);
     if (ent?.readOnly) return c.json(problem('workspace_read_only', 'This workspace is read-only until its plan limits are fixed.'), 409);
     const {workspaceId} = access;
-    const result = await db.$transaction(async (tx: Tx) => {
-      const rows = await tx.$queryRaw<{rev: bigint}[]>`
-        UPDATE boards SET rev = rev + 1, updated_at = now()
-        WHERE id = ${lane.boardId} AND workspace_id = ${workspaceId} RETURNING rev`;
-      if (!rows[0]) throw new Error('board vanished');
-      const rev = rows[0].rev;
+    const result = await writeTx(db, async (tx: Tx) => {
+      const rev = await bumpRev(tx, lane.boardId, workspaceId);
       // Count and last key are read AFTER the board lock, like POST /boards/:id/lanes.
       const [count, last] = await Promise.all([
         tx.lane.count({where: {workspaceId, boardId: lane.boardId, archivedAt: null}}),
@@ -290,7 +287,7 @@ export const boardExtraRoutes = new Hono()
       return c.json(problem('board_copy_too_big', `A board with more than ${MAX_COPY_CARDS} open cards cannot be copied with its cards.`), 409);
     }
     const name = (c.req.valid('json').name ?? `${source.name.slice(0, 73)} (copy)`).slice(0, 80);
-    const board = await db.$transaction(async tx => {
+    const board = await writeTx(db, async tx => {
       if (await boardCapReached(tx, workspaceId, userId)) return null;
       if (ent && (await boardLimitReached(tx, workspaceId, ent.limits.maxBoards))) return 'board_limit' as const;
       const row = await tx.board.create({
@@ -412,6 +409,7 @@ async function copyContent(tx: Tx, a: {workspaceId: number; userId: number; boar
       estimateMinutes: card.estimateMinutes,
       startDate: card.startDate,
       dueDate: card.dueDate,
+      // Copied as they are and no job is sent: the `due-reminders` sweep (every 5 minutes) finds the copies' reminders (OPS-3).
       dueAt: card.dueAt,
       dueRemindMinutes: card.dueRemindMinutes,
       completedAt: card.completedAt,

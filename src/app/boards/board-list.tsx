@@ -11,8 +11,12 @@ import {boardsQuery, guestBoardsQuery} from '../queries';
 import {useWorkspace} from '../workspace';
 import {backgroundStyle} from './background';
 import {ArchivedBoardsSection, TemplatesStrip} from './board-list-parts';
-import './settings.css';
-import './share-board.css';
+import settingsCss from './settings.css?url';
+import shareBoardCss from './share-board.css?url';
+import {loadStyles} from '../styles';
+
+// This module's CSS loads with its chunk, not in the /app host page (styles.ts).
+void loadStyles(settingsCss, shareBoardCss);
 
 type Page = {items: BoardSummary[]; nextBefore: number | null};
 

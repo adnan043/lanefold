@@ -156,10 +156,11 @@ export async function applyWorkspacePlan(membership: PlatformMembership, mode?: 
     await startGraceForOverLimit(db, {workspaceId});
     return {changed: false};
   }
-  const limits = await db.planLimit.findUnique({where: {plan: target}, select: {maxMembers: true}});
-  if (!limits) return {changed: false};
-  // Conditional on the plan we read: two events at once change it once.
-  const {count} = await db.workspace.updateMany({where: {id: workspaceId, plan: workspace.plan}, data: {plan: target, memberLimit: limits.maxMembers}});
+  const known = await db.planLimit.findUnique({where: {plan: target}, select: {plan: true}});
+  if (!known) return {changed: false};
+  // Conditional on the plan we read: two events at once change it once. Only `plan`: the limits are read from
+  // plan_limits by entitlements.ts, never copied onto the workspace (MAP-14: `workspaces.member_limit` is not used).
+  const {count} = await db.workspace.updateMany({where: {id: workspaceId, plan: workspace.plan}, data: {plan: target}});
   if (!count) return {changed: false};
   // A plan change: a clock that ran out on the old plan starts again (a new over-limit event).
   await startGraceForOverLimit(db, {workspaceId, restartExpired: true});
@@ -184,6 +185,9 @@ export async function cancelSupersededMemberships(membership: PlatformMembership
   // A test-mode "upgrade" on the live site grants nothing, so it must never stop a real, paid subscription.
   if (!modeGrants(mode)) return 0;
   const db = database();
+  // The workspace is gone (its only member deleted the account, which deletes a solo workspace): nothing to keep in
+  // step, nothing to cancel here, and no error (an event must not be retried forever for it).
+  if (!(await db.workspace.findUnique({where: {id: workspaceId}, select: {id: true}}))) return 0;
   // Only subscriptions that grant here (live payments on the live site, as modeGrants): a test one never outranks a paid one.
   const lower = await db.$queryRaw<{id: string; mode: string}[]>`
     WITH running AS (

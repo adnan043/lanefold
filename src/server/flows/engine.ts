@@ -1,6 +1,7 @@
 import {generateKeyBetween} from 'fractional-indexing';
 
 import {Prisma, type PrismaClient} from '../../generated/prisma/client';
+import {bumpRevIfLive} from '../board-rev';
 import {getEntitlements, MAX_CARDS_PER_LANE} from '../entitlements';
 import {notify} from '../notifications';
 import {type FlowAction, type FlowConfig, MAX_FLOWS_PER_BOARD, readConfig, type TriggerKind} from './config';
@@ -91,11 +92,11 @@ async function eligible(db: PrismaClient, board: BoardInfo, ids: number[]): Prom
   return rows.map(r => r.id);
 }
 
+/** The board's rev bump (board-rev.ts); a board gone meanwhile skips the action. */
 async function bump(tx: Tx, boardId: number, workspaceId: number): Promise<bigint> {
-  const rows = await tx.$queryRaw<{rev: bigint}[]>`
-    UPDATE boards SET rev = rev + 1, updated_at = now() WHERE id = ${boardId} AND workspace_id = ${workspaceId} RETURNING rev`;
-  if (!rows[0]) throw new Skip();
-  return rows[0].rev;
+  const rev = await bumpRevIfLive(tx, boardId, workspaceId);
+  if (rev === null) throw new Skip();
+  return rev;
 }
 
 type Ctx = {
@@ -135,9 +136,12 @@ async function touch(tx: Tx, ctx: Ctx, rev: bigint, data: Prisma.CardUpdateManyM
 const activity = (tx: Tx, ctx: Ctx, kind: string, m: Prisma.InputJsonValue) =>
   tx.activity.create({data: {workspaceId: ctx.board.workspaceId, boardId: ctx.board.id, cardId: ctx.cardId, actorId: null, kind, meta: m}});
 
+/** As boards.ts WRITE_TX (not imported: boards.ts imports this file): room for a queue on the board lock. */
+const WRITE_TX = {maxWait: 5_000, timeout: 10_000} as const;
+
 async function inTx<T>(ctx: Ctx, fn: (tx: Tx) => Promise<T>): Promise<T | null> {
   try {
-    return await ctx.db.$transaction(fn);
+    return await ctx.db.$transaction(fn, WRITE_TX);
   } catch (err) {
     if (err instanceof Skip) return null;
     throw err;
@@ -322,10 +326,27 @@ export async function applyFlow(
       }
     }
   } finally {
-    if (left > 0) await releaseFlowRuns(db, board.workspaceId, left).catch(() => undefined);
+    if (left > 0) await releaseUnused(db, board.workspaceId, left);
   }
   if (spent) console.warn(`flows: workspace ${board.workspaceId} has used this month's flow runs`);
   return null;
+}
+
+/**
+ * Give back the flow runs a batch reserved but did not use (it stopped early). Never throws (it runs in a `finally`),
+ * but never silently either (CODE-9): a failure is logged and tried once more, and a second failure is logged with
+ * how many runs stay counted, so a paying workspace's lost quota is visible in the logs.
+ */
+export async function releaseUnused(db: PrismaClient, workspaceId: number, n: number): Promise<boolean> {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      await releaseFlowRuns(db, workspaceId, n);
+      return true;
+    } catch (err) {
+      console.error(`flows: giving back ${n} unused runs of workspace ${workspaceId} failed (try ${attempt} of 2): ${(err as Error).message}`);
+    }
+  }
+  return false;
 }
 
 /**

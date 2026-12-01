@@ -2,7 +2,6 @@ import {describe, expect, it} from 'vitest';
 
 import {formatCardNumber, numbersFrom, parseCardNumber} from '../src/server/card-number';
 import {matchesFilter} from '../src/app/boards/filter-logic';
-import {sortRows, type Row} from '../src/app/boards/views/view-logic';
 import type {CardT} from '../src/app/api';
 
 const card = (id: number, number: number | null, title = `Card ${id}`): CardT =>
@@ -24,7 +23,7 @@ describe('card numbers: pure rules', () => {
   });
 });
 
-describe('card numbers: the board filter and the table sort', () => {
+describe('card numbers: the board filter', () => {
   const now = new Date('2026-11-04T00:00:00Z');
   it('the filter text #N finds that card, titles still match as before', () => {
     expect(matchesFilter(card(1, 42), {text: '#42'}, now)).toBe(true);
@@ -32,11 +31,5 @@ describe('card numbers: the board filter and the table sort', () => {
     expect(matchesFilter(card(1, 42), {text: '43'}, now)).toBe(false);
     expect(matchesFilter(card(1, null), {text: '42'}, now)).toBe(false);
     expect(matchesFilter(card(1, 3, 'Fix login'), {text: 'login'}, now)).toBe(true);
-  });
-
-  it('sorting by number puts cards without a number last in both directions', () => {
-    const rows: Row[] = [card(1, 3), card(2, null), card(3, 1)].map((c, i) => ({card: c, laneId: 1, laneName: 'L', laneIndex: i}));
-    expect(sortRows(rows, 'number', 'asc').map(r => r.card.id)).toEqual([3, 1, 2]);
-    expect(sortRows(rows, 'number', 'desc').map(r => r.card.id)).toEqual([1, 3, 2]);
   });
 });

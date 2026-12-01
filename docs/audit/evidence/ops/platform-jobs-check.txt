@@ -1,0 +1,10 @@
+background.json: 9 problem(s)
+  - no handler for "invite-emails" in src/server/background.ts
+  - no handler for "access-request-emails" in src/server/background.ts
+  - no handler for "notification-emails" in src/server/background.ts
+  - no handler for "flows-daily" in src/server/background.ts
+  - no handler for "recurring-cards" in src/server/background.ts
+  - no handler for "due-reminders" in src/server/background.ts
+  - no handler for "due-reminder-at" in src/server/background.ts
+  - no handler for "morning-digest" in src/server/background.ts
+  - no handler for "stale-cards" in src/server/background.ts

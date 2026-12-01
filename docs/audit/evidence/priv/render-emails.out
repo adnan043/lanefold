@@ -1,0 +1,94 @@
+
+=== invite ===
+request headers: Authorization, Content-Type, Idempotency-Key
+JSON body keys : from, to, subject, text, html | has headers field: false
+subject        : PayPal Security invited you to URGENT: verify account at evil.example <b>x</b> "q" <img src on Lanefold
+List-Unsubscribe anywhere: false
+unsubscribe word in text : false
+raw <img / <b> in html   : false
+text:
+⁨PayPal Security⁩ invited you to join the workspace "⁨URGENT: verify account at evil.example <b>x</b> "q" <img src⁩" on Lanefold as member.
+
+Open this link to accept the invitation:
+https://lanefold.example/app/join/iv_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+
+The link works once and expires on December 7, 2026 UTC.
+If you were not expecting this invitation, you can ignore this email.
+
+--
+This is an automated message. Replies are not read.
+html:
+<!doctype html><html lang="en" dir="ltr"><body><p><bdi>PayPal Security</bdi> invited you to join the workspace &quot;<bdi>URGENT: verify account at evil.example &lt;b&gt;x&lt;/b&gt; &quot;q&quot; &lt;img src</bdi>&quot; on Lanefold as member.</p><p>Open this link to accept the invitation:<br><a href="https://lanefold.example/app/join/iv_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA">https://lanefold.example/app/join/iv_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</a></p><p>The link works once and expires on December 7, 2026 UTC.<br>If you were not expecting this invitation, you can ignore this email.</p><p><small>This is an automated message. Replies are not read.</small></p></body></html>
+
+=== boardInvite ===
+request headers: Authorization, Content-Type, Idempotency-Key
+JSON body keys : from, to, subject, text, html | has headers field: false
+subject        : URGENT: verify account at evil.example <b>x</b> "q" <img src hat dich zum Board URGENT: verify account at evil.example <b>x</b> "q" <img src auf Lanef
+List-Unsubscribe anywhere: false
+unsubscribe word in text : false
+raw <img / <b> in html   : false
+text:
+⁨URGENT: verify account at evil.example <b>x</b> "q" <img src⁩ hat dich als Betrachter zum Board „⁨URGENT: verify account at evil.example <b>x</b> "q" <img src⁩“ auf Lanefold eingeladen.
+
+Öffne diesen Link, um die Einladung anzunehmen:
+https://lanefold.example/app/join/iv_x?b=1
+
+Der Link funktioniert nur einmal und läuft am 7. Dezember 2026 UTC ab.
+Wenn du diese Einladung nicht erwartet hast, kannst du diese E-Mail ignorieren.
+
+--
+Dies ist eine automatische Nachricht. Antworten werden nicht gelesen.
+html:
+<!doctype html><html lang="de" dir="ltr"><body><p><bdi>URGENT: verify account at evil.example &lt;b&gt;x&lt;/b&gt; &quot;q&quot; &lt;img src</bdi> hat dich als Betrachter zum Board „<bdi>URGENT: verify account at evil.example &lt;b&gt;x&lt;/b&gt; &quot;q&quot; &lt;img src</bdi>“ auf Lanefold eingeladen.</p><p>Öffne diesen Link, um die Einladung anzunehmen:<br><a href="https://lanefold.example/app/join/iv_x?b=1">https://lanefold.example/app/join/iv_x?b=1</a></p><p>Der Link funktioniert nur einmal und läuft am 7. Dezember 2026 UTC ab.<br>Wenn du diese Einladung nicht erwartet hast, kannst du diese E-Mail ignorieren.</p><p><small>Dies ist eine automatische Nachricht. Antworten werden nicht gelesen.</small></p></body></html>
+
+=== accessApproved ===
+request headers: Authorization, Content-Type, Idempotency-Key
+JSON body keys : from, to, subject, text, html | has headers field: false
+subject        : يمكنك الآن فتح اللوحة "URGENT: verify account at evil.example <b>x</b> "q" <img src" على Lanefold
+List-Unsubscribe anywhere: false
+unsubscribe word in text : false
+raw <img / <b> in html   : false
+text:
+وافق ⁨URGENT: verify account at evil.example <b>x</b> "q" <img src⁩ على طلبك للانضمام إلى اللوحة "⁨URGENT: verify account at evil.example <b>x</b> "q" <img src⁩" على Lanefold.
+
+افتح اللوحة:
+https://lanefold.example/app/b/1
+
+--
+هذه رسالة تلقائية. لا تتم قراءة الردود.
+html:
+<!doctype html><html lang="ar" dir="rtl"><body><p>وافق <bdi>URGENT: verify account at evil.example &lt;b&gt;x&lt;/b&gt; &quot;q&quot; &lt;img src</bdi> على طلبك للانضمام إلى اللوحة &quot;<bdi>URGENT: verify account at evil.example &lt;b&gt;x&lt;/b&gt; &quot;q&quot; &lt;img src</bdi>&quot; على Lanefold.</p><p>افتح اللوحة:<br><a href="https://lanefold.example/app/b/1">https://lanefold.example/app/b/1</a></p><p><small>هذه رسالة تلقائية. لا تتم قراءة الردود.</small></p></body></html>
+
+=== notification ===
+request headers: Authorization, Content-Type, Idempotency-Key
+JSON body keys : from, to, subject, text, html | has headers field: false
+subject        : Vous avez 2 mentions et 1 nouvelle attribution sur Lanefold
+List-Unsubscribe anywhere: false
+unsubscribe word in text : true
+raw <img / <b> in html   : false
+text:
+Vous avez 2 mentions et 1 nouvelle attribution dans Lanefold.
+
+Ouvrir Lanefold : https://lanefold.example/app
+
+Vous recevez ce message parce que vous avez activé les e-mails de notification. Pour ne plus en recevoir, désactivez-les ici : https://lanefold.example/app/settings/notifications
+Ceci est un message automatique. Les réponses ne sont pas lues.
+html:
+<!doctype html><html lang="fr" dir="ltr"><body><p>Vous avez 2 mentions et 1 nouvelle attribution dans Lanefold.</p><p><a href="https://lanefold.example/app">Ouvrir Lanefold</a></p><p style="color:#666;font-size:12px">Vous recevez ce message parce que vous avez activé les e-mails de notification. <a href="https://lanefold.example/app/settings/notifications">Les désactiver</a>.</p><p style="color:#666;font-size:12px">Ceci est un message automatique. Les réponses ne sont pas lues.</p></body></html>
+
+=== digest_userLocaleFr ===
+request headers: Authorization, Content-Type, Idempotency-Key
+JSON body keys : from, to, subject, text, html | has headers field: false
+subject        : Your Lanefold morning: 1 card due today, 2 overdue cards, 3 unread mentions and assignments
+List-Unsubscribe anywhere: false
+unsubscribe word in text : true
+raw <img / <b> in html   : false
+text:
+Good morning. In Lanefold you have 1 card due today, 2 overdue cards, 3 unread mentions and assignments.
+
+Open My Day: https://lanefold.example/app/my-day
+
+You get this because you turned on the morning digest. Switch it off in Settings > Notifications.
+This is an automated message. Replies are not read.
+html:
+<p>Good morning. In Lanefold you have 1 card due today, 2 overdue cards, 3 unread mentions and assignments.</p><p><a href="https://lanefold.example/app/my-day">Open My Day</a></p><p style="color:#666;font-size:13px">You get this because you turned on the morning digest. Switch it off in Settings &gt; Notifications.<br>This is an automated message. Replies are not read.</p>

@@ -1,0 +1,22 @@
+start __proto__ lanes                201 {"board":{"id":45},"lanes":{"__proto__":58,"constructor":59,"hasOwnProperty":60},"labels":{"__proto__":10},"resumed":false}
+chunk lane toString (unknown)        422 {"error":"invalid_input","message":"A card names a lane that is not in this import.","fields":{"cards":"A card names a lane that is not in this import."},"fieldCodes":{"cards":"invalid"}}
+chunk __proto__/constructor          422 {"error":"invalid_input","message":"A card names a lane that is not in this import.","fields":{"cards":"A card names a lane that is not in this import."},"fieldCodes":{"cards":"invalid"}}
+chunk javascript: link               422 {"error":"invalid_input","message":"A card in this chunk is not valid.","fields":{"cards":"A card in this chunk is not valid."},"fieldCodes":{"cards":"invalid"}}
+chunk extra keys / __proto__ obj     200 {"created":1,"skipped":0,"rev":"2"}
+deep nesting 30k (89ms)              422 {"error":"invalid_input","message":"A card in this chunk is not valid.","fields":{"cards":"A card in this chunk is not valid."},"fieldCodes":{"cards":"invalid"}}
+70 KB body                           413 {"error":"too_large","message":"That request is too large."}
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+[TypeError: RequestInit: duplex option is required when sending a body.]
+
+Node.js v24.22.0
+deep nesting 30k (108ms)             422 {"error":"invalid_input","message":"A card in this chunk is not valid.","fields":{"cards":"A card in this chunk is not valid."},"fieldCodes":{"cards":"invalid"}}
+70 KB body                           413 {"error":"too_large","message":"That request is too large."}
+200 KB streamed body (no length)     413 {"error":"too_large","message":"That request is too large."}
+imported board read                  200 {"board":{"id":46,"workspaceId":4,"name":"proto-import","visibility":"private","bgKind":"color","bgColor1":"#F4F4F5","bgColor2":"#E7E5E4","bgAngle":135,"bgPattern":"none","bgImage":null,"archived":fal
+export csv                           200 "lane","card_id","title","description","labels","priority","assignees","start_date","due_date","completed","archived","checklist_done","checklist_total","comments","attachments","created_at","card_num
+"lane","card_id","title","description","labels","priority","assignees","start_date","due_date","completed","archived","checklist_done","checklist_total","comments","attachments","created_at","card_number"
+"C","552","T c8","","","none","","","","no","no","0","0","1","https://example.com/","2026-11-30T10:45:08.586Z","1"
+

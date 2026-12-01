@@ -1,0 +1,282 @@
+{
+ "/account/login/": {
+  "axe": [],
+  "h1": [
+   "Welcome back"
+  ],
+  "ov375": {
+   "w": 375,
+   "sw": 375,
+   "wide": []
+  },
+  "small375": [
+   "a.skip-link \"Skip to content\" 114x26",
+   "a.brand \"Lanefold\" 113x40",
+   "a.bare-back \"Back to website\" 154x36",
+   "button.auth-tab \"Sign in\" 167x40",
+   "button.auth-tab \"Create account\" 167x40"
+  ],
+  "ov768": {
+   "w": 768,
+   "sw": 768,
+   "wide": []
+  },
+  "ov1024": {
+   "w": 1024,
+   "sw": 1024,
+   "wide": []
+  },
+  "csp": [],
+  "log": {
+   "console": [
+    "error: Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "pageErrors": [],
+   "csp": [],
+   "failed": [
+    "404 GET /site-api/auth/demo-login"
+   ]
+  }
+ },
+ "/account/register/": {
+  "axe": [],
+  "h1": [
+   "Create your account"
+  ],
+  "ov375": {
+   "w": 375,
+   "sw": 375,
+   "wide": []
+  },
+  "small375": [
+   "a.skip-link \"Skip to content\" 114x26",
+   "a.brand \"Lanefold\" 113x40",
+   "a.bare-back \"Back to website\" 154x36",
+   "button.auth-tab \"Sign in\" 167x40",
+   "button.auth-tab \"Create account\" 167x40",
+   "button.pw-reveal \"Show password\" 56x38",
+   "button.button.link \"Sign in\" 59x24"
+  ],
+  "ov768": {
+   "w": 768,
+   "sw": 768,
+   "wide": []
+  },
+  "ov1024": {
+   "w": 1024,
+   "sw": 1024,
+   "wide": []
+  },
+  "csp": [],
+  "log": {
+   "console": [
+    "error: Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "pageErrors": [],
+   "csp": [],
+   "failed": [
+    "404 GET /site-api/auth/demo-login"
+   ]
+  }
+ },
+ "/account/forgot/": {
+  "axe": [],
+  "h1": [
+   "Forgot your password?"
+  ],
+  "ov375": {
+   "w": 375,
+   "sw": 375,
+   "wide": []
+  },
+  "small375": [
+   "a.skip-link \"Skip to content\" 114x26",
+   "a.brand \"Lanefold\" 113x40",
+   "a.bare-back \"Back to website\" 154x36"
+  ],
+  "ov768": {
+   "w": 768,
+   "sw": 768,
+   "wide": []
+  },
+  "ov1024": {
+   "w": 1024,
+   "sw": 1024,
+   "wide": []
+  },
+  "csp": [],
+  "log": {
+   "console": [],
+   "pageErrors": [],
+   "csp": [],
+   "failed": []
+  }
+ },
+ "/account/reset/?token=bogus": {
+  "axe": [],
+  "h1": [
+   "Choose a new password"
+  ],
+  "ov375": {
+   "w": 375,
+   "sw": 375,
+   "wide": []
+  },
+  "small375": [
+   "a.skip-link \"Skip to content\" 114x26",
+   "a.brand \"Lanefold\" 113x40",
+   "a \"Features\" 78x34",
+   "a \"Pricing\" 67x34",
+   "a.button.link \"Sign in\" 55x24",
+   "a.button.small-button \"Create account\" 127x32",
+   "a.brand \"Lanefold\" 113x32",
+   "a \"Home\" 39x17",
+   "a \"Features\" 57x17",
+   "a \"Pricing\" 46x17",
+   "a \"Blog\" 30x17",
+   "a \"Sign in\" 45x17",
+   "a \"Create account\" 101x17",
+   "a \"Forgot your password?\" 76x39"
+  ],
+  "ov768": {
+   "w": 768,
+   "sw": 768,
+   "wide": []
+  },
+  "ov1024": {
+   "w": 1024,
+   "sw": 1024,
+   "wide": []
+  },
+  "csp": [],
+  "log": {
+   "console": [],
+   "pageErrors": [],
+   "csp": [],
+   "failed": []
+  }
+ },
+ "/account/verify/": {
+  "axe": [],
+  "h1": [
+   "Confirm your email"
+  ],
+  "ov375": {
+   "w": 375,
+   "sw": 375,
+   "wide": []
+  },
+  "small375": [
+   "a.skip-link \"Skip to content\" 114x26",
+   "a.brand \"Lanefold\" 113x40",
+   "a.bare-back \"Back to website\" 154x36",
+   "button.button.ghost \"Send a new code\" 343x40"
+  ],
+  "ov768": {
+   "w": 768,
+   "sw": 768,
+   "wide": []
+  },
+  "ov1024": {
+   "w": 1024,
+   "sw": 1024,
+   "wide": []
+  },
+  "csp": [],
+  "log": {
+   "console": [],
+   "pageErrors": [],
+   "csp": [],
+   "failed": []
+  }
+ },
+ "emailEmpty": {
+  "invalid": "true",
+  "desc": "login-email-error",
+  "descText": "Enter your email address.",
+  "focused": "login-email"
+ },
+ "pwEmpty": [
+  {
+   "s": "#login-password-email",
+   "invalid": "true",
+   "descText": "Enter your email address."
+  },
+  {
+   "s": "#login-password",
+   "invalid": "true",
+   "descText": "Enter your password."
+  },
+  {
+   "focused": "login-password-email"
+  }
+ ],
+ "pending": {
+  "disabled": true,
+  "busy": "true",
+  "text": "Signing in…"
+ },
+ "wrongPw": {
+  "status": [],
+  "pwValue": 18,
+  "focused": "main"
+ },
+ "posts": 1,
+ "reveal": {
+  "hidden": false,
+  "label": "Show password"
+ },
+ "regEmpty": [
+  {
+   "s": "#register-name",
+   "invalid": "true",
+   "descText": "Enter your name."
+  },
+  {
+   "s": "#register-email",
+   "invalid": "true",
+   "descText": "Enter your email address."
+  },
+  {
+   "s": "#register-password",
+   "invalid": "true",
+   "descText": "Choose a password.|At least 10 characters (not yet)"
+  },
+  {
+   "focused": "register-name"
+  }
+ ],
+ "regShort": {
+  "pw": "true",
+  "focused": "register-password",
+  "checks": "At least 10 characters (not yet)Not your email address (done)"
+ },
+ "forgotForms": [
+  {
+   "id": "forgot-form",
+   "nv": true,
+   "labels": [
+    "Email"
+   ]
+  }
+ ],
+ "forgotEmpty": {
+  "invalid": "true",
+  "focused": "forgot-email"
+ },
+ "resetText": "Choose a new password\n\nThis link is incomplete. Open the link from the email again, or ask for a new one.",
+ "flowLog": {
+  "console": [
+   "error: Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "error: Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "error: Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "pageErrors": [],
+  "csp": [],
+  "failed": [
+   "404 GET /site-api/auth/demo-login",
+   "401 POST /site-api/auth/login",
+   "404 GET /site-api/auth/demo-login"
+  ]
+ }
+}

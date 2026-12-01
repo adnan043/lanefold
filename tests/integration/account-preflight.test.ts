@@ -69,17 +69,18 @@ describe.skipIf(!DATABASE_URL)('account delete preflight (integration, real Post
     expect(list[0]!.actions).toEqual(['cancel_plan']);
   });
 
-  it('workspace_needs_action: solo free workspace with a card; empty again after it is removed', async () => {
+  it('a solo workspace with content is not a blocker: it is listed as deleted with the account (REQ-1)', async () => {
     const ws = await mk(ann, 'Busy');
     const board = await ann.post(`/site-api/workspaces/${ws}/boards`, {name: 'B', lanes: ['To do']});
     const lane = (await ann.get(`/site-api/boards/${board.json.board.id}`)).json.lanes as {id: number}[];
     await ann.post(`/site-api/lanes/${lane[0]!.id}/cards`, {titles: ['one']});
-    const list = await blockers(ann);
-    expect(list).toHaveLength(1);
-    expect(list[0]).toMatchObject({reason: 'workspace_needs_action', workspaceId: ws});
-    expect(list[0]!.actions).toEqual(['empty_workspace']);
+    const res = (await ann.get(PATH)).json;
+    expect(res.blockers).toEqual([]);
+    expect(res.canDelete).toBe(true);
+    expect(res.summary.removed.workspaces).toEqual([expect.objectContaining({workspaceId: ws, name: 'Busy', withContent: true})]);
+    expect(res.summary.removed.emptyWorkspaces).toBe(0);
     await db.card.deleteMany({where: {workspaceId: ws}});
-    expect(await blockers(ann)).toEqual([]);
+    expect((await ann.get(PATH)).json.summary.removed.workspaces).toEqual([expect.objectContaining({workspaceId: ws, withContent: false})]);
   });
 
   it("never shows another person's workspaces, names or emails", async () => {

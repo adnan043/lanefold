@@ -1,7 +1,11 @@
 import {useT} from '../../i18n';
 import {Markdown} from '../../lib/markdown';
 import {Button} from '../../portal/ui';
-import './markdown.css';
+import markdownCss from './markdown.css?url';
+import {loadStyles} from '../styles';
+
+// This module's CSS loads with its chunk, not in the /app host page (styles.ts).
+void loadStyles(markdownCss);
 
 /** Rendered Markdown text for a card description or a comment (`mentions` = the names to show as @mentions). */
 export function MdView({source, mentions}: {source: string; mentions?: string[]}) {

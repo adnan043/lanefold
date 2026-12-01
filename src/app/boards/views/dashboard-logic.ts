@@ -25,11 +25,11 @@ const validDue = (card: CardT): string | null => (card.dueDate && parseISODate(c
 
 /**
  * Counts over the cards the client holds. Archived cards are left out. "Overdue" and "due soon" only count open
- * cards (a completed card is never late); due soon is today through the next 7 days. A card with several members
+ * cards (a completed card is never late; one with a due time is late once that instant passed); due soon is today through the next 7 days. A card with several members
  * counts once for each of them. There is no completion timestamp on a card, so the weekly chart buckets cards by
  * DUE week: how many of the cards due that week are done and how many are still open.
  */
-export function dashboardStats(lanes: LaneT[], today: string, firstDayOfWeek = 0): DashboardStats {
+export function dashboardStats(lanes: LaneT[], today: string, firstDayOfWeek = 0, now: Date = new Date()): DashboardStats {
   const soonEnd = addDays(today, DUE_SOON_DAYS);
   const thisWeek = startOfWeek(today, firstDayOfWeek);
   const firstWeek = addDays(thisWeek, -7 * (WEEKS_SHOWN - 1));
@@ -46,7 +46,9 @@ export function dashboardStats(lanes: LaneT[], today: string, firstDayOfWeek = 0
       if (card.completed) done++;
       const due = validDue(card);
       if (!card.completed && due) {
-        if (due < today) overdue++;
+        // FE-2: a card with a due TIME is late once that instant has passed (today's 9:00 card at 10:00 too).
+        const at = card.dueAt ? Date.parse(card.dueAt) : NaN;
+        if (Number.isNaN(at) ? due < today : now.getTime() > at) overdue++;
         else if (due <= soonEnd) dueSoon++;
       }
       if (due) {

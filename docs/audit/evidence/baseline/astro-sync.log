@@ -1,0 +1,4 @@
+16:28:16 [@astrojs/cloudflare] Enabling compile-time image optimization. Images will be pre-optimized at build time.
+16:28:17 [content] Syncing content
+16:28:17 [content] Synced content
+16:28:17 [types] Generated 811ms

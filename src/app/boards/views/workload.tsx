@@ -5,7 +5,11 @@ import {Button, Notice} from '../../../portal/ui';
 import {todayISO} from '../../../portal/ui/date';
 import {call} from '../../api';
 import {barParts, laneBreakdown, maxOpen, splitEstimate, type WorkloadData, type WorkloadLane, type WorkloadTotals} from './workload-logic';
-import './workload.css';
+import workloadCss from './workload.css?url';
+import {loadStyles} from '../../styles';
+
+// This module's CSS loads with its chunk, not in the /app host page (styles.ts).
+void loadStyles(workloadCss);
 
 /** Segment lengths are set through the CSSOM (the CSP blocks style="" attributes). */
 const widthPct = (pct: number) => (el: HTMLElement | null) => { if (el) el.style.inlineSize = `${pct}%`; };

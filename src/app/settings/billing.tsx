@@ -9,40 +9,10 @@ import {membershipsQuery} from '../queries';
 import {useWorkspace} from '../workspace';
 import {useWriteCooldown} from '../write-cooldown';
 import {SettingsNav} from './nav';
-import {queryOptions} from '@tanstack/react-query';
+import {billingQuery, type Plan, upgradeOffered, type WorkspaceBilling} from './billing-query';
 
-type Plan = {
-  plan: string;
-  rank: number;
-  /** null = unlimited. */
-  maxMembers: number | null;
-  maxBoards: number | null;
-  maxFileBytes: number;
-  flowRunsPerMonth: number | null;
-  auditLog: boolean;
-  purchasable: boolean;
-};
-type WorkspaceBilling = {
-  workspace: {id: number; name: string; plan: string};
-  entitlements: {
-    plan: string;
-    limits: {maxMembers: number; maxBoards: number; maxFileBytes: number; flowRunsPerMonth: number | null};
-    unlimited: {members: boolean; boards: boolean; flowRuns: boolean};
-    usage: {members: number; boards: number; flowRuns: number};
-    features: {auditLog: boolean};
-    readOnly: boolean;
-    inGrace: boolean;
-    graceUntil: string | null;
-    upgradeUi: boolean;
-  };
-  plans: Plan[];
-  canManage: boolean;
-  payments: {ready: boolean; mode: 'test' | 'live'} | null;
-};
 type Checkout = {choose: true; gateways: {slug: string; name: string}[]} | {choose: false; redirectUrl: string};
 
-const billingQuery = (id: number) =>
-  queryOptions({queryKey: ['billing', 'app', id], queryFn: () => call<WorkspaceBilling>('GET', `/workspaces/${id}/billing`)});
 
 const planName = (t: ReturnType<typeof useT>, plan: string) => (['free', 'pro', 'team'].includes(plan) ? t(`billing.plan.${plan}` as 'billing.plan.free') : plan);
 
@@ -87,7 +57,7 @@ export function Billing() {
         title={t('billing.title')}
         description={t('billing.description')}
         actions={
-          data?.entitlements.upgradeUi && data.canManage ? (
+          upgradeOffered(data) && data!.canManage ? (
             <Button icon="zap" onClick={() => setOpen(true)} disabled={biggerPlans.length === 0}>
               {t('billing.changePlan')}
             </Button>

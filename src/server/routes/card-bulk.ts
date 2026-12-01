@@ -3,13 +3,11 @@ import {type Context, Hono} from 'hono';
 import {Prisma, type PrismaClient} from '../../generated/prisma/client';
 import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
 import {MAX_CARDS_PER_LANE} from '../entitlements';
-import {runFlows} from '../flows/engine';
-import {notify} from '../notifications';
 import {idOf, invalid, type FieldError} from '../validation';
 import {notFound} from '../workspaces';
 import {body, dateOnly, errAt, noStore, type Parsed, seatFilter} from './card-detail';
 import {boardFor, bumpRev, cardFinder, DUE_BEFORE_START, keysAtEnd, refused} from './boards';
-import {afterResponse} from '../after-response';
+import {flowsAfterResponse, notifyAfterResponse} from '../after-response';
 
 /**
  * Bulk actions on the cards of ONE board (Trello's "select cards" bar).
@@ -485,11 +483,11 @@ export const cardBulkRoutes = new Hono()
   if (input.action === 'assign' && out.notifyCard) {
     const cardId = out.notifyCard;
     const assignee = input.userId;
-    await afterResponse(c, 'bulk assign', () => notify(db, [assignee], {workspaceId, actorId: userId, boardId, cardId, kind: 'assigned'}));
+    await notifyAfterResponse(c, db, 'bulk assign', () => [{userIds: [assignee], input: {workspaceId, actorId: userId, boardId, cardId, kind: 'assigned'}}]);
   }
   if (out.moved.length && input.action === 'move') {
     const events = out.moved.map(m => ({kind: 'card_moved' as const, workspaceId, boardId, cardId: m.id, laneId: input.laneId, fromLaneId: m.from}));
-    await afterResponse(c, 'flows', () => runFlows(db, events));
+    await flowsAfterResponse(c, db, events);
   }
   return c.json({
     changed: out.changed,

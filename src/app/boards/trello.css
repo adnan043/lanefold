@@ -3,7 +3,7 @@
 
 .app-shell .lf-board {
   --tl-ink: color-mix(in oklab, white 88%, black);
-  --tl-muted: color-mix(in oklab, white 66%, black);
+  --tl-muted: color-mix(in oklab, white 74%, black); /* about #aaa: 4.5:1+ on --tl-card and --tl-card-hover (tests/contrast.test.ts) */
   /* Overdue text on a dark card: a light red that reads on it in either theme. */
   --tl-danger: oklch(0.72 0.19 25); /* a clear red (about #ff6b6b), 6:1+ on the dark card */
   --tl-card: oklch(0.31 0.012 255); /* clearly lighter than the dark lane (about #2a2f36), like a raised sheet */

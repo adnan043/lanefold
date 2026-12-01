@@ -1,0 +1,9 @@
+2.1s users
+2.2s workspaces
+2.9s boards, lanes
+6.4s cards
+9.2s comments
+11.3s chat
+12.0s notifications
+39.0s activity, audit
+{"db":"audit_attack","heavyUser":86,"heavyEmail":"dba-vol-0@audit.example.com","bigBoard":123,"mainConversation":54,"workspaces":[46],"counts":{"users":"115","ws":"45","boards":"122","cards":"21123","messages":"30112","notifications":"20067","activity":"20283","comments":"20076"}}

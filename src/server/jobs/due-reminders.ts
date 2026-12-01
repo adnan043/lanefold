@@ -1,9 +1,8 @@
 import {Prisma, type PrismaClient} from '../../generated/prisma/client';
-import {JobRejected, sendJob} from '../../platform/background';
 import {frozenWorkspaces, getEntitlements} from '../entitlements';
 
 /**
- * Due date reminders: the job behind the hourly schedule `due-reminders` (background.json).
+ * Due date reminders: the job behind the schedule `due-reminders` (background.json, every 5 minutes).
  *
  * THE RULE (UTC days, like recurring cards and the due-date Flows): a live card whose due date is TODAY or TOMORROW
  * reminds its assignees and followers with one `due_soon` notification each. One per person per card per due date
@@ -13,7 +12,8 @@ import {frozenWorkspaces, getEntitlements} from '../entitlements';
  * Live = the card is not archived and not completed, and its board and workspace are not archived. A workspace that
  * is read-only (over a plan limit, grace over) is skipped, like the other jobs that make things.
  * Who: assignees and followers who still have a seat (active member, a seat on a private board, only the owner on a
- * personal Inbox board). The reminder is sent by the system (`actor_id` null).
+ * personal Inbox board), and guests seated on the board (a `board_members` seat without a workspace membership, MAP-2).
+ * The reminder is sent by the system (`actor_id` null).
  *
  * BUDGET RULE: the page query only returns cards that still have at least one eligible person without a key for the
  * card's due date (same seat rules as `remindPage`), so reminded cards never consume the per-run card budget and a
@@ -21,18 +21,26 @@ import {frozenWorkspaces, getEntitlements} from '../entitlements';
  * check is not SQL) and are counted as scanned.
  *
  * TIMED CARDS (a due time picked in the dates popup, `due_at`): the day rule above skips them. Each one reminds at
- * `due_at - due_remind_minutes` (no reminder when that is null): the PATCH that sets it sends one `due-reminder-at`
- * job for that moment (`scheduleTimedReminder`), and this hourly run is the safety net for a send that failed. A
- * reminder moment whose due time is more than 15 minutes past is dropped (never a reminder for an overdue card). The
- * same `due_reminders` key dedupes both paths; changing the time or the reminder forgets the card's keys.
+ * `due_at - due_remind_minutes` (no reminder when that is null). NO job is sent per card or item (SPEC §4.2; OPS-2,
+ * MAP-7: that used up the site's job quota): this sweep runs every 5 minutes and finds every reminder whose moment has
+ * come, including the ones a board duplicate or an import copied (OPS-3). A reminder moment whose due time is more than
+ * GRACE_MS past is dropped (never a reminder for an overdue card); GRACE_MS is three sweeps long, so a late or skipped
+ * run still catches every 0/5/10/15-minute reminder. Changing the time or the reminder forgets the card's keys.
  *
  * Safe to repeat and to overlap: ONE statement per page claims the keys (`ON CONFLICT DO NOTHING ... RETURNING`) and
- * inserts the notifications for exactly the keys it claimed.
+ * inserts the notifications for exactly the keys it claimed, so two runs at once send each reminder once.
+ * Bounded: keyset pages of CARDS_PER_PAGE on the id (the cursor), at most MAX_CARDS_PER_RUN cards and RUN_BUDGET_MS a
+ * run; reminded cards drop out of the page query, so the next run goes on where this one stopped.
  */
 export const DUE_REMINDERS_LIST = 'due-reminders';
-/** One job per timed reminder, sent for its moment by the card's PATCH. */
+/**
+ * The list of the old one-job-per-reminder sends. Nothing sends to it any more; its handler (`runTimedReminder`) stays so
+ * jobs queued before the change still run (and find nothing the sweep has not already sent).
+ */
 export const TIMED_REMINDER_LIST = 'due-reminder-at';
-/** A timed reminder still goes out up to this long after the due time (a late job, the hourly safety net). */
+/** How often the schedule runs (background.json `due-reminders` cron): tests check the two agree. */
+export const SWEEP_MINUTES = 5;
+/** A timed reminder still goes out up to this long after the due time (a late or skipped sweep). */
 const GRACE_MS = 15 * 60_000;
 export const CARDS_PER_PAGE = 25;
 export const MAX_CARDS_PER_RUN = 500;
@@ -54,6 +62,16 @@ export function reminderWindow(now: Date): {today: string; tomorrow: string; fro
   return {today: iso(start), tomorrow: iso(start + DAY), from: iso(start - DAY), until: iso(start + 3 * DAY), prune: iso(start - KEEP_DAYS * DAY)};
 }
 type Window = ReturnType<typeof reminderWindow>;
+
+/**
+ * Seat rules for a person `p` on board `b` (`u` = the user, `m` = their workspace membership, LEFT JOINed): active, only
+ * the owner on a personal Inbox, and either a seat on this board (a member's or a guest's, MAP-2) or a workspace
+ * membership on a board they see without one (not private, or a workspace owner/admin).
+ */
+const seated = Prisma.sql`u.status = 'active'
+  AND (b.inbox_of IS NULL OR b.inbox_of = p.user_id)
+  AND (EXISTS (SELECT 1 FROM board_members bm WHERE bm.board_id = b.id AND bm.user_id = p.user_id)
+       OR (m.user_id IS NOT NULL AND (b.visibility <> 'private' OR m.role IN ('owner', 'admin'))))`;
 
 /** The cards (alias `c`) a run may remind now: the day rule for cards without a time, the timed rule for the others. */
 function dueNow(w: Window, now: Date): Prisma.Sql {
@@ -86,12 +104,9 @@ export async function runDueReminders(db: PrismaClient, now: Date = new Date(), 
           SELECT 1
           FROM (SELECT user_id FROM card_members WHERE card_id = c.id
                 UNION SELECT user_id FROM card_watchers WHERE card_id = c.id) p
-          JOIN workspace_members m ON m.workspace_id = c.workspace_id AND m.user_id = p.user_id
+          LEFT JOIN workspace_members m ON m.workspace_id = c.workspace_id AND m.user_id = p.user_id
           JOIN users u ON u.id = p.user_id
-          WHERE u.status = 'active'
-            AND (b.inbox_of IS NULL OR b.inbox_of = p.user_id)
-            AND (b.visibility <> 'private' OR m.role IN ('owner', 'admin')
-                 OR EXISTS (SELECT 1 FROM board_members bm WHERE bm.board_id = b.id AND bm.user_id = p.user_id))
+          WHERE ${seated}
             AND NOT EXISTS (SELECT 1 FROM due_reminders r WHERE r.card_id = c.id AND r.user_id = p.user_id AND r.due_on = c.due_date))
       ORDER BY c.id
       LIMIT ${CARDS_PER_PAGE}`;
@@ -146,11 +161,7 @@ const itemPeople = Prisma.sql`
   UNION SELECT user_id FROM card_members WHERE card_id = c.id AND i.assignee_id IS NULL
   UNION SELECT user_id FROM card_watchers WHERE card_id = c.id AND i.assignee_id IS NULL`;
 
-/** Seat rules for a person `p` on board `b` (`m` = their workspace membership), the same as for cards. */
-const seated = Prisma.sql`u.status = 'active'
-  AND (b.inbox_of IS NULL OR b.inbox_of = p.user_id)
-  AND (b.visibility <> 'private' OR m.role IN ('owner', 'admin')
-       OR EXISTS (SELECT 1 FROM board_members bm WHERE bm.board_id = b.id AND bm.user_id = p.user_id))`;
+
 
 async function runItemReminders(db: PrismaClient, now: Date, maxItems: number, started: number): Promise<{scanned: number; sent: number; skipped: number}> {
   const result = {scanned: 0, sent: 0, skipped: 0};
@@ -170,7 +181,7 @@ async function runItemReminders(db: PrismaClient, now: Date, maxItems: number, s
         AND EXISTS (
           SELECT 1
           FROM (${itemPeople}) p
-          JOIN workspace_members m ON m.workspace_id = c.workspace_id AND m.user_id = p.user_id
+          LEFT JOIN workspace_members m ON m.workspace_id = c.workspace_id AND m.user_id = p.user_id
           JOIN users u ON u.id = p.user_id
           WHERE ${seated}
             AND NOT EXISTS (SELECT 1 FROM item_due_reminders r WHERE r.item_id = i.id AND r.user_id = p.user_id AND r.due_at = i.due_at))
@@ -208,7 +219,7 @@ async function remindItems(db: PrismaClient, ids: number[], now: Date): Promise<
       JOIN boards b ON b.id = c.board_id AND b.workspace_id = c.workspace_id AND b.archived_at IS NULL
       JOIN workspaces w ON w.id = c.workspace_id AND w.archived_at IS NULL
       CROSS JOIN LATERAL (${itemPeople}) p
-      JOIN workspace_members m ON m.workspace_id = c.workspace_id AND m.user_id = p.user_id
+      LEFT JOIN workspace_members m ON m.workspace_id = c.workspace_id AND m.user_id = p.user_id
       JOIN users u ON u.id = p.user_id
       WHERE i.id = ANY(${ids}::int[]) AND ${itemDueNow(now)} AND ${seated}
     ),
@@ -234,25 +245,6 @@ async function pruneItemKeys(db: PrismaClient, before: Date): Promise<number> {
   return db.$executeRaw`
     DELETE FROM item_due_reminders
     WHERE ctid IN (SELECT ctid FROM item_due_reminders WHERE due_at < ${before}::timestamptz LIMIT 1000)`;
-}
-
-/**
- * After a PATCH changed an item's due time or reminder: one `due-reminder-at` job for the reminder moment, keyed by
- * the item and the moment. Never fails the request (the hourly run is the safety net).
- */
-export async function scheduleItemReminder(url: string, itemId: number, dueAt: Date | null, remindMinutes: number | null, now: Date = new Date()): Promise<void> {
-  if (!dueAt || remindMinutes === null || dueAt.getTime() <= now.getTime()) return;
-  try {
-    const at = new Date(dueAt.getTime() - remindMinutes * 60_000);
-    await sendJob(url, TIMED_REMINDER_LIST, {itemId}, {
-      at,
-      key: `item-due-${itemId}-${Math.floor(at.getTime() / 60_000)}`,
-      label: `Due date reminder · checklist item ${itemId}`,
-    });
-  } catch (error) {
-    const code = error instanceof JobRejected ? error.code : (error as Error).message;
-    console.error(`due-reminder-at item ${itemId}: not sent (${code}); the hourly run covers it`);
-  }
 }
 
 async function frozen(db: PrismaClient, workspaceId: number, memo: Map<number, boolean>): Promise<boolean> {
@@ -287,12 +279,9 @@ async function remindPage(db: PrismaClient, ids: number[], w: Window, now: Date)
       JOIN people p ON p.card_id = d.id
       JOIN boards b ON b.id = d.board_id AND b.workspace_id = d.workspace_id AND b.archived_at IS NULL
       JOIN workspaces w ON w.id = d.workspace_id AND w.archived_at IS NULL
-      JOIN workspace_members m ON m.workspace_id = d.workspace_id AND m.user_id = p.user_id
+      LEFT JOIN workspace_members m ON m.workspace_id = d.workspace_id AND m.user_id = p.user_id
       JOIN users u ON u.id = p.user_id
-      WHERE u.status = 'active'
-        AND (b.inbox_of IS NULL OR b.inbox_of = p.user_id)
-        AND (b.visibility <> 'private' OR m.role IN ('owner', 'admin')
-             OR EXISTS (SELECT 1 FROM board_members bm WHERE bm.board_id = b.id AND bm.user_id = p.user_id))
+      WHERE ${seated}
     ),
     claimed AS (
       INSERT INTO due_reminders (card_id, user_id, due_on)
@@ -319,26 +308,9 @@ async function prunePast(db: PrismaClient, before: string): Promise<number> {
 }
 
 /**
- * After a PATCH changed a card's due time or reminder: one `due-reminder-at` job for the reminder moment. Never fails
- * the request (the hourly run is the safety net). The key is the card and the moment, so a double save sends once;
- * a job for an older moment finds nothing due when it runs (the rule reads the card as it is then).
+ * The `due-reminder-at` handler, kept for jobs queued before the sweep replaced them: remind this one card's (or item's)
+ * people if its reminder moment has come. Safe to repeat, and never twice with the sweep (the same keys).
  */
-export async function scheduleTimedReminder(url: string, cardId: number, dueAt: Date | null, remindMinutes: number | null, now: Date = new Date()): Promise<void> {
-  if (!dueAt || remindMinutes === null || dueAt.getTime() <= now.getTime()) return;
-  try {
-    const at = new Date(dueAt.getTime() - remindMinutes * 60_000);
-    await sendJob(url, TIMED_REMINDER_LIST, {cardId}, {
-      at,
-      key: `due-${cardId}-${Math.floor(at.getTime() / 60_000)}`,
-      label: `Due date reminder · card ${cardId}`,
-    });
-  } catch (error) {
-    const code = error instanceof JobRejected ? error.code : (error as Error).message;
-    console.error(`due-reminder-at card ${cardId}: not sent (${code}); the hourly run covers it`);
-  }
-}
-
-/** The `due-reminder-at` handler: remind this one card's people if its reminder moment has come (safe to repeat). */
 export async function runTimedReminder(db: PrismaClient, data: unknown, now: Date = new Date()): Promise<number> {
   const itemId = (data as {itemId?: unknown} | null)?.itemId;
   if (typeof itemId === 'number' && Number.isInteger(itemId) && itemId > 0) {

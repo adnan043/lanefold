@@ -10,7 +10,7 @@ import {boardAccessGated, workspaceReadOnly} from '../board-access-via';
 import {notFound} from '../workspaces';
 import {idOf} from '../validation';
 import {atomically, body, cardCtx, errAt, Gone, noStore, refused, seatFilter, send} from './card-detail';
-import {bumpRev, cardFinder, cardKeyAfter, type Tx} from './boards';
+import {bumpRev, cardFinder, cardKeyAfter, writeTx, type Tx} from './boards';
 import {copyCardParts} from '../card-copy';
 import {afterResponse} from '../after-response';
 
@@ -115,8 +115,7 @@ export const cardMoveBoardRoutes = new Hono()
     const srcBoard = ctx.boardId;
     // No early key check: a stale `afterId` is answered from inside the transaction (Stale: 409, everything rolled back).
 
-    const out = await db
-      .$transaction(async tx => {
+    const out = await writeTx(db, async tx => {
         // Both boards, locked in id order. The target's rev is the one the moved card is stamped with; the source's
         // rev stamps the lane counter.
         const revs = new Map<number, bigint>();

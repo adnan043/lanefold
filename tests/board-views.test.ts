@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 
 import type {CardT, LaneT} from '../src/app/api';
-import {agendaDays, dropChangesDue, dueBeforeStart, groupByDue, isBoardView, monthWeeks, nextSort, shiftMonth, sortRows, tableRows, viewStorageKey, weekdayOrder} from '../src/app/boards/views/view-logic';
+import {agendaDays, dropChangesDue, dueBeforeStart, groupByDue, isBoardView, monthWeeks, shiftMonth, viewStorageKey, weekdayOrder} from '../src/app/boards/views/view-logic';
 
 const card = (id: number, over: Partial<CardT> = {}): CardT => ({
   id, laneId: 1, title: `Card ${id}`, position: `a${id}`, priority: 'none', dueDate: null, completed: false,
@@ -56,37 +56,6 @@ describe('calendar grid', () => {
     expect(dueBeforeStart({startDate: '2026-11-10'}, null)).toBe(false);
     // Across a year: ISO days compare as dates.
     expect(dueBeforeStart({startDate: '2027-01-02'}, '2026-12-31')).toBe(true);
-  });
-});
-
-describe('table sorting', () => {
-  const lanes = [
-    lane(1, [card(1, {title: 'Item 10', dueDate: '2026-11-09', priority: 'low'}), card(2, {title: 'Item 2', priority: 'urgent'})]),
-    lane(2, [card(3, {title: 'Alpha', dueDate: '2026-11-01', labels: [{id: 1, name: 'Bug', colorHex: '#f00'}]}), card(4, {title: 'beta', members: [{id: 1, name: 'A'}, {id: 2, name: 'B'}]})], 'a2'),
-  ];
-  const rows = tableRows(lanes);
-  const ids = (key: Parameters<typeof sortRows>[1], dir: 'asc' | 'desc') => sortRows(rows, key, dir).map(r => r.card.id);
-  it('lists cards in board order', () => expect(rows.map(r => r.card.id)).toEqual([1, 2, 3, 4]));
-  it('sorts titles naturally and case-insensitively', () => {
-    expect(ids('title', 'asc')).toEqual([3, 4, 2, 1]);
-    expect(ids('title', 'desc')).toEqual([1, 2, 4, 3]);
-  });
-  it('puts empty values last in both directions', () => {
-    expect(ids('due', 'asc')).toEqual([3, 1, 2, 4]);
-    expect(ids('due', 'desc')).toEqual([1, 3, 2, 4]);
-    expect(ids('priority', 'desc')).toEqual([2, 1, 3, 4]);
-  });
-  it('sorts by lane, labels and assignees', () => {
-    expect(ids('lane', 'desc')).toEqual([3, 4, 1, 2]);
-    expect(ids('labels', 'asc')[0]).toBe(3);
-    expect(ids('members', 'desc')[0]).toBe(4);
-  });
-  it('does not mutate its input and flips direction on the same column', () => {
-    const copy = [...rows];
-    sortRows(rows, 'title', 'desc');
-    expect(rows).toEqual(copy);
-    expect(nextSort({key: 'title', dir: 'asc'}, 'title')).toEqual({key: 'title', dir: 'desc'});
-    expect(nextSort({key: 'title', dir: 'desc'}, 'due')).toEqual({key: 'due', dir: 'asc'});
   });
 });
 

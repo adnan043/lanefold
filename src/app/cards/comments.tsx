@@ -10,6 +10,7 @@ import {MdView} from './description';
 import {EditorToolbar} from './editor-toolbar';
 import {PeoplePopover} from './pickers';
 import {useAction} from './parts';
+import {keyForSend} from '../client-id';
 import {insertMention, mentionAt} from '../chat/mentions';
 import {useMe} from '../../portal/shared';
 import type {ActivityT, CardActions, CommentT, DetailT, PersonT} from './use-card';
@@ -491,6 +492,9 @@ export function Comments({detail, actions, children}: {detail: DetailT; actions:
   // A one-line "Write a comment…" box first; a click (or Enter) opens the full editor. A kept half-written comment
   // opens the editor straight away so it is never hidden.
   const kept = usePeekDraft('comment', detail.card.id);
+  // API-7: the key of the comment being sent. A retry of the same text (after an error or a lost answer) reuses it;
+  // new text, or a success, starts a new one.
+  const sending = useRef<{body: string; id: string} | null>(null);
   const [composing, setComposing] = useState(kept);
   const [focusEditor, setFocusEditor] = useState(false);
   return (
@@ -505,8 +509,13 @@ export function Comments({detail, actions, children}: {detail: DetailT; actions:
             autoFocus={focusEditor}
             onCancel={() => setComposing(false)}
             onSubmit={async (body, ids) => {
-              const ok = await run('new', () => actions.addComment(body, ids));
-              if (ok) setComposing(false);
+              sending.current = keyForSend(sending.current, body);
+              const key = sending.current.id;
+              const ok = await run('new', () => actions.addComment(body, ids, key));
+              if (ok) {
+                sending.current = null;
+                setComposing(false);
+              }
               return ok;
             }}
           />

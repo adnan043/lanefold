@@ -3,9 +3,9 @@ import {validator} from 'hono/validator';
 
 import type {PrismaClient} from '../../generated/prisma/client';
 import {CORE, getAccess, SYSTEM_ROLES} from '../../platform/auth';
-import {maskEmail} from '../../platform/auth/admin';
 import {requireAuth, requirePermission, withAuthCore, withViewer} from '../../platform/guards';
 import type {AdminUser, Viewer} from '../../platform/types';
+import {maskEmail} from './members';
 
 /**
  * `GET /site-api/user-search?before=&q=&status=` (site:user:read): the dashboard's Users list with a free-text
@@ -15,6 +15,10 @@ import type {AdminUser, Viewer} from '../../platform/types';
  * `q` matches part of a name, any case. Only the site owner, who sees every address anyway, also matches part
  * of an email: for anyone else it would let them probe addresses they are shown masked. The owner's own
  * account holds only a placeholder address and never matches by email.
+ *
+ * Masking: every other admin sees Lanefold's stricter mask (`m•••@•••.com`, domain hidden too), the same as the
+ * workspace member list. The template's own `/admin/users` keeps the domain (`m•••@gmail.com`); that one is managed
+ * code (reported upstream), and the dashboard's Users list reads this route.
  */
 
 type Env = {Variables: {db: PrismaClient; secret: string; viewer: Viewer}};
@@ -34,6 +38,12 @@ const userSelect = {
   totpEnabledAt: true,
   roles: {select: {role: {select: {slug: true}}}, take: 20},
 } as const;
+
+/** The address one admin is shown: '' for the owner's placeholder, whole to the owner or the user, else masked. */
+export function shownEmail(row: {id: number; email: string; platformOwnerId: unknown}, view: {owner: boolean; me: number | null}): string {
+  if (row.platformOwnerId) return '';
+  return view.owner || row.id === view.me ? row.email : maskEmail(row.email);
+}
 
 const idOf = (value: string) => {
   const n = Number(value);
@@ -78,7 +88,7 @@ export const userSearchRoutes = new Hono<Env>().get(
     const users: AdminUser[] = rows.slice(0, PAGE).map(row => ({
       id: row.id,
       // The owner's account holds only a placeholder address.
-      email: row.platformOwnerId ? '' : owner || row.id === me ? row.email : maskEmail(row.email),
+      email: shownEmail(row, {owner, me}),
       platformOwner: row.platformOwnerId !== null,
       name: row.name,
       status: row.status,

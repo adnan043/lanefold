@@ -35,6 +35,24 @@ describe('app CSS style guard', () => {
     expect(read('src/app/responsive.css')).toMatch(/pointer: coarse[\s\S]*min-block-size: 44px/);
     expect(read('src/styles/a11y.css')).toMatch(/prefers-reduced-motion: reduce/);
   });
+  // FE-7 / FE-11: the board's small controls and the website header / auth tabs get 44px under a coarse pointer.
+  it('covers the board toolbar, card tick and pencil, website header and auth tabs with 44px touch targets', () => {
+    const coarse = (file: string) => {
+      const css = read(file);
+      const i = css.indexOf('@media (pointer: coarse)');
+      expect(i, file).toBeGreaterThanOrEqual(0);
+      return css.slice(i);
+    };
+    const app = coarse('src/app/responsive.css');
+    for (const sel of ['.lf-board-head :is(.button, .button-sm, .btn, .lf-view-btn)', '.lf-card :is(.lf-done-toggle, .lf-card-tools .menu-trigger)::after']) {
+      const at = app.indexOf(sel);
+      expect(at, sel).toBeGreaterThanOrEqual(0);
+      expect(app.slice(at, app.indexOf('}', at)), sel).toMatch(/min-block-size: 44px/);
+    }
+    const site = coarse('src/styles/a11y.css');
+    for (const sel of [':root .site-nav a', '.site-header :is(.button, .small-button)', ':root .auth-tab']) expect(site, sel).toContain(sel);
+    expect(site.slice(site.indexOf(':root .site-nav a'))).toMatch(/^[^}]*min-block-size: 44px/);
+  });
   it('the phone nav drawer moves focus in and Esc returns it to the menu button', () => {
     const src = read('src/app/shell.tsx');
     expect(src).toMatch(/\.app-sidebar \.app-nav-link'\)\?\.focus/);

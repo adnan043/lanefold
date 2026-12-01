@@ -2,70 +2,13 @@ import {addMonths, monthGrid, parseISODate, toISODate} from '../../../portal/ui/
 import type {CardT, LaneT} from '../../api';
 import {byPosition} from '../../board-state';
 
-/** Pure logic of the Table and Calendar views: no React, no network (tests/board-views.test.ts). */
+/** Pure logic of the Calendar view and the view choice: no React, no network (tests/board-views.test.ts). */
 
 export type BoardView = 'board' | 'calendar' | 'dashboard' | 'workload';
 export const BOARD_VIEWS: BoardView[] = ['board', 'calendar', 'dashboard', 'workload'];
 export const isBoardView = (value: unknown): value is BoardView => typeof value === 'string' && (BOARD_VIEWS as string[]).includes(value);
 
 export const viewStorageKey = (userId: number | null, boardId: number) => `lanefold.boardView.${userId ?? 0}.${boardId}`;
-
-/* ---------- table ---------- */
-
-export type Row = {card: CardT; laneId: number; laneName: string; laneIndex: number};
-export type SortKey = 'number' | 'title' | 'lane' | 'due' | 'labels' | 'members' | 'priority';
-export type SortDir = 'asc' | 'desc';
-export const SORT_KEYS: SortKey[] = ['number', 'title', 'lane', 'due', 'labels', 'members', 'priority'];
-
-const PRIORITY_RANK: Record<string, number> = {none: 0, low: 1, medium: 2, high: 3, urgent: 4};
-
-/** One row per card of every loaded lane, in board order (lane order, then card order). */
-export function tableRows(lanes: LaneT[]): Row[] {
-  return lanes.flatMap((lane, laneIndex) => [...lane.cards].sort(byPosition).map(card => ({card, laneId: lane.id, laneName: lane.name, laneIndex})));
-}
-
-const labelNames = (card: CardT) => (card.labels ?? []).map(l => l.name).join(', ');
-
-/**
- * Stable sort: the column, then the board order. Empty values (no due date, no labels, no priority) go LAST in
- * both directions, so a descending due-date sort never buries the dated cards under the empty ones.
- */
-export function sortRows(rows: Row[], key: SortKey, dir: SortDir, locale = 'en'): Row[] {
-  const sign = dir === 'asc' ? 1 : -1;
-  const collator = new Intl.Collator(locale, {numeric: true, sensitivity: 'base'});
-  const board = (a: Row, b: Row) => a.laneIndex - b.laneIndex || byPosition(a.card, b.card);
-  const empty = (r: Row): boolean =>
-    key === 'number' ? r.card.number == null : key === 'due' ? r.card.dueDate === null : key === 'labels' ? labelNames(r.card) === '' : key === 'members' ? (r.card.members ?? []).length === 0 : key === 'priority' ? r.card.priority === 'none' || !(r.card.priority in PRIORITY_RANK) : false;
-  const compare = (a: Row, b: Row): number => {
-    switch (key) {
-      case 'number':
-        return (a.card.number ?? 0) - (b.card.number ?? 0);
-      case 'title':
-        return collator.compare(a.card.title, b.card.title);
-      case 'lane':
-        return a.laneIndex - b.laneIndex;
-      case 'due':
-        return a.card.dueDate! < b.card.dueDate! ? -1 : a.card.dueDate! > b.card.dueDate! ? 1 : 0;
-      case 'labels':
-        return collator.compare(labelNames(a.card), labelNames(b.card));
-      case 'members':
-        return (a.card.members ?? []).length - (b.card.members ?? []).length;
-      case 'priority':
-        return (PRIORITY_RANK[a.card.priority] ?? 0) - (PRIORITY_RANK[b.card.priority] ?? 0);
-    }
-  };
-  return [...rows].sort((a, b) => {
-    const ea = empty(a);
-    const eb = empty(b);
-    if (ea !== eb) return ea ? 1 : -1;
-    return (ea ? 0 : sign * compare(a, b)) || board(a, b) || a.card.id - b.card.id;
-  });
-}
-
-/** Clicking a column: the same one flips direction, a new one starts ascending. */
-export function nextSort(current: {key: SortKey; dir: SortDir}, key: SortKey): {key: SortKey; dir: SortDir} {
-  return current.key === key ? {key, dir: current.dir === 'asc' ? 'desc' : 'asc'} : {key, dir: 'asc'};
-}
 
 /* ---------- calendar ---------- */
 

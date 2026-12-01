@@ -40,16 +40,14 @@ export function contrastRatio(a: string, b: string): number {
 export const BLACK = '#000000';
 export const WHITE = '#ffffff';
 
-/** White text is used once it reaches this contrast (WCAG AA for bold label text); below it, black. */
-const WHITE_MIN_CONTRAST = 3;
-
 /**
- * The text colour (`#000000` or `#ffffff`) for a label on `bg`: white on dark and saturated mid-tones
- * (red, blue, purple, pink), black on light ones (yellow, orange, green). Invalid input gets black.
+ * The text colour (`#000000` or `#ffffff`) for a label on `bg`: whichever has the HIGHER contrast. One of the two
+ * always reaches at least 4.58:1 on any colour, so label text (normal weight, 12-14px) is WCAG AA on every hex.
+ * Invalid input gets black.
  */
 export function readableOn(bg: string): '#000000' | '#ffffff' {
   if (!isValidHex(bg)) return BLACK;
-  return contrastRatio(bg, WHITE) >= WHITE_MIN_CONTRAST ? WHITE : BLACK;
+  return contrastRatio(bg, WHITE) > contrastRatio(bg, BLACK) ? WHITE : BLACK;
 }
 
 /** Default swatches of the `ColorPicker` (label colours). */

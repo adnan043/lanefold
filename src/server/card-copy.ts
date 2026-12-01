@@ -4,6 +4,8 @@ import type {Prisma} from '../generated/prisma/client';
  * A copy's labels, assignees, field values and checklists with their items: ONE statement per table (createMany),
  * never one INSERT per row as a nested `create` does, so the board lock is held for a few statements whatever the
  * card holds (the pattern of card-templates.ts apply-template). Checklists come back in the order they were given.
+ * `members` is written as given: the CALLER passes only people who can see the target board (`eligible` in
+ * card-detail.ts for a same-board copy, the target board's seats for a cross-board one; MAP-10), never the source list as is.
  */
 export async function copyCardParts(
   tx: Pick<Prisma.TransactionClient, 'cardLabel' | 'cardMember' | 'cardFieldValue' | 'checklist' | 'checklistItem'>,

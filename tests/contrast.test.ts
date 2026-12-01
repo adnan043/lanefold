@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import {describe, expect, it} from 'vitest';
 import {filterCommands} from '../src/portal/ui/command';
 
-import {contrastRatio, hexToRgb, isValidHex, normalizeHex, readableOn} from '../src/portal/ui/contrast';
+import {COLOR_PRESETS, contrastRatio, hexToRgb, isValidHex, normalizeHex, readableOn} from '../src/portal/ui/contrast';
 import {addDays, addMonths, monthGrid, parseISODate, weekday} from '../src/portal/ui/date';
 import {fuzzyScore} from '../src/portal/ui/fuzzy';
 
@@ -42,8 +42,21 @@ describe('readableOn', () => {
     expect(readableOn('#22c55e')).toBe('#000000');
     expect(readableOn('#eab308')).toBe('#000000');
   });
-  it('prefers white on saturated mid-tones', () => {
-    for (const hex of ['#ef4444', '#3b82f6', '#6366f1', '#a855f7', '#ec4899']) expect(readableOn(hex)).toBe('#ffffff');
+  it('picks the ink with the higher contrast, so mid-tones like the audit\'s #d64545 get black (FE-5)', () => {
+    expect(readableOn('#d64545')).toBe('#000000');
+    expect(readableOn('#ef4444')).toBe('#000000');
+    for (const hex of ['#1e293b', '#7c3aed', '#b91c1c', '#0f6b4f']) expect(readableOn(hex)).toBe('#ffffff');
+  });
+  it('every colour preset reaches 4.5:1 with its chosen ink (FE-5)', () => {
+    for (const hex of COLOR_PRESETS) expect(contrastRatio(hex, readableOn(hex)), hex).toBeGreaterThanOrEqual(4.5);
+  });
+  it('any #rrggbb reaches 4.5:1 with its chosen ink (FE-5)', () => {
+    for (let r = 0; r < 256; r += 15)
+      for (let g = 0; g < 256; g += 15)
+        for (let b = 0; b < 256; b += 15) {
+          const hex = `#${[r, g, b].map(c => c.toString(16).padStart(2, '0')).join('')}`;
+          expect(contrastRatio(hex, readableOn(hex))).toBeGreaterThanOrEqual(4.5);
+        }
   });
   it('falls back to black for invalid input', () => {
     expect(readableOn('nope')).toBe('#000000');
@@ -263,6 +276,38 @@ describe('accent presets and high contrast (src/app/settings/accents.css)', () =
     for (const n of names) {
       expect(px(sharp, n), n).toBeLessThan(px(root, n));
       expect(px(round, n), n).toBeGreaterThan(px(root, n));
+    }
+  });
+});
+
+// FE-6: the dark board's card meta text (`--tl-muted`, a white/black OKLab mix) is AA on the dark card and its hover.
+describe('dark board card tokens (src/app/boards/trello.css)', () => {
+  const css = readFileSync('src/app/boards/trello.css', 'utf8');
+  const head = css.slice(css.indexOf('.app-shell .lf-board {'), css.indexOf('}', css.indexOf('.app-shell .lf-board {')));
+  const toHex = (lin: [number, number, number]) =>
+    `#${lin
+      .map(c => {
+        const v = Math.min(1, Math.max(0, c));
+        return Math.round((v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055) * 255).toString(16).padStart(2, '0');
+      })
+      .join('')}`;
+  const oklabToHex = (L: number, A: number, B: number) => {
+    const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3;
+    const m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3;
+    const s = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
+    return toHex([4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s]);
+  };
+  const oklch = (name: string) => {
+    const [, L, C, H] = new RegExp(`--${name}:\\s*oklch\\(([\\d.]+) ([\\d.]+) ([\\d.]+)\\)`).exec(head)!;
+    const h = (Number(H) * Math.PI) / 180;
+    return oklabToHex(Number(L), Number(C) * Math.cos(h), Number(C) * Math.sin(h));
+  };
+  const whiteMix = (name: string) => oklabToHex(Number(new RegExp(`--${name}:\\s*color-mix\\(in oklab, white (\\d+)%, black\\)`).exec(head)![1]) / 100, 0, 0);
+
+  it('--tl-muted and --tl-ink are 4.5:1 on --tl-card and --tl-card-hover', () => {
+    for (const bg of [oklch('tl-card'), oklch('tl-card-hover')]) {
+      expect(contrastRatio(whiteMix('tl-muted'), bg), `muted on ${bg}`).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(whiteMix('tl-ink'), bg), `ink on ${bg}`).toBeGreaterThanOrEqual(4.5);
     }
   });
 });

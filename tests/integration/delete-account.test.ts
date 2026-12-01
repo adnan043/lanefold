@@ -521,19 +521,15 @@ describe.skipIf(!DATABASE_URL)('delete account cleanup (integration, real Postgr
     ).toBe(1);
   });
 
-  it('blocks a solo free workspace that still has cards or files (workspace_needs_action); an empty one goes', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('a solo free workspace goes with the account, cards and all (REQ-1; it used to block with workspace_needs_action)', async () => {
     const {ws, board, lane} = await workspace('solo-busy', [{userId: annId, role: 'owner'}]);
     await db.card.create({
       data: {boardId: board.id, laneId: lane.id, workspaceId: ws.id, title: 'T', position: 'a0', createdBy: annId},
     });
-    expect((await remove(ann)).status).toBeGreaterThanOrEqual(400);
-    expect(await db.user.count({where: {id: annId}})).toBe(1);
-    expect(await db.workspace.count({where: {id: ws.id}})).toBe(1);
-    expect(await db.card.count({where: {workspaceId: ws.id}})).toBe(1);
-    await db.card.deleteMany({where: {workspaceId: ws.id}});
     expect((await remove(ann)).status).toBe(200);
+    expect(await db.user.count({where: {id: annId}})).toBe(0);
     expect(await db.workspace.count({where: {id: ws.id}})).toBe(0);
+    expect(await db.card.count({where: {workspaceId: ws.id}})).toBe(0);
   });
 
   it('deleting an attachment row gives its bytes back to the workspace (trigger), never below zero', async () => {

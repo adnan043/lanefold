@@ -6,7 +6,11 @@ import {Button, EmptyState, Field, IconButton, LoadingBlock, Menu, Modal, Switch
 import {ApiError, call} from '../api';
 import {useDraft} from '../use-draft';
 import {canManageSaved, groupSavedFilters, ownCount, type SavedScope} from './saved-filter-groups';
-import './settings.css';
+import settingsCss from './settings.css?url';
+import {loadStyles} from '../styles';
+
+// This module's CSS loads with its chunk, not in the /app host page (styles.ts).
+void loadStyles(settingsCss);
 
 /** The board filter bar as a plain snapshot. Mirrors `parseFilter` in `src/server/routes/saved-filters.ts`. */
 export type SavedFilterValue = {

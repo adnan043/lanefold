@@ -10,7 +10,11 @@ import {FlowEditor} from './flow-editor';
 import {type FlowInput, type FlowsAnswer, type FlowT} from './logic';
 import {flowsApi, flowsQuery} from './queries';
 import {describeFlow} from './summary';
-import './flows.css';
+import flowsCss from './flows.css?url';
+import {loadStyles} from '../styles';
+
+// This module's CSS loads with its chunk, not in the /app host page (styles.ts).
+void loadStyles(flowsCss);
 
 /**
  * "Automations" section of the board settings drawer: the board's Flows, each with an on/off switch and an

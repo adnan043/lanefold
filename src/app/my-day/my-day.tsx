@@ -7,8 +7,12 @@ import {Badge, Button, buttonClass, Card, EmptyState, ErrorNote, IconButton, Loa
 import {todayISO} from '../../portal/ui/date';
 import {call} from '../api';
 import {useWriteCooldown} from '../write-cooldown';
-import {type DayCard, type DayGroup, type MyDayData, myDayQuery} from './queries';
-import '../phase3.css';
+import {type DayCard, type DayGroup, type MyDayData, myDayQuery, shownGroup} from './queries';
+import phase3Css from '../phase3.css?url';
+import {loadStyles} from '../styles';
+
+// This module's CSS loads with its chunk, not in the /app host page (styles.ts).
+void loadStyles(phase3Css);
 
 const GROUPS: {id: DayGroup; title: MessageKey}[] = [
   {id: 'overdue', title: 'myDay.overdue'},
@@ -21,13 +25,22 @@ const GROUPS: {id: DayGroup; title: MessageKey}[] = [
 /** My Day: the cards assigned to me, from every workspace I am in, by when they are due (Overdue, Today, Next 7 days...). */
 export function MyDay() {
   const t = useT();
-  const {formatDate, errorMessage} = useI18n();
+  const {formatDay, formatDate, errorMessage} = useI18n();
   const toast = useToast();
   const queryClient = useQueryClient();
   const [today, setToday] = useState(() => todayISO());
+  // A card with a due time moves to Overdue when that minute passes, while the page is open (FE-2).
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const tick = window.setInterval(() => document.visibilityState === 'visible' && setNow(new Date()), 60_000);
+    return () => window.clearInterval(tick);
+  }, []);
   // The page can stay open past midnight: recompute the day when the tab is shown or focused again.
   useEffect(() => {
-    const refresh = () => setToday(todayISO());
+    const refresh = () => {
+      setToday(todayISO());
+      setNow(new Date());
+    };
     const onVisible = () => document.visibilityState === 'visible' && refresh();
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', refresh);
@@ -117,7 +130,7 @@ export function MyDay() {
       ) : (
         <div className="lf-day">
           {GROUPS.map(group => {
-            const rows = items.filter(item => item.group === group.id);
+            const rows = items.filter(item => shownGroup(item, today, now) === group.id);
             if (rows.length === 0) return null;
             return (
               <Card key={group.id} title={t(group.title)}>
@@ -147,7 +160,7 @@ export function MyDay() {
                       )}
                       {card.dueDate && (
                         <Badge tone={group.id === 'overdue' && !card.completed ? 'danger' : 'neutral'} icon="clock">
-                          {formatDate(`${card.dueDate}T12:00:00`)}
+                          {card.dueAt ? formatDate(card.dueAt, {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}) : formatDay(card.dueDate)}
                         </Badge>
                       )}
                       {card.completed && (

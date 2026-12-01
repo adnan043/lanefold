@@ -226,8 +226,9 @@ describe.skipIf(!DATABASE_URL)('board members (integration, real Postgres)', () 
     for (let i = 0; i < 30; i++) {
       const res = await ann.post(`/site-api/boards/${board}/invites`, {email: i === 0 ? 'ben@example.test' : `ben${i}@example.test`, role: 'member'});
       expect(res.status, `check ${i}`).not.toBe(429);
-      // Made-up addresses go the invite way; age those rows so the separate invite/email caps don't trip first.
-      await db.workspaceInvite.updateMany({data: {createdAt: new Date(Date.now() - 7_200_000), emailQueuedAt: new Date(Date.now() - 7_200_000)}});
+      // Made-up addresses go the invite way; age those rows so the separate invite/email caps (hourly, and PRIV-3's
+      // per-inviter daily cap) don't trip first.
+      await db.workspaceInvite.updateMany({data: {createdAt: new Date(Date.now() - 25 * 3_600_000), emailQueuedAt: new Date(Date.now() - 25 * 3_600_000)}});
     }
     const next = await ann.post(`/site-api/boards/${board}/invites`, {email: 'ben@example.test', role: 'member'});
     expect(next.status).toBe(429);

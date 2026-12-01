@@ -157,6 +157,14 @@
   flex: none;
   align-self: center;
 }
+.lf-blocker-actions {
+  flex: none;
+  align-self: center;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
 .lf-blocker-people {
   display: grid;
   gap: 0.625rem;
@@ -261,6 +269,27 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--ink);
+}
+/* REQ-1: each workspace deleted with the account, by name. */
+.lf-acct-gone {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lf-acct-gone li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding-block-start: 0.5rem;
+  border-block-start: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.lf-acct-gone svg {
+  flex: none;
+  margin-block-start: 0.125rem;
+  color: var(--subtle);
 }
 .lf-acct-foot {
   display: flex;

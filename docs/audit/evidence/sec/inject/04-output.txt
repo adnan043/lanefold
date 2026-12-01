@@ -1,0 +1,13 @@
+add 201
+label 201
+export 200 attachment; filename="img-src-x-onerror-xss-board-2026-11-30.csv"
+"<img src=x onerror=xss('lane')>","10","<img src=x onerror=xss('title')>","<img src=x onerror=""xss('desc')""><script>xss('descs')</script><
+"<img src=x onerror=xss('lane')>","11","x' OR 1=1; DROP TABLE cards;--","","","none","","","","no","no","0","0","0","","2026-11-30T10:41:12.
+"<img src=x onerror=xss('lane')>","553","'=HYPERLINK(""https://evil.example"",""x"")","","","none","","","","no","no","0","0","0","","2026-1
+"<img src=x onerror=xss('lane')>","554","'+1+1","","","none","","","","no","no","0","0","0","","2026-11-30T10:45:20.811Z","4"
+"<img src=x onerror=xss('lane')>","555","'-2+3","","","none","","","","no","no","0","0","0","","2026-11-30T10:45:20.811Z","5"
+"<img src=x onerror=xss('lane')>","556","'@SUM(1)","","","none","","","","no","no","0","0","0","","2026-11-30T10:45:20.811Z","6"
+"<img src=x onerror=xss('lane')>","557","'=1","","","none","","","","no","no","0","0","0","","2026-11-30T10:45:20.811Z","7"
+"<img src=x onerror=xss('lane')>","558","'=1+1","","","none","","","","no","no","0","0","0","","2026-11-30T10:45:20.811Z","8"
+"<img src=x onerror=xss('lane')>","559","＝1+1","","","none","","","","no","no","0","0","0","","2026-11-30T10:45:20.811Z","9"
+"<img src=x onerror=xss('lane')>","560","""=1""","","","none","","","","no","no","0","0","0","","2026-11-30T10:45:20.811Z","10"

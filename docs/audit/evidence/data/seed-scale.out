@@ -1,0 +1,9 @@
+0.7s users
+0.7s workspaces
+1.1s boards, lanes
+3.4s cards
+4.7s comments
+7.2s chat
+8.5s notifications
+106.3s activity, audit
+{"db":"audit_scale","heavyUser":1,"heavyEmail":"dba-scale-0@audit.example.com","bigBoard":1,"mainConversation":1,"workspaces":[1,2,3],"counts":{"users":"100","ws":"20","boards":"50","cards":"20045","messages":"99989","notifications":"50000","activity":"50000","comments":"20045"}}

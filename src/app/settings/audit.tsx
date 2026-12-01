@@ -1,10 +1,11 @@
-import {infiniteQueryOptions, useInfiniteQuery} from '@tanstack/react-query';
+import {infiniteQueryOptions, useInfiniteQuery, useQuery} from '@tanstack/react-query';
 
 import {type MessageKey, useI18n, useT} from '../../i18n';
 import {Button, buttonClass, Card, EmptyState, LoadingBlock, Notice, PageHeader} from '../../portal/ui';
 import {type ApiError, call} from '../api';
 import {Link} from '../nav';
 import {useWorkspace} from '../workspace';
+import {billingQuery, upgradeOffered} from './billing-query';
 import {SettingsNav} from './nav';
 
 type Person = {id: number; name: string | null} | null;
@@ -76,6 +77,8 @@ export function AuditLog() {
   const canSee = current !== null && (current.role === 'owner' || current.role === 'admin');
   const audit = useInfiniteQuery({...auditQuery(current?.id ?? 0), enabled: canSee});
   const first = audit.data?.pages[0];
+  // The audit log is a plan feature: "See plans" only when a plan with it can be bought now (REQ-8).
+  const billing = useQuery({...billingQuery(current?.id ?? 0), enabled: canSee && first?.available === false});
   const events = audit.data?.pages.flatMap(page => page.events) ?? [];
 
   const word = (value: string | null) => {
@@ -120,9 +123,11 @@ export function AuditLog() {
           icon="lock"
           title={t('audit.planTitle')}
           action={
-            <Link to="/settings/billing" className={buttonClass()}>
-              {t('audit.seePlans')}
-            </Link>
+            upgradeOffered(billing.data) ? (
+              <Link to="/settings/billing" className={buttonClass()}>
+                {t('audit.seePlans')}
+              </Link>
+            ) : undefined
           }>
           {t('audit.planBody')}
         </EmptyState>

@@ -1,0 +1,5 @@
+
+> site-app@0.10.26 typecheck
+> tsc --noEmit -p tsconfig.json
+
+tests/demo-login.test.ts(6,1): error TS2578: Unused '@ts-expect-error' directive.

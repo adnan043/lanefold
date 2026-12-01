@@ -1,5 +1,15 @@
 # Lanefold: status (checked against code and docs, 2026-11-03)
 
+## Update: audit fixes (2026-11-30). Read this first; it wins over every older line below.
+- Committed: yes (166 commits on branch history at the audit). Not published: 64 Lanefold migrations wait for the owner's first Publish (`npx prisma migrate status` against live has the exact list).
+- Typecheck: it was RED from at least 2026-11-23 (an unused `@ts-expect-error` in `tests/demo-login.test.ts`) although older lines below say "0 errors". Fixed 2026-11-30, and `npm run check` now runs typecheck, tests and build (`RUNBOOK.md` section 4).
+- Board views in the app: board, calendar, dashboard, workload (`src/app/boards/views/view-switcher.tsx`). Table, timeline and swimlanes were built as files but never wired in; those dead files were deleted on 2026-11-30. Lines below that call them "built" are wrong.
+- The personal Inbox was removed by the owner on 2026-11-22 (`HANDOFF.md` section 9b). Lines below that list `inbox/` are history.
+- Flows, custom fields, recurring cards, card templates and share links are built (lines below that list them as missing are history). Card dependencies and time tracking were built and then removed by the owner (`HANDOFF.md` section 9).
+- Masked emails: every admin who is not the owner sees `m•••@•••.com` (domain hidden) in the workspace member list AND in the dashboard's Users list (`routes/user-search.ts`, since 2026-11-30). The template's own `/admin/users` (managed code) still shows the domain; reported upstream.
+- Plans: Trello-like limits since 2026-11-22 (`HANDOFF.md` section 2).
+- Background jobs: 14 lists, 10 schedules (`RUNBOOK.md` section 8); `npm run platform -- jobs` says ok.
+
 Evidence level: code reading plus the review docs listed in `RUNBOOK.md` section 12. No browser check of `/app` is recorded anywhere (`QA-CHECKLIST.md` is the owner's script). The unit and integration suites (`tests/integration/` runs only with `TEST_DATABASE_URL` set, against the local `lanefold_test` database) and `npm run build` were run locally on 2026-11-03 and passed (1675 tests on the final run; a few in-flight fixes may still be pending, see the lead's final run for exact numbers). `npm run typecheck` reported 0 errors on 2026-11-03 (a typed `Link`/`useNavigate` wrapper in `src/app/nav.tsx`; the integration harness json is typed `any`); see the 2026-11-03 final update below.
 
 Migrations in `prisma/migrations/` not yet on the live database (9 by this doc's earlier record of what was applied; confirm with `npx prisma migrate status` against the live database before Publish): `20261102120928_lanefold_mvp`, `20261102124901_cards_board_open_idx`, `20261103051050_memberships_workspace_last_event`, `20261103053243_query_plan_indexes`, `20261103083657_drop_job_board`, `20261103090000_remove_job_permission`, `20261103100000_search_trigram`, `20261103100100_workspace_archive`, `20261103130000_account_deletion_cleanup`. The `drop_job_board` and `remove_job_permission` ones are destructive (the `jobs` table and the job permission go; the template's job board is gone), so Publish will wait for approval. Installed deps: dnd-kit (core, sortable, utilities), fractional-indexing. `@tanstack/react-virtual` and `marked` are approved but NOT installed. Nothing is committed.
@@ -25,7 +35,7 @@ Notes (re-checked in code):
 The list of 12 is in `owner-actions.md`. Settled by implementation: delete-account Q1 to Q5 (recommended answers built), trigram index, workspace archive instead of delete, `/jobs` pages removed. Still the owner's call: viewer board override, Inter vs Plus Jakarta Sans, pricing-page prices, admin masked emails (domain leak), Storage pack, native-speaker review of 19 catalogs, commit before Publish, adding `typescript` as a devDependency, and whether `pg_trgm` is allowed on the live database (the migration is safe either way).
 
 ## Deferred phases (SPEC §15, unscheduled; run the team on the MVP about two weeks first)
-- 5 Views: table, calendar and timeline are built (2026-11-04); dashboard and swimlanes are not.
+- 5 Views: calendar, dashboard and workload are in the app; table, timeline and swimlanes were never wired in and their files were deleted 2026-11-30.
 - 6 Power: custom fields, dependencies, recurring cards, templates.
 - 7 Flows: builder UI, inline engine, scheduled batch job for reminders and recurring cards.
 - 8 Migration and sharing: Trello import and CSV/JSON export are built; the public `/b/<token>/` page is built read-side only (see the update at the end): no way yet to create a link.

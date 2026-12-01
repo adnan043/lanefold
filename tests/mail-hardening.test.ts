@@ -6,6 +6,7 @@ import {sendMail} from '../src/server/mail/send';
 
 const LINK = inviteLink('https://lanefold.example', `iv_${'A'.repeat(43)}`);
 const base = {role: 'member', expiresAt: new Date('2026-12-01T10:00:00Z'), link: LINK, locale: 'en'};
+const PRIVACY = 'https://lanefold.example/privacy/';
 const CREDS = {apiKey: 're_secret_key_12345', from: 'Lanefold <no-reply@example.com>'};
 
 const HOSTILE: Array<[string, string]> = [
@@ -43,14 +44,14 @@ describe('hostile names in invite emails', () => {
       // (FSI/PDI isolation is the template's own and must stay balanced; no other bidi control or NUL.)
       expect(mail.text).not.toMatch(/[\u0000‪-‮⁧⁪-⁯​‎‏﻿]/);
       expect((mail.text.match(/\u2068/g) ?? []).length).toBe((mail.text.match(/\u2069/g) ?? []).length);
-      // The only href is the invite link built by us.
-      expect([...mail.html.matchAll(/href="([^"]*)"/g)].map(m => m[1])).toEqual([LINK]);
+      // The only hrefs are the invite link and the privacy policy, both built by us.
+      expect([...mail.html.matchAll(/href="([^"]*)"/g)].map(m => m[1])).toEqual([LINK, PRIVACY]);
     });
   }
 
   it('CRLF in a name becomes a space, never a second header or line in the subject', () => {
     const mail = renderInviteEmail({...base, inviterName: 'A\r\nBcc: x@y.z', workspaceName: 'W\nSubject: x'});
-    expect(mail.subject).toBe('A Bcc: x@y.z invited you to W Subject: x on Lanefold');
+    expect(mail.subject).toBe("You're invited to a workspace on Lanefold");
   });
 
   it('truncates long names by code point (no broken emoji) and bounds the whole email', () => {
@@ -68,7 +69,8 @@ describe('hostile names in invite emails', () => {
     expect(renderInviteEmail({...base, locale: 'fa', inviterName: name, workspaceName: name}).html).toMatch(/dir="rtl"/);
     const en = renderInviteEmail({...base, locale: 'en', inviterName: name, workspaceName: name});
     expect(en.html).toMatch(/dir="ltr"/);
-    expect(en.subject).toContain(name);
+    expect(en.subject).not.toContain(name);
+    expect(en.text).toContain(name);
   });
 
   it('has a plain-text alternative with the link, an ignore line and a footer; no secrets beyond the link', () => {
@@ -76,7 +78,7 @@ describe('hostile names in invite emails', () => {
     expect(mail.text).toContain(LINK);
     expect(mail.text).toMatch(/ignore this email/);
     expect(mail.text).toMatch(/automated message/);
-    expect(mail.text.match(/https?:\/\/\S+/g)).toEqual([LINK]);
+    expect(mail.text.match(/https?:\/\/\S+/g)).toEqual([LINK, PRIVACY]);
     expect(mail.text).not.toMatch(/password|code:|secret/i);
     expect(mail.html).not.toMatch(/password|secret/i);
   });
@@ -84,17 +86,35 @@ describe('hostile names in invite emails', () => {
   it('uses only the given link origin (no other URL appears in either body)', () => {
     const mail = renderInviteEmail({...base, inviterName: 'https://evil.example/x', workspaceName: 'http://evil.example'});
     // names are shown as text, but never as a link
-    expect([...mail.html.matchAll(/<a\s/g)]).toHaveLength(1);
+    expect([...mail.html.matchAll(/<a\s/g)]).toHaveLength(2);
+    expect([...mail.html.matchAll(/href="([^"]*)"/g)].map(m => m[1])).toEqual([LINK, PRIVACY]);
     expect(inviteLink('https://lanefold.example///', 'iv_t')).toBe('https://lanefold.example/app/join/iv_t');
   });
 
   it('falls back to a neutral name when a name is only invisible characters', () => {
     const mail = renderInviteEmail({...base, inviterName: '‮​\r\n', workspaceName: '⁦'});
-    expect(mail.subject).toBe('Lanefold invited you to Lanefold on Lanefold');
+    expect(mail.subject).toBe("You're invited to a workspace on Lanefold");
+    expect(mail.text).toContain('\u2068Lanefold\u2069');
   });
 
   it('clean() also strips Arabic letter mark, word joiners and soft hyphen', () => {
     expect(clean('a؜b⁠c­d')).not.toMatch(/[؜⁠­]/);
+  });
+});
+
+describe('SEC-2 / PRIV-3: no person-chosen text in a subject, no linkable domain in a body', () => {
+  const PHISH = 'Billing: pay at evil.example now';
+  it.each([...LOCALES])('%s: fixed subjects; names in the bodies cannot be linkified', locale => {
+    const ws = renderInviteEmail({...base, locale, inviterName: 'PayPal Security a@evil.example', workspaceName: PHISH});
+    const board = renderInviteEmail({...base, locale, inviterName: PHISH, workspaceName: 'W', boardName: 'https://evil.example/x'});
+    expect(ws.subject).toBe(renderInviteEmail({...base, locale, inviterName: 'x', workspaceName: 'y'}).subject);
+    expect(board.subject).toBe(renderInviteEmail({...base, locale, inviterName: 'x', workspaceName: 'y', boardName: 'z'}).subject);
+    for (const mail of [ws, board]) {
+      expect(mail.subject).not.toMatch(/evil|PayPal|Billing/);
+      expect(mail.text).not.toMatch(/evil\.example|a@evil|https:\/\/evil/);
+      expect(mail.html).not.toMatch(/evil\.example|a@evil|https:\/\/evil/);
+      expect(mail.text).toContain('evil.\u2060example');
+    }
   });
 });
 
@@ -122,7 +142,7 @@ describe('name isolation', () => {
     expect(mail.text).toContain(`\u2068${fa}\u2069`);
     expect(mail.html).toContain('<bdi>👩\u200D💻</bdi>');
     expect(mail.subject).not.toMatch(/[\u200C\u200D]/);
-    expect(mail.subject).toContain('میخواهم');
+    expect(mail.subject).not.toContain('میخواهم');
   });
 
   it('a name with a stray joiner cannot add an unbalanced mark or smuggle FSI/PDI', () => {

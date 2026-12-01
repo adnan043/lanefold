@@ -11,7 +11,11 @@ import {isEmptyFilter, SavedFiltersMenu} from './saved-filters';
 import {boardPeopleQuery} from './board-people';
 import {MemberSelect} from './filter-members';
 import {isMyCards, toggleMyCards} from './saved-filter-groups';
-import './filter-bar.css';
+import filterBarCss from './filter-bar.css?url';
+import {loadStyles} from '../styles';
+
+// This module's CSS loads with its chunk, not in the /app host page (styles.ts).
+void loadStyles(filterBarCss);
 
 /** The unsaved filter, per board per user, kept in sessionStorage (blocked storage: it lasts until the page closes). */
 export function useBoardFilter(userId: number | null, boardId: number): [BoardFilter, (next: BoardFilter) => void] {

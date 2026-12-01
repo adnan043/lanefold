@@ -152,7 +152,7 @@ export const totalUnread = (items: PulseItem[] | undefined, workspaceId?: number
   (items ?? []).reduce((sum, p) => (p.muted || (workspaceId !== undefined && p.workspaceId !== workspaceId) ? sum : sum + p.unread), 0);
 
 /** `crypto.randomUUID()` without dashes: 32 characters, matches the server's client key rule. */
-export const newClientId = () => (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '') : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`.padEnd(8, '0'));
+export {newClientId} from '../client-id';
 
 export const displayName = (name: string | null | undefined, deleted: string) => (name && name.trim() ? name : deleted);
 

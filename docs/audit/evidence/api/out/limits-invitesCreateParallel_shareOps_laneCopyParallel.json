@@ -1,0 +1,27 @@
+{
+ "invitesCreateParallel": {
+  "promised": "30/h",
+  "sent": 45,
+  "statuses": {
+   "201": 45
+  },
+  "createdLastHour": 45
+ },
+ "shareOps": {
+  "promised": "10/h (board-share.ts:29)",
+  "sent": 25,
+  "statuses": {
+   "200": 7,
+   "201": 3,
+   "429": 15
+  }
+ },
+ "laneCopyParallel": {
+  "promised": "30/h soft (lane-actions.ts:95)",
+  "sent": 40,
+  "statuses": {
+   "201": 30,
+   "429": 10
+  }
+ }
+}

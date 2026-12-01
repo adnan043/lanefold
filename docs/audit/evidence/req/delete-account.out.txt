@@ -1,0 +1,40 @@
+OK   preflight: owner of a shared workspace is blocked (last_workspace_owner) :: 200  {"canDelete":false,"blockers":[{"reason":"last_workspace_owner","workspaceId":50,"name":"Shared","plan":"free","archived":false,"otherMembers":1,"candidates":[{
+OK   delete-account by that owner is refused and the account stays :: 500 internal_error {"error":"internal_error","message":"Something went wrong."} user rows=1
+FAIL ...with a clear reason, not a generic 500 (design Q5 accepted a generic error) :: 500 internal_error {"error":"internal_error","message":"Something went wrong."}
+OK   preflight after archiving the only card and board: still blocked (workspace_needs_action) :: 200  {"canDelete":false,"blockers":[{"reason":"workspace_needs_action","workspaceId":51,"name":"Solo","plan":"free","archived":false,"otherMembers":0,"candidates":[]
+INFO is there a way to empty it? DELETE /cards/1055 :: 404
+INFO is there a way to empty it? DELETE /boards/60 :: 404
+INFO is there a way to empty it? DELETE /workspaces/51 :: 404
+INFO is there a way to empty it? DELETE /lanes/92 :: 404
+FAIL a solo user who once made a card can delete their account (right to erasure) :: 500 internal_error {"error":"internal_error","message":"Something went wrong."}
+OK   solo user with an empty workspace deletes their account :: 200  {"ok":true,"message":"Your account is deleted."}
+OK   their empty workspace went with them :: 0
+OK   a plain member deletes their account :: 200  {"ok":true,"message":"Your account is deleted."}
+OK   their comment is kept with no author :: 1/0
+OK   workspace member_count drops to 1 :: 1
+OK   their card assignment is gone :: 0
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+[TypeError: fetch failed] {
+  [cause]: SocketError: other side closed
+      at Socket.onHttpSocketEnd (node:internal/deps/undici/undici:7833:26)
+      at Socket.emit (node:events:526:24)
+      at endReadableNT (node:internal/streams/readable:1783:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:90:21) {
+    code: 'UND_ERR_SOCKET',
+    socket: {
+      localAddress: '127.0.0.1',
+      localPort: 34466,
+      remoteAddress: undefined,
+      remotePort: undefined,
+      remoteFamily: undefined,
+      timeout: undefined,
+      bytesWritten: 10954,
+      bytesRead: 11468
+    }
+  }
+}
+
+Node.js v24.22.0

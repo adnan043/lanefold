@@ -1,0 +1,11 @@
+enabled 200 recovery codes 10
+login with password 202 twoFactor true session cookie set: false
+/auth/me after password step only 401
+challenge as access cookie 401
+emailed code sign-in 401 twoFactor undefined session: false
+wrong totp 422 invalid_input null
+exact TOTP code used at enable replayed, same step? true 422 invalid_input
+recovery code #1 first use 200
+recovery code #1 reuse 422 invalid_input
+old challenge after logout-all 401 challenge_expired
+disable (cleanup) 200

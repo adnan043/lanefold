@@ -1,0 +1,68 @@
+{
+ "/app/b/6": {
+  "dir": "rtl",
+  "lang": "ar",
+  "lane1": 1360,
+  "sidebarLeft": 1372,
+  "dialogLeft": -1,
+  "overflow": {
+   "w": 1440,
+   "sw": 1440,
+   "wide": []
+  },
+  "axe": [
+   [
+    "button-name",
+    3
+   ],
+   [
+    "link-name",
+    5
+   ]
+  ]
+ },
+ "/app/b/6/c/24": {
+  "dir": "rtl",
+  "lang": "ar",
+  "lane1": 1360,
+  "sidebarLeft": 1372,
+  "dialogLeft": 0,
+  "overflow": {
+   "w": 1440,
+   "sw": 1440,
+   "wide": []
+  },
+  "axe": [
+   [
+    "color-contrast",
+    1
+   ]
+  ]
+ },
+ "/app/chat": {
+  "dir": "rtl",
+  "lang": "ar",
+  "lane1": 0,
+  "sidebarLeft": 1372,
+  "dialogLeft": -1,
+  "overflow": {
+   "w": 1440,
+   "sw": 1440,
+   "wide": []
+  },
+  "axe": [
+   [
+    "link-name",
+    5
+   ]
+  ]
+ },
+ "log": {
+  "console": [],
+  "pageErrors": [],
+  "csp": [],
+  "failed": []
+ },
+ "myday-bob UTC": "My Day / Cards assigned to you, from every board, by when they are due. / Overdue / Write release notes / #1 · Product launch / Backlog / High / Nov 29, 2026",
+ "myday-bob America/Los_Angeles": "My Day / Cards assigned to you, from every board, by when they are due. / Overdue / Write release notes / #1 · Product launch / Backlog / High / Nov 29, 2026"
+}

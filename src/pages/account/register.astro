@@ -19,5 +19,9 @@ const {site, viewer} = await staticContext(Astro.request);
 <Base site={site} viewer={viewer} isStatic noindex bare title="Create an account">
   <AuthShell>
     <AuthTabs active="signup" />
+    <p class="auth-foot">
+      By creating an account you agree to the <a href="/terms/" data-astro-prefetch>Terms of service</a> and acknowledge the
+      <a href="/privacy/" data-astro-prefetch>Privacy policy</a>.
+    </p>
   </AuthShell>
 </Base>

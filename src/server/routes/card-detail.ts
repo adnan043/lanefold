@@ -4,22 +4,21 @@ import {validator} from 'hono/validator';
 import {generateKeyBetween} from 'fractional-indexing';
 
 import {Prisma, type PrismaClient} from '../../generated/prisma/client';
+import {BoardGone, bumpRev} from '../board-rev';
 import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
 import {ALLOWED_FILE_TYPES} from '../../platform/files';
 import {completeUpload, createUpload, deleteFile, fileUrl} from '../files';
 import {getEntitlements, forgetEntitlements} from '../entitlements';
-import {notify} from '../notifications';
 import {addWatcher, notifyWatchers} from '../card-watch';
-import {scheduleTimedReminder, scheduleItemReminder} from '../jobs/due-reminders';
 import {FIELD_LIMITS, FIELD_ORDER, fieldCols, fieldShape, valueCols, valueMap} from '../field-shapes';
 import {boardAccess, notFound, boardReachable} from '../workspaces';
 import {isEmoji} from './chat';
-import {HEX_RE, idOf, intField, invalid, likeEscape, objectOf, textField, type FieldError} from '../validation';
-import {afterResponse, type WithExecutionCtx} from '../after-response';
+import {HEX_RE, idOf, intField, invalid, likeEscape, objectOf, storedDiffers, textField, type FieldError} from '../validation';
+import {afterResponse, notifyAfterResponse, type WithExecutionCtx} from '../after-response';
 import {cardWithAccess, workspaceReadOnly} from '../board-access-via';
-import {softLimited, softTake} from '../soft-limit';
 import {CARD_ESTIMATE} from '../../lib/rules';
 import {FILE_CEILING_BYTES, FILE_CEILING_LABEL} from '../../lib/file-limits';
+import {WRITE_TX} from './boards';
 
 /**
  * Phase 2: everything inside a card. Mounted ONCE at `/` in `app.ts`.
@@ -67,15 +66,11 @@ type Refusal = {status: 403 | 404 | 409 | 429; body: ReturnType<typeof problem>}
 const refuse = (status: Refusal['status'], error: string, message: string): Refusal => ({status, body: problem(error, message)});
 export const refused = <T extends object>(r: Refusal | T): r is Refusal => 'status' in r;
 
-/** 'remove' is a write that frees space (delete an attachment or your comment): allowed in a read-only workspace so it can heal. */
 /**
- * Each changed due time queues a platform job (its key changes with the moment), so a script nudging times would
- * queue without end: a per-user hourly budget. Past it the job is skipped; the hourly reminder run still covers the
- * card or item, only less precisely (security.md A06).
+ * 'remove' is a write that frees space (delete an attachment or your comment): allowed in a read-only workspace so it can heal.
+ * Timed reminders (cards and checklist items) send NO job from here: the `due-reminders` schedule (every 5 minutes,
+ * background.json) finds every reminder whose moment has come (SPEC §4.2: never one job per card; OPS-2 / MAP-7).
  */
-const REMINDER_JOBS_PER_HOUR = 120;
-const reminderJobsSpent = (userId: number) => softLimited(userId, 'reminder-jobs', REMINDER_JOBS_PER_HOUR, 3600);
-
 type Need = 'read' | 'write' | 'remove';
 
 /**
@@ -116,14 +111,8 @@ async function viaCard(db: PrismaClient, userId: number, cardId: number | undefi
 
 type Tx = Parameters<Parameters<PrismaClient['$transaction']>[0]>[0];
 
-/** `boards.rev + 1`, row-locked (the same statement as boards.ts; taken FIRST in every transaction). */
-export async function bumpRev(tx: Tx, boardId: number, workspaceId: number): Promise<bigint> {
-  const rows = await tx.$queryRaw<{rev: bigint}[]>`
-    UPDATE boards SET rev = rev + 1, updated_at = now()
-    WHERE id = ${boardId} AND workspace_id = ${workspaceId} RETURNING rev`;
-  if (!rows[0]) throw new Gone();
-  return rows[0].rev;
-}
+/** `boards.rev + 1`, row-locked, taken FIRST in every transaction (CODE-4: board-rev.ts; a gone board answers 404). */
+export {bumpRev};
 
 /** Thrown inside a transaction when a row vanished meanwhile: rolls everything back, answers 404. */
 export class Gone extends Error {}
@@ -145,6 +134,7 @@ const cardCols = {
   priority: true,
   startDate: true,
   dueDate: true,
+  dueAt: true,
   createdAt: true,
   completedAt: true,
   checklistTotal: true,
@@ -166,6 +156,7 @@ const summary = (r: CardRow) => ({
   priority: r.priority,
   startDate: dayOf(r.startDate),
   dueDate: dayOf(r.dueDate),
+  dueAt: r.dueAt?.toISOString() ?? null,
   createdAt: dayOf(r.createdAt),
   completed: r.completedAt !== null,
   checklistTotal: r.checklistTotal,
@@ -186,31 +177,65 @@ export async function finish(
   meta: Prisma.InputJsonValue | null,
   data: Prisma.CardUpdateManyMutationInput = {}
 ) {
-  // ONE statement stamps the card and returns its fresh summary (no second read). A card archived or gone
-  // meanwhile makes `update` throw P2025: that rolls the whole transaction back and answers 404.
-  let card: CardRow;
+  const card = await stamp(tx, ctx, rev, data);
+  await activityRow(tx, ctx, userId, kind, meta);
+  return {card, rev: String(rev)};
+}
+
+/**
+ * `finish` for a write that only ADDS rows other writers never touch (a new comment, its mentions, a reaction): the
+ * caller writes them BEFORE calling this, then the activity row, and only then the board lock (`bumpRev`) and the card
+ * stamp. The board row stays locked for two statements and the commit instead of the whole transaction, so a burst of
+ * comments on one board drains instead of timing out (API-4 / DATA-2). `kind` null: no activity row (a reaction).
+ * Never for a write that reads or changes rows that other writers change under the lock (use bumpRev first then).
+ */
+export async function finishLate(
+  tx: Tx,
+  ctx: Ctx,
+  userId: number,
+  kind: string | null,
+  meta: Prisma.InputJsonValue | null,
+  data: Prisma.CardUpdateManyMutationInput = {}
+) {
+  if (kind !== null) await activityRow(tx, ctx, userId, kind, meta);
+  const rev = await bumpRev(tx, ctx.boardId, ctx.workspaceId);
+  const card = await stamp(tx, ctx, rev, data);
+  return {card, rev: String(rev)};
+}
+
+/**
+ * ONE statement stamps the card with the write's rev (and moves its counters) and returns its fresh summary (no second
+ * read). A card archived or gone meanwhile makes `update` throw P2025: that rolls the whole transaction back (404).
+ */
+async function stamp(tx: Tx, ctx: Ctx, rev: bigint, data: Prisma.CardUpdateManyMutationInput) {
   try {
-    card = await tx.card.update({
+    const card = await tx.card.update({
       where: {id: ctx.cardId, boardId: ctx.boardId, workspaceId: ctx.workspaceId, archivedAt: null},
       data: {...data, updatedRev: rev},
       select: cardCols,
     });
+    return summary(card);
   } catch (error) {
     if ((error as {code?: string}).code === 'P2025') throw new Gone();
     throw error;
   }
-  await tx.activity.create({
-    data: {workspaceId: ctx.workspaceId, boardId: ctx.boardId, cardId: ctx.cardId, actorId: userId, kind, ...(meta === null ? {} : {meta})},
-  });
-  return {card: summary(card), rev: String(rev)};
 }
 
-/** Runs a transaction; a vanished row is a 404, not a 500. */
+const activityRow = (tx: Tx, ctx: Ctx, userId: number, kind: string, meta: Prisma.InputJsonValue | null) =>
+  tx.activity.create({
+    data: {workspaceId: ctx.workspaceId, boardId: ctx.boardId, cardId: ctx.cardId, actorId: userId, kind, ...(meta === null ? {} : {meta})},
+    select: {id: true},
+  });
+
+/**
+ * Runs a write transaction with WRITE_TX (boards.ts: room for a queue on the board lock); a vanished row is a 404, not a
+ * 500. A transaction that still times out (P2028) or deadlocks (P2034) is rethrown: app.ts answers it 503 `busy`.
+ */
 export async function atomically<T>(db: PrismaClient, fn: (tx: Tx) => Promise<T>): Promise<T | null> {
   try {
-    return await db.$transaction(fn);
+    return await db.$transaction(fn, WRITE_TX);
   } catch (error) {
-    if (error instanceof Gone) return null;
+    if (error instanceof Gone || error instanceof BoardGone) return null;
     if (error instanceof Abort) return error.why as T;
     throw error;
   }
@@ -446,6 +471,23 @@ const commentBody = body(v => {
   return {ok: true, value: {body: text.value, mentions: mentions.value}};
 });
 
+/** API-7: the sender's own key for one new comment (same style as a chat message's `clientId`). */
+const COMMENT_CLIENT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const newCommentBody = body(v => {
+  const text = textField(v.body, 1, 5000);
+  if (!text.ok) return errAt('body', text.error);
+  const mentions = mentionIds(v.mentions);
+  if (!mentions.ok) return mentions;
+  let clientId: string | null = null;
+  if (v.clientId !== undefined && v.clientId !== null) {
+    if (typeof v.clientId !== 'string' || !COMMENT_CLIENT_ID_RE.test(v.clientId)) {
+      return errAt('clientId', {code: 'invalid', message: 'Use 1 to 64 letters, digits, - or _.'});
+    }
+    clientId = v.clientId;
+  }
+  return {ok: true, value: {body: text.value, mentions: mentions.value, clientId}};
+});
+
 const linkBody = body(v => {
   const raw = typeof v.url === 'string' ? v.url.trim() : '';
   let url: URL | null = null;
@@ -517,12 +559,23 @@ export const seatFilter = (board: {visibility: string; boardId: number; inboxOf:
 };
 const seats = (ctx: Ctx) => seatFilter({visibility: ctx.access.visibility, boardId: ctx.boardId, inboxOf: ctx.inboxOf, guest: ctx.access.guest});
 
-/** Of `ids`, the ones that are active members who can see the board: the only people a card may name. */
-async function eligible(db: PrismaClient, ctx: Ctx, ids: number[], cap: number = LIMITS.mentions + 1): Promise<number[]> {
+/**
+ * The people a card may name (assign, @mention, notify): active workspace members who can see the board
+ * (`seatFilter`), AND guests seated on THIS board (a `board_members` seat without a workspace membership: they see the
+ * board, so they can be given work and pinged on it, MAP-2). Never a guest of another board, never across the
+ * workspace; a personal Inbox board has no guests. Both sets are read by index (workspace members of this workspace,
+ * seats of this board), never a scan of all users.
+ */
+const nameable = (ctx: Ctx) => Prisma.sql`
+  SELECT m.user_id FROM workspace_members m WHERE m.workspace_id = ${ctx.workspaceId} ${seats(ctx)}
+  ${ctx.inboxOf === null ? Prisma.sql`UNION SELECT g.user_id FROM board_members g WHERE g.board_id = ${ctx.boardId}` : Prisma.empty}`;
+
+/** Of `ids`, the ones that are active and can see the board (`nameable`): the only people a card may name. */
+export async function eligible(db: PrismaClient, ctx: Ctx, ids: number[], cap: number = LIMITS.mentions + 1): Promise<number[]> {
   if (ids.length === 0) return [];
   const rows = await db.$queryRaw<{id: number}[]>`
-    SELECT u.id FROM workspace_members m JOIN users u ON u.id = m.user_id
-    WHERE m.workspace_id = ${ctx.workspaceId} AND u.status = 'active' AND u.id IN (${Prisma.join(ids)}) ${seats(ctx)}
+    SELECT u.id FROM (${nameable(ctx)}) p JOIN users u ON u.id = p.user_id
+    WHERE u.status = 'active' AND u.id IN (${Prisma.join(ids)})
     LIMIT ${cap}`;
   return rows.map(r => r.id);
 }
@@ -727,10 +780,6 @@ export const cardDetailRoutes = new Hono()
         (fields.dueRemindMinutes !== undefined && fields.dueRemindMinutes !== now.dueRemindMinutes);
       // A new time or reminder may remind again (the day-before key of this card is forgotten).
       if (timeChanged) await tx.dueReminder.deleteMany({where: {cardId: ctx.cardId}});
-      // The time and reminder as saved (the cards_due_time trigger drops both when the day changes without a time).
-      const dayMoved = fields.dueDate !== undefined && (fields.dueDate?.getTime() ?? null) !== (now.dueDate?.getTime() ?? null);
-      const savedAt = !nextDue ? null : fields.dueAt !== undefined ? fields.dueAt : dayMoved ? null : now.dueAt;
-      const savedRemind = savedAt ? (fields.dueRemindMinutes !== undefined ? fields.dueRemindMinutes : now.dueRemindMinutes) : null;
       const done = await finish(tx, ctx, userId, rev, 'card.updated', {fields: Object.keys(fields).concat(completed === undefined ? [] : ['completed'])}, {
         ...fields,
         // Completing twice keeps the first time.
@@ -740,9 +789,6 @@ export const cardDetailRoutes = new Hono()
         ...done,
         dueChanged: fields.dueDate !== undefined && (fields.dueDate?.getTime() ?? null) !== (now.dueDate?.getTime() ?? null),
         justCompleted: completed === true && now.completedAt === null,
-        timeChanged,
-        savedAt,
-        savedRemind,
       };
     });
     const verdict = out as unknown;
@@ -750,13 +796,7 @@ export const cardDetailRoutes = new Hono()
     if (verdict === 'dates') return invalid(c, {startDate: {code: 'invalid', message: 'The start date must not be after the due date.'}});
     if (verdict === 'time') return invalid(c, {dueAt: {code: 'invalid', message: 'Pick a time on the due date.'}});
     if (!out) return notFound(c, 'card');
-    // A platform call (sendJob): after the answer, so the save is not kept waiting on it; the hourly run is the safety net.
-    if (out.timeChanged) {
-      const url = c.req.url;
-      await afterResponse(c, 'due reminder job', async () => {
-        if (!(await reminderJobsSpent(userId))) await scheduleTimedReminder(url, ctx.cardId, out.savedAt, out.savedRemind);
-      });
-    }
+    // No job for a new time or reminder: the `due-reminders` schedule (every 5 minutes) finds it when its moment comes.
     // After the answer, never failing the request: the people who follow the card hear about it.
     const base = {workspaceId: ctx.workspaceId, boardId: ctx.boardId, cardId: ctx.cardId};
     const event = out.justCompleted ? 'card_done' : out.dueChanged ? 'card_due' : null;
@@ -808,16 +848,14 @@ export const cardDetailRoutes = new Hono()
     if (refused(ctx)) return send(c, ctx);
     const q = c.req.valid('query').q;
     const like = `%${likeEscape(q)}%`;
+    // `nameable`: members who can see the board and guests seated on it. A guest CALLER (a board seat, no workspace
+    // membership) sees only people seated on this board and the workspace's owners/admins (seatFilter's guest rule).
     const rows = await db.$queryRaw<{id: number; name: string; assigned: boolean}[]>`
       SELECT u.id, u.name, (cm.user_id IS NOT NULL) AS assigned
-      FROM workspace_members m
-      JOIN users u ON u.id = m.user_id
+      FROM (${nameable(ctx)}) p
+      JOIN users u ON u.id = p.user_id
       LEFT JOIN card_members cm ON cm.card_id = ${ctx.cardId} AND cm.user_id = u.id
-      WHERE m.workspace_id = ${ctx.workspaceId} AND u.status = 'active'
-        AND (${q}::text = '' OR u.name ILIKE ${like}) ${seats(ctx)}
-        -- A guest (a board seat, no workspace membership) sees only people seated on this board and the workspace's owners/admins, as in board-people.
-        AND (NOT ${ctx.access.guest}::boolean OR m.role IN ('owner', 'admin')
-             OR EXISTS (SELECT 1 FROM board_members bm WHERE bm.board_id = ${ctx.boardId} AND bm.user_id = m.user_id))
+      WHERE u.status = 'active' AND (${q}::text = '' OR u.name ILIKE ${like})
       ORDER BY u.name, u.id
       LIMIT 20`;
     return c.json({items: rows.map(r => ({id: r.id, name: r.name, assigned: r.assigned}))});
@@ -846,7 +884,7 @@ export const cardDetailRoutes = new Hono()
     return out ? c.json(out, 201) : notFound(c, 'board');
   })
 
-  .patch('/labels/:id', labelBody(true), withViewer, requireAuth, withDb, noStore, async c => labelWrite(c, 'update'))
+  .patch('/labels/:id', labelBody(true), withViewer, requireAuth, withDb, noStore, async c => labelWrite(c, {update: c.req.valid('json')}))
   .delete('/labels/:id', withViewer, requireAuth, withDb, noStore, async c => labelWrite(c, 'delete'))
 
   .put('/cards/:id/labels/:labelId', withViewer, requireAuth, withDb, noStore, async c => cardLabel(c, true))
@@ -955,15 +993,7 @@ export const cardDetailRoutes = new Hono()
     if (!out) return notFound(c, 'checklist');
     const names = await namesOf(c.var.db, assigneeId ? [assigneeId] : []);
     if (assigneeId) await tellItemAssignee(c, c.var.db, ctx, userId, assigneeId);
-    // One timed reminder job per new item (at most itemsPerRequest; the hourly run is the safety net for a failed send).
-    if (dueAt && dueRemindMinutes != null) {
-      const url = c.req.url;
-      await afterResponse(c, 'item reminder jobs', async () => {
-        // One limiter read and write for the whole batch (was one get + set per item, one after another).
-        const allowed = await softTake(userId, 'reminder-jobs', REMINDER_JOBS_PER_HOUR, 3600, out.items.length);
-        await Promise.all(out.items.slice(0, allowed).map(i => scheduleItemReminder(url, i.id, i.dueAt, i.dueRemindMinutes)));
-      });
-    }
+    // Timed items send no job: the `due-reminders` schedule (every 5 minutes) reminds them when their moment comes.
     return c.json({...out, items: out.items.map(i => itemShape(i, names))}, 201);
   })
 
@@ -989,7 +1019,6 @@ export const cardDetailRoutes = new Hono()
       const where = {id: row.id, workspaceId: ctx.workspaceId};
       let delta = 0;
       let newAssignee: number | null = null;
-      let reminder: {at: Date | null; minutes: number | null} | null = null;
       if (assigneeId !== undefined || timed) {
         const before = await tx.checklistItem.findFirst({where, select: {assigneeId: true, dueDate: true, dueAt: true, dueRemindMinutes: true}});
         if (!before) throw new Gone();
@@ -1001,9 +1030,6 @@ export const cardDetailRoutes = new Hono()
             const from = (nextDue?.getTime() ?? NaN) - 14 * HOUR;
             if (!nextDue || dueAt.getTime() < from || dueAt.getTime() >= from + 50 * HOUR) throw new Abort('time');
           }
-          const at = !nextDue ? null : dueAt !== undefined ? dueAt : before.dueAt;
-          const minutes = at ? (dueRemindMinutes !== undefined ? dueRemindMinutes : before.dueRemindMinutes) : null;
-          if ((at?.getTime() ?? null) !== (before.dueAt?.getTime() ?? null) || minutes !== before.dueRemindMinutes) reminder = {at, minutes};
         }
       }
       if (text !== undefined || assigneeId !== undefined || dueDate !== undefined || timed) {
@@ -1031,18 +1057,13 @@ export const cardDetailRoutes = new Hono()
         ...(dueAt === undefined ? {} : {dueAt: dueAt ? dueAt.toISOString() : null}),
       };
       const result = await finish(tx, ctx, userId, rev, 'checklist.item_updated', meta, delta === 0 ? {} : {checklistDone: {increment: delta}});
-      return {...result, newAssignee, reminder};
+      return {...result, newAssignee};
     });
     if ((out as unknown) === 'time') return invalid(c, {dueAt: {code: 'invalid', message: 'Pick a time on the due date.'}});
     if (!out) return notFound(c, 'item');
-    const {newAssignee, reminder, ...answer} = out;
+    const {newAssignee, ...answer} = out;
     if (newAssignee !== null) await tellItemAssignee(c, c.var.db, ctx, userId, newAssignee);
-    if (reminder) {
-      const url = c.req.url;
-      await afterResponse(c, 'item reminder job', async () => {
-        if (!(await reminderJobsSpent(userId))) await scheduleItemReminder(url, row.id, reminder.at, reminder.minutes);
-      });
-    }
+    // A new time or reminder sends no job: the `due-reminders` schedule (every 5 minutes) finds it (item keys are per due moment).
     return c.json(answer);
   })
 
@@ -1086,42 +1107,72 @@ export const cardDetailRoutes = new Hono()
     return c.json({items: page.map(r => commentShape(r, names, userId, reactions.get(r.id))), next: rows.length > LIMITS.comments ? page[page.length - 1]!.id : null});
   })
 
-  .post('/cards/:id/comments', commentBody, withViewer, requireAuth, withDb, noStore, async c => {
+  .post('/cards/:id/comments', newCommentBody, withViewer, requireAuth, withDb, noStore, async c => {
     const db = c.var.db;
     const userId = c.var.viewer.id!;
     const ctx = await cardCtx(db, userId, idOf(c.req.param('id')), 'write');
     if (refused(ctx)) return send(c, ctx);
-    const input = c.req.valid('json') as {body: string; mentions: number[]};
-    // Three independent reads in ONE round trip: the rate limit (security.md A06: a bounded count on the
-    // (author_id, created_at) index), who of the mentioned may be mentioned, and the names the answer shows
-    // (read for every asked id, used only for the eligible ones; the validator caps the list).
-    const [recent, allowed, names] = await Promise.all([
+    const input = c.req.valid('json') as {body: string; mentions: number[]; clientId: string | null};
+    // API-7: a repeat of the same `clientId` (a retry, a double click) answers the comment already made, 200, and
+    // tells nobody again. Only the author's own row on this card is ever returned.
+    const repeat = async () => {
+      if (input.clientId === null) return null;
+      const [row, card, board] = await Promise.all([
+        db.comment.findFirst({where: {cardId: ctx.cardId, workspaceId: ctx.workspaceId, clientId: input.clientId, authorId: userId}, select: commentCols}),
+        db.card.findFirst({where: {id: ctx.cardId, workspaceId: ctx.workspaceId}, select: cardCols}),
+        db.board.findFirst({where: {id: ctx.boardId, workspaceId: ctx.workspaceId}, select: {rev: true}}),
+      ]);
+      if (!row || !card || !board) return null;
+      const [shownNames, reactions] = await Promise.all([namesOf(db, [userId, ...row.mentions.map(m => m.userId)]), commentReactions(db, [row.id], userId)]);
+      return c.json({card: summary(card), rev: String(board.rev), comment: commentShape(row, shownNames, userId, reactions.get(row.id)), repeated: true}, 200);
+    };
+    // Independent reads in ONE round trip: the rate limit (security.md A06: a bounded count on the
+    // (author_id, created_at) index), who of the mentioned may be mentioned, the names the answer shows
+    // (read for every asked id, used only for the eligible ones; the validator caps the list), and a comment already
+    // made with this clientId (unique (card_id, client_id)).
+    const [recent, allowed, names, already] = await Promise.all([
       db.comment.count({where: {authorId: userId, createdAt: {gte: new Date(Date.now() - 60_000)}}}),
       eligible(db, ctx, input.mentions),
       namesOf(db, [userId, ...input.mentions]),
+      input.clientId === null
+        ? Promise.resolve(null)
+        : db.comment.findFirst({where: {cardId: ctx.cardId, workspaceId: ctx.workspaceId, clientId: input.clientId}, select: {authorId: true}}),
     ]);
+    if (already) {
+      const again = already.authorId === userId ? await repeat() : null;
+      return again ?? c.json(problem('conflict', 'Send the comment again.'), 409);
+    }
     if (recent >= LIMITS.commentsPerMinute) return c.json(problem('rate_limited', 'Too many comments. Wait a moment and try again.'), 429);
     const mentioned = allowed.filter(id => id !== userId);
-    const out = await atomically(db, async tx => {
-      const rev = await bumpRev(tx, ctx.boardId, ctx.workspaceId);
-      const created = await tx.comment.create({
-        data: {
-          workspaceId: ctx.workspaceId,
-          cardId: ctx.cardId,
-          authorId: userId,
-          bodyMd: input.body,
-          mentions: {create: mentioned.map(id => ({userId: id}))},
-        },
-        select: commentCols,
+    // Only new rows before the board lock (the comment, its mentions, the watcher), then finishLate takes the lock for
+    // the rev and the counter: a burst of comments on one board holds it for two statements each (API-4).
+    let out;
+    try {
+      out = await atomically(db, async tx => {
+        const created = await tx.comment.create({
+          data: {
+            workspaceId: ctx.workspaceId,
+            cardId: ctx.cardId,
+            authorId: userId,
+            bodyMd: input.body,
+            clientId: input.clientId,
+            mentions: {createMany: {data: mentioned.map(id => ({userId: id}))}},
+          },
+          select: commentCols,
+        });
+        // Whoever comments watches the card from then on.
+        await tx.cardWatcher.createMany({data: [{cardId: ctx.cardId, userId}], skipDuplicates: true});
+        const done = await finishLate(tx, ctx, userId, 'comment.created', {commentId: created.id}, {commentCount: {increment: 1}});
+        return {...done, created};
       });
-      // Whoever comments watches the card from then on.
-      await tx.cardWatcher.createMany({data: [{cardId: ctx.cardId, userId}], skipDuplicates: true});
-      const done = await finish(tx, ctx, userId, rev, 'comment.created', {commentId: created.id}, {commentCount: {increment: 1}});
-      return {...done, created};
-    });
+    } catch (error) {
+      // The same clientId arrived twice at once: the other request wrote it (and tells people); answer that one.
+      if ((error as {code?: unknown} | null)?.code !== 'P2002' || input.clientId === null) throw error;
+      return (await repeat()) ?? c.json(problem('conflict', 'Send the comment again.'), 409);
+    }
     if (!out) return notFound(c, 'card');
     // After the answer, and never failing the request: who hears about it.
-    await afterResponse(c, 'comment notifications', async () => {
+    await notifyAfterResponse(c, db, 'comment notifications', async () => {
       const [members, watchers] = await Promise.all([
         db.cardMember.findMany({where: {cardId: ctx.cardId, workspaceId: ctx.workspaceId}, select: {userId: true}, take: 50}),
         db.cardWatcher.findMany({where: {cardId: ctx.cardId}, select: {userId: true}, orderBy: {userId: 'asc'}, take: 100}),
@@ -1130,7 +1181,10 @@ export const cardDetailRoutes = new Hono()
       const candidates = [...new Set([...members, ...watchers].map(m => m.userId))].filter(id => id !== userId && !mentioned.includes(id));
       // Board access is re-checked now: a member or watcher may have lost their seat since they joined the card.
       const others = await eligible(db, ctx, candidates, 150);
-      await Promise.all([notify(db, mentioned, {...base, kind: 'mentioned'}), notify(db, others, {...base, kind: 'comment'})]);
+      return [
+        {userIds: mentioned, input: {...base, kind: 'mentioned'}},
+        {userIds: others, input: {...base, kind: 'comment'}},
+      ];
     });
     return c.json({card: out.card, rev: out.rev, comment: commentShape(out.created, names, userId)}, 201);
   })
@@ -1163,7 +1217,9 @@ export const cardDetailRoutes = new Hono()
     });
     if (!out?.comment) return notFound(c, 'comment');
     const fresh = out.fresh;
-    await afterResponse(c, 'mention notifications', () => notify(db, fresh, {workspaceId: ctx.workspaceId, actorId: userId, boardId: ctx.boardId, cardId: ctx.cardId, kind: 'mentioned'}));
+    await notifyAfterResponse(c, db, 'mention notifications', () => [
+      {userIds: fresh, input: {workspaceId: ctx.workspaceId, actorId: userId, boardId: ctx.boardId, cardId: ctx.cardId, kind: 'mentioned'}},
+    ]);
     const [names, reactions] = await Promise.all([namesOf(db, [userId, ...wanted]), commentReactions(db, [row.id], userId)]);
     return c.json({card: out.card, rev: out.rev, comment: commentShape(out.comment, names, userId, reactions.get(row.id))});
   })
@@ -1200,8 +1256,15 @@ export const cardDetailRoutes = new Hono()
     if (kinds.length >= MAX_EMOJI_PER_COMMENT && !kinds.some(k => k.emoji === emoji)) {
       return c.json(problem('limit_reached', 'That comment has enough different reactions.'), 409);
     }
-    await db.commentReaction.createMany({data: [{commentId: row.id, userId, emoji}], skipDuplicates: true});
-    return c.json({reactions: (await commentReactions(db, [row.id], userId)).get(row.id) ?? []});
+    // A reaction is board content: it bumps the rev and stamps the card like every card write, so a collaborator with
+    // the card open sees it through the delta (CODE-3). No activity row and no notification. A repeat changes nothing.
+    const out = await atomically(db, async tx => {
+      const added = await tx.commentReaction.createMany({data: [{commentId: row.id, userId, emoji}], skipDuplicates: true});
+      return added.count ? finishLate(tx, ctx, userId, null, null) : 'same';
+    });
+    if (!out) return notFound(c, 'comment');
+    const reactions = (await commentReactions(db, [row.id], userId)).get(row.id) ?? [];
+    return c.json(out === 'same' ? {reactions} : {reactions, card: out.card, rev: out.rev});
   })
 
   .delete('/comments/:id/reactions', emojiBody, withViewer, requireAuth, withDb, noStore, async c => {
@@ -1212,8 +1275,15 @@ export const cardDetailRoutes = new Hono()
     // Taking your own reaction back frees space: allowed in a read-only workspace, like deleting your comment.
     const ctx = await viaCard(db, userId, row.cardId, row.workspaceId, 'remove');
     if (refused(ctx)) return send(c, ctx);
-    await db.commentReaction.deleteMany({where: {commentId: row.id, userId, emoji: c.req.valid('json').emoji}});
-    return c.json({reactions: (await commentReactions(db, [row.id], userId)).get(row.id) ?? []});
+    const {emoji} = c.req.valid('json');
+    // As adding one (CODE-3): the rev and the card stamp move only when a reaction was really taken back.
+    const out = await atomically(db, async tx => {
+      const removed = await tx.commentReaction.deleteMany({where: {commentId: row.id, userId, emoji}});
+      return removed.count ? finishLate(tx, ctx, userId, null, null) : 'same';
+    });
+    if (!out) return notFound(c, 'comment');
+    const reactions = (await commentReactions(db, [row.id], userId)).get(row.id) ?? [];
+    return c.json(out === 'same' ? {reactions} : {reactions, card: out.card, rev: out.rev});
   })
 
   /* ---- attachments: links, then real files (docs/agent/files.md) ---- */
@@ -1295,6 +1365,19 @@ export const cardDetailRoutes = new Hono()
       }
       return c.json(problem(done.code, done.message), done.status === 402 ? 402 : 400);
     }
+    // What the storage really holds decides, never what the browser declared at step 1 (SEC-3): a file whose stored size
+    // or type differs from the reservation is refused and removed, so the bytes counter, the plan's file-size check and
+    // the stored row always describe the real file. The same check as chat and board photos (validation.ts `storedDiffers`);
+    // past it, the row's size and type ARE the stored ones.
+    if (storedDiffers(done.data ?? {}, row)) {
+      await Promise.all([deleteFile(c.req.url, row.fileId), db.attachment.deleteMany({where: {id: row.id, workspaceId: ctx.workspaceId, ready: false}})]);
+      return c.json(problem('file_mismatch', 'The uploaded file is not the one that was announced. Upload it again.'), 409);
+    }
+    const ent = await getEntitlements(db, ctx.workspaceId);
+    if (ent && row.size > ent.limits.maxFileBytes) {
+      await Promise.all([deleteFile(c.req.url, row.fileId), db.attachment.deleteMany({where: {id: row.id, workspaceId: ctx.workspaceId, ready: false}})]);
+      return c.json(problem('file_too_large', "That file is over your plan's file size limit."), 413);
+    }
     try {
       const out = await atomically(db, async tx => {
         const rev = await bumpRev(tx, ctx.boardId, ctx.workspaceId);
@@ -1307,7 +1390,7 @@ export const cardDetailRoutes = new Hono()
         const fresh = await finish(tx, ctx, userId, rev, 'attachment.added', {attachmentId: row.id, kind: 'file'}, {attachmentCount: {increment: 1}});
         // Like Trello: the first image on a card becomes its cover (one conditional UPDATE, so two uploads never race).
         let coverAttachmentId: number | null = null;
-        if (IMAGE_COVER_TYPES.has(row.contentType)) {
+        if (IMAGE_COVER_TYPES.has(row.contentType.split(';')[0]!.trim())) {
           const covered = await tx.card.updateMany({where: {id: ctx.cardId, workspaceId: ctx.workspaceId, coverFileId: null}, data: {coverFileId: row.fileId}});
           if (covered.count > 0) coverAttachmentId = row.id;
         }
@@ -1420,7 +1503,7 @@ export const cardDetailRoutes = new Hono()
 
 type Req = WithExecutionCtx & {
   var: {db: PrismaClient; viewer: {id?: number | null}};
-  req: {param: (name: string) => string};
+  req: {param: (name: string) => string; url: string};
   json: (body: unknown, status?: 201 | 403 | 404 | 409 | 422 | 429) => Response;
 };
 
@@ -1442,8 +1525,12 @@ const attachmentRow = (db: PrismaClient, userId: number, raw: string) =>
     select: {id: true, cardId: true, workspaceId: true, fileId: true, size: true, ready: true, uploadedBy: true, contentType: true},
   });
 
-/** Edit or delete a board label. The label only selects its board; board access decides. */
-async function labelWrite(c: Req, action: 'update' | 'delete') {
+/**
+ * Edit or delete a board label. The label only selects its board; board access decides. An edit carries the body its
+ * route's validator returned (typed), so this helper can never run on an unvalidated body (CODE-8).
+ */
+async function labelWrite(c: Req, change: {update: {name?: string; colorHex?: string}} | 'delete') {
+  const action = change === 'delete' ? 'delete' : 'update';
   const db = c.var.db;
   const userId = c.var.viewer.id!;
   const label = await db.label.findFirst({
@@ -1458,7 +1545,7 @@ async function labelWrite(c: Req, action: 'update' | 'delete') {
     const ent = await getEntitlements(db, access.workspaceId);
     if (ent?.readOnly) return c.json(problem('workspace_read_only', 'This workspace is read-only until its plan limits are fixed.'), 409);
   }
-  const input = action === 'update' ? ((c.req as unknown as {valid: (t: 'json') => unknown}).valid('json') as {name?: string; colorHex?: string}) : {};
+  const input = change === 'delete' ? {} : change.update;
   const out = await atomically(db, async tx => {
     const rev = await bumpRev(tx, label.boardId, label.workspaceId);
     const where = {id: label.id, boardId: label.boardId, workspaceId: label.workspaceId};
@@ -1502,11 +1589,11 @@ async function cardLabel(c: Req, on: boolean) {
 
 /** Assign or unassign a person. Only active workspace members who can see the board can be assigned. */
 /** After the commit: the person given a checklist item hears about it (never the actor) and follows the card. */
-async function tellItemAssignee(c: WithExecutionCtx, db: PrismaClient, ctx: Ctx, actorId: number, assignee: number) {
+async function tellItemAssignee(c: WithExecutionCtx & {readonly req: {readonly url: string}}, db: PrismaClient, ctx: Ctx, actorId: number, assignee: number) {
   // Both after the answer: the item's answer does not show who follows the card.
-  await afterResponse(c, 'assign notification', async () => {
+  await notifyAfterResponse(c, db, 'assign notification', async () => {
     await addWatcher(db, ctx.cardId, assignee);
-    await notify(db, [assignee], {workspaceId: ctx.workspaceId, actorId, boardId: ctx.boardId, cardId: ctx.cardId, kind: 'assigned'});
+    return [{userIds: [assignee], input: {workspaceId: ctx.workspaceId, actorId, boardId: ctx.boardId, cardId: ctx.cardId, kind: 'assigned'}}];
   });
 }
 
@@ -1535,12 +1622,10 @@ async function assign(c: Req, on: boolean) {
     // Whoever is assigned follows the card from then on (before answering: the card shows it); after the answer,
     // they hear about it and the others who follow hear who was added.
     await addWatcher(db, ctx.cardId, target);
-    await afterResponse(c, 'assign notifications', () =>
-      Promise.all([
-        notify(db, [target], {workspaceId: ctx.workspaceId, actorId: userId, boardId: ctx.boardId, cardId: ctx.cardId, kind: 'assigned'}),
-        notifyWatchers(db, {workspaceId: ctx.workspaceId, boardId: ctx.boardId, cardId: ctx.cardId}, userId, 'card_member', [target]),
-      ])
-    );
+    await notifyAfterResponse(c, db, 'assign notifications', async () => {
+      await notifyWatchers(db, {workspaceId: ctx.workspaceId, boardId: ctx.boardId, cardId: ctx.cardId}, userId, 'card_member', [target]);
+      return [{userIds: [target], input: {workspaceId: ctx.workspaceId, actorId: userId, boardId: ctx.boardId, cardId: ctx.cardId, kind: 'assigned'}}];
+    });
   }
   return c.json(out);
 }

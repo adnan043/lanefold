@@ -7,7 +7,7 @@ import {sha256Hex} from '../../platform/auth/encoding';
 import {cache} from '../../platform/cache';
 import {config} from '../../platform/config';
 import {problem, requireAuth, requirePermission, withDb, withViewer} from '../../platform/guards';
-import {createCheckout, listGateways, listPrices} from '../../platform/payments';
+import {cancelMembership, createCheckout, listGateways, listPrices, type PlatformMembership} from '../../platform/payments';
 import {
   type BillingMode,
   getAppSettings,
@@ -24,18 +24,25 @@ import {idOf, intField, invalid, objectOf} from '../validation';
 import {FILE_CEILING_MB} from '../../lib/file-limits';
 import {MAX_BOARDS_CAP, MAX_FLOW_RUNS_INPUT, UNLIMITED_MEMBERS} from '../../lib/plan-limits';
 import {notFound, requireWorkspaceRole} from '../workspaces';
+import {applyWorkspacePlan, recordMembership} from '../payments-hooks';
 
 /**
  * Billing (docs/product/SPEC.md §10, HANDOFF.md §2). Payments are sandbox only until the owner connects a
  * gateway; limits are decided ONLY by `entitlements.ts`.
  *
  * Workspace admins and owners (members of THAT workspace; anyone else gets 404):
- *   GET  /site-api/workspaces/:id/billing            plan, limits, usage, the plans on offer (any member)
+ *   GET  /site-api/workspaces/:id/billing            plan, limits, usage, the plans on offer (any member);
+ *                                                    `upgradeAvailable`: false when no bigger plan can be bought now
+ *                                                    (no price key, or the price is not in the payment catalogue): hide
+ *                                                    upgrade prompts (REQ-8)
  *   POST /site-api/workspaces/:id/billing/checkout   {plan, gateway?} start a sandbox checkout (admin+)
+ *   POST /site-api/workspaces/:id/billing/end-now    the ONLY member (the owner) ends every subscription of the
+ *                                                    workspace now, so it is free at once (account deletion, REQ-2)
  *   GET  /site-api/billing/mine                      the workspaces the visitor owns or administers, with their plan
  * `site:billing:manage` (owners of the site, /dashboard Billing):
  *   GET  /site-api/billing/settings                  billing mode + grace days
- *   PUT  /site-api/billing/settings                  {billingMode, graceDays}
+ *   PUT  /site-api/billing/settings                  {billingMode, graceDays}; new grace days apply to running grace
+ *                                                    periods too (each clock moves by the difference, MAP-13)
  * `site:plans:manage` (/dashboard Plan limits):
  *   GET   /site-api/billing/plans                    every plan's limits
  *   PATCH /site-api/billing/plans/:plan              {maxMembers, maxBoards, maxFileMb, flowRunsPerMonth, auditLog} (null = unlimited)
@@ -48,8 +55,11 @@ import {notFound, requireWorkspaceRole} from '../workspaces';
 const MB = 1024 * 1024;
 const PAGE_SIZE = 20;
 const GATEWAY = /^[a-z0-9_-]{1,40}$/;
-/** The plans on offer (browser shape, no price key): changes only in PATCH /billing/plans/:plan, which clears it. */
-const PLANS_CACHE_KEY = 'billing:plans:v2';
+/**
+ * The plans on offer (browser shape plus `priceKey`, which is stripped before any answer): changes only in
+ * PATCH /billing/plans/:plan, which clears it.
+ */
+const PLANS_CACHE_KEY = 'billing:plans:v3';
 const PLANS_TTL = 86_400;
 const PLAN_RE = /^[a-z][a-z0-9-]{0,15}$/;
 
@@ -152,26 +162,50 @@ export const billingRoutes = new Hono()
   // ---- a workspace's own billing -------------------------------------------------------------------
   .get('/workspaces/:id/billing', withViewer, requireAuth, withDb, requireWorkspaceRole('viewer'), async c => {
     const {db, workspaceId, member} = c.var;
-    const [entitlements, plans, workspace, payments, boards, flowRuns] = await Promise.all([
+    const [entitlements, cachedPlans, workspace, catalogue, boards, flowRuns] = await Promise.all([
       getEntitlements(db, workspaceId),
       cache.getOrSet(PLANS_CACHE_KEY, PLANS_TTL, async () =>
-        (await db.planLimit.findMany({select: planSelect, orderBy: {rank: 'asc'}, take: 10})).map(planOut),
+        (await db.planLimit.findMany({select: planSelect, orderBy: {rank: 'asc'}, take: 10})).map(row => ({...planOut(row), priceKey: row.priceKeyMonthly})),
       ),
       db.workspace.findUnique({where: {id: workspaceId}, select: {id: true, name: true, plan: true}}),
-      paymentsStatus(c.req.url),
+      catalogueStatus(c.req.url),
       openBoards(db, workspaceId),
       flowRunsUsed(db, workspaceId),
     ]);
     if (!entitlements || !workspace) return notFound(c);
+    // A plan can be bought when it has a price key AND (when the catalogue answered) the account takes payments and
+    // has that price. The catalogue unreachable: our own table decides (the checkout says so if it fails).
+    const buyable = (key: string) => key !== '' && (!catalogue || (catalogue.ready && catalogue.keys.has(key)));
+    const current = cachedPlans.find(p => p.plan === entitlements.plan);
+    const plans = cachedPlans.map(({priceKey, ...plan}) => ({...plan, purchasable: buyable(priceKey)}));
+    const upgradeAvailable =
+      entitlements.upgradeAvailable && cachedPlans.some(p => (!current || p.rank > current.rank) && buyable(p.priceKey));
     c.header('Cache-Control', 'private, no-store');
     return c.json({
       workspace,
       // Usage of the limits a plan sets (like Trello): members, open boards, flow runs this month. No storage limit.
       entitlements: {...entitlements, usage: {...entitlements.usage, boards, flowRuns}},
       plans,
+      // REQ-8: false = nothing bigger can be bought right now: show no upgrade prompt, no "Change plan".
+      upgradeAvailable,
       canManage: member.rank >= 3,
-      payments,
+      payments: catalogue ? {ready: catalogue.ready, mode: catalogue.mode} : null,
     });
+  })
+
+  // REQ-2: the sole member (who owns it) ends its paid plan NOW, e.g. to delete their account without waiting for the
+  // period to end. Not for a workspace with other members: they keep what was paid (cancel at period end instead).
+  .post('/workspaces/:id/billing/end-now', withViewer, requireAuth, withDb, requireWorkspaceRole('owner'), async c => {
+    const {db, workspaceId, viewer} = c.var;
+    const others = await db.workspaceMember.findMany({where: {workspaceId, userId: {not: viewer.id!}}, select: {userId: true}, take: 1});
+    if (others.length) {
+      return c.json(problem('not_alone', 'Other people use this workspace: cancel the plan instead (it ends with the paid period).'), 409);
+    }
+    const ended = await endWorkspacePlansNow(db, c.req.url, workspaceId);
+    if (!ended.ok) return c.json(problem(ended.code, ended.message), ended.status);
+    await audit(db, {actorUserId: viewer.id, action: 'workspace.plan_ended_now', target: ['workspace', workspaceId], meta: {count: ended.ended}});
+    c.header('Cache-Control', 'private, no-store');
+    return c.json({workspaceId, plan: ended.plan, ended: ended.ended});
   })
 
   .post('/workspaces/:id/billing/checkout', checkoutBody, withViewer, requireAuth, withDb, requireWorkspaceRole('admin'), async c => {
@@ -274,12 +308,28 @@ export const billingRoutes = new Hono()
   .put('/billing/settings', settingsBody, withViewer, requireAuth, requirePermission(PERMISSIONS.BILLING_MANAGE), withDb, async c => {
     const {billingMode, graceDays} = c.req.valid('json');
     const db = c.var.db;
-    const before = await getAppSettings(db);
-    await db.appSettings.upsert({
-      where: {id: 1},
-      create: {id: 1, billingMode, graceDays},
-      update: {billingMode, graceDays},
-      select: {id: true},
+    // The saved row (not the cache) under a row lock: two saves at once cannot both move the running clocks.
+    const {before, shifted} = await db.$transaction(async tx => {
+      const [row] = await tx.$queryRaw<{billing_mode: string; grace_days: number}[]>`
+        SELECT billing_mode, grace_days FROM app_settings WHERE id = 1 FOR UPDATE`;
+      const prev = row
+        ? {billingMode: (row.billing_mode === 'FREE_FOR_ALL' ? 'FREE_FOR_ALL' : 'PAID') as BillingMode, graceDays: row.grace_days}
+        : {billingMode: 'PAID' as BillingMode, graceDays: 14};
+      await tx.appSettings.upsert({
+        where: {id: 1},
+        create: {id: 1, billingMode, graceDays},
+        update: {billingMode, graceDays},
+        select: {id: true},
+      });
+      // MAP-13: the new length applies to grace periods already running, not only to new ones: each running clock
+      // moves by the difference (14 -> 3 days: 11 days sooner; one that then lies in the past is over now).
+      const moved =
+        prev.graceDays !== graceDays
+          ? await tx.$executeRaw`
+              UPDATE workspaces SET grace_until = grace_until + make_interval(days => ${graceDays - prev.graceDays}::int)
+              WHERE grace_until IS NOT NULL AND grace_until > now()`
+          : 0;
+      return {before: prev, shifted: Number(moved)};
     });
     await invalidateAppSettings();
     // Switching to PAID starts the grace clock of workspaces already over their plan; FREE_FOR_ALL clears it.
@@ -288,9 +338,9 @@ export const billingRoutes = new Hono()
       actorUserId: c.var.viewer.id,
       action: 'billing.mode_changed',
       target: ['app_settings', 1],
-      meta: {from: before.billingMode, to: billingMode, graceDays},
+      meta: {from: before.billingMode, to: billingMode, graceDays, fromGraceDays: before.graceDays, runningGraceMoved: shifted},
     });
-    return c.json({billingMode, graceDays});
+    return c.json({billingMode, graceDays, runningGraceMoved: shifted});
   })
 
   // ---- site owners: plan limits --------------------------------------------------------------------
@@ -351,12 +401,63 @@ export const billingRoutes = new Hono()
     });
   });
 
-/** `{ready, mode}` of the payment account, or null when the platform cannot say (never throws). */
-async function paymentsStatus(url: string): Promise<{ready: boolean; mode: 'test' | 'live'} | null> {
+/** `{ready, mode, keys}` of the payment account (keys: the catalogue's price keys), or null when the platform cannot say (never throws). */
+async function catalogueStatus(url: string): Promise<{ready: boolean; mode: 'test' | 'live'; keys: Set<string>} | null> {
   try {
     const catalogue = await listPrices(url, {ttlSeconds: 60});
-    return catalogue.ok ? {ready: catalogue.data.ready, mode: catalogue.data.mode} : null;
+    return catalogue.ok
+      ? {ready: catalogue.data.ready, mode: catalogue.data.mode, keys: new Set(catalogue.data.prices.map(price => price.key))}
+      : null;
   } catch {
     return null;
   }
+}
+
+/** `{ready, mode}` of the payment account, or null when the platform cannot say (never throws). */
+async function paymentsStatus(url: string): Promise<{ready: boolean; mode: 'test' | 'live'} | null> {
+  const status = await catalogueStatus(url);
+  return status ? {ready: status.ready, mode: status.mode} : null;
+}
+
+/** Subscriptions one call ends at most (a workspace has one, two during an upgrade). */
+const END_NOW_MAX = 5;
+
+/**
+ * REQ-2: ends EVERY subscription of a workspace that still grants it a plan NOW (not at the period's end) and applies
+ * the plan (free when none is left). For account deletion by the workspace's only member (`POST
+ * /workspaces/:id/billing/end-now`; the caller checks who may). A subscription the platform no longer knows is
+ * recorded as ended here. Idempotent: nothing granting left is `{ok: true, ended: 0}`.
+ */
+export async function endWorkspacePlansNow(
+  db: PrismaClient,
+  url: string,
+  workspaceId: number,
+): Promise<{ok: true; plan: string; ended: number} | {ok: false; status: 502 | 503; code: string; message: string}> {
+  const subs = await db.membership.findMany({
+    where: {workspaceId, OR: [{status: {in: ['active', 'trialing', 'past_due']}}, {accessEndsAt: {gt: new Date()}}]},
+    select: {subscriptionId: true, priceKey: true, mode: true},
+    orderBy: {id: 'asc'},
+    take: END_NOW_MAX,
+  });
+  let ended = 0;
+  for (const sub of subs) {
+    const done = await cancelMembership(url, sub.subscriptionId, false);
+    let now: PlatformMembership;
+    if (done.ok) {
+      now = done.data;
+      await recordMembership(now, sub.mode);
+    } else if (done.status === 404) {
+      // Gone on the platform: ended here too.
+      const at = new Date();
+      await db.membership.updateMany({where: {subscriptionId: sub.subscriptionId}, data: {status: 'canceled', accessEndsAt: at}});
+      now = {id: sub.subscriptionId, price: sub.priceKey, email: null, status: 'canceled', currentPeriodEnd: null, accessEndsAt: at.toISOString(), customerRef: `0:${workspaceId}`, checkoutId: null};
+    } else {
+      return {ok: false, status: done.status === 0 ? 503 : 502, code: done.code.toLowerCase(), message: done.message};
+    }
+    // applyWorkspacePlan reads only the workspace from the reference: name it here, whatever the answer carried.
+    await applyWorkspacePlan({...now, customerRef: `0:${workspaceId}`}, sub.mode);
+    ended += 1;
+  }
+  const row = await db.workspace.findUnique({where: {id: workspaceId}, select: {plan: true}});
+  return {ok: true, plan: row?.plan ?? 'free', ended};
 }

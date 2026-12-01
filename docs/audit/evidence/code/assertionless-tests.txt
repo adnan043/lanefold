@@ -1,0 +1,5 @@
+tests scanned: 1791
+no assertion (1):
+tests/markdown.test.ts:214 many unmatched brackets, stars, underscores and backticks
+trivial expect(true) (0):
+

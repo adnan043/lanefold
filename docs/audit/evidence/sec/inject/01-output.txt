@@ -1,0 +1,45 @@
+workspace (xss name)               201 {"workspace":{"id":4,"name":"<img src=x onerror=xss('ws')>","slug":"img-srcx-onerrorxssws-7907c651","plan":"free","memberCount":1,"role":"owner"}}
+board (xss name)                   201 {"board":{"id":3,"name":"<img src=x onerror=xss('board')>","visibility":"workspace"}}
+lane (xss name)                    201 {"lane":{"id":6,"name":"<img src=x onerror=xss('lane')>","position":"a0","colorHex":null,"wipLimit":null,"cardCount":0,"collapsed":false,"archived":false,"rev":
+cards (xss/sqli title)             201 {"items":[{"id":10,"number":1,"laneId":6,"title":"<img src=x onerror=xss('title')>","position":"a0","priority":"none","dueDate":null,"startDate":null,"createdAt
+description (md xss)               200 {"card":{"id":10,"number":1,"laneId":6,"title":"<img src=x onerror=xss('title')>","position":"a0","priority":"none","startDate":null,"dueDate":null,"createdAt":
+comment (md xss)                   201 {"card":{"id":10,"number":1,"laneId":6,"title":"<img src=x onerror=xss('title')>","position":"a0","priority":"none","startDate":null,"dueDate":null,"createdAt":
+label (xss name)                   201 {"label":{"id":5,"name":"<img src=x onerror=xss('label')>","colorHex":"#FF0000"},"rev":"6"}
+apply label                        200 {"card":{"id":10,"number":1,"laneId":6,"title":"<img src=x onerror=xss('title')>","position":"a0","priority":"none","startDate":null,"dueDate":null,"createdAt":
+link javascript:alert(1)           422 {"error":"invalid_input","message":"Enter a web address starting with https://.","fields":{"url":"Enter a web address starting with https://."},"fieldCodes":{"u
+link data:text/html,<script>alert(1 422 {"error":"invalid_input","message":"Enter a web address starting with https://.","fields":{"url":"Enter a web address starting with https://."},"fieldCodes":{"u
+link http://example.com            422 {"error":"invalid_input","message":"Enter a web address starting with https://.","fields":{"url":"Enter a web address starting with https://."},"fieldCodes":{"u
+link https://user:pw@example.com   422 {"error":"invalid_input","message":"Enter a web address starting with https://.","fields":{"url":"Enter a web address starting with https://."},"fieldCodes":{"u
+link https://example.com/"><script> 201 {"card":{"id":10,"number":1,"laneId":6,"title":"<img src=x onerror=xss('title')>","position":"a0","priority":"none","startDate":null,"dueDate":null,"createdAt":
+link https://127.0.0.1/            201 {"card":{"id":10,"number":1,"laneId":6,"title":"<img src=x onerror=xss('title')>","position":"a0","priority":"none","startDate":null,"dueDate":null,"createdAt":
+link https://169.254.169.254/latest 201 {"card":{"id":10,"number":1,"laneId":6,"title":"<img src=x onerror=xss('title')>","position":"a0","priority":"none","startDate":null,"dueDate":null,"createdAt":
+custom field (xss name)            201 {"field":{"id":2,"name":"<img src=x onerror=xss('field')>","type":"text","options":[]},"rev":"11"}
+field value                        200 {"card":{"id":10,"number":1,"laneId":6,"title":"<img src=x onerror=xss('title')>","position":"a0","priority":"none","startDate":null,"dueDate":null,"createdAt":
+dropdown option xss                422 {"error":"invalid_input","message":"Use a colour like #5B5BD6.","fields":{"colorHex":"Use a colour like #5B5BD6."},"fieldCodes":{"colorHex":"invalid_hex"}}
+board conversation                 200 {"conversation":null,"canWrite":true}
+create board conv                  201 {"conversation":{"id":5,"kind":"board","name":null,"boardId":3,"peer":null,"lastSeq":0,"unread":0,"joined":true,"muted":false,"canWrite":true}}
+chat message (md xss)              201 {"message":{"id":"2","conversationId":5,"seq":1,"sender":{"id":8,"name":"sec3-alice"},"kind":"user","body":"<img src=x onerror=\"xss('desc')\"><script>xss('desc
+upload hostile name                201 {"attachmentId":4,"upload":{"method":"PUT","url":"/site-api/dev-files/file_481501455z5r6n1z5s1n133u3k","headers":{"content-type":"image/png"},"expiresAt":"2026-
+PUT 200
+complete                           200 {"card":{"id":10,"number":1,"laneId":6,"title":"<img src=x onerror=xss('title')>","position":"a0","priority":"none","startDate":null,"dueDate":null,"createdAt":
+search ' OR '1'='1 177ms           200 {"cards":[],"boards":[],"people":[],"nextBefore":null}
+search % 232ms                     200 {"cards":[],"boards":[],"people":[],"nextBefore":null}
+search _ 163ms                     200 {"cards":[],"boards":[],"people":[],"nextBefore":null}
+search \ 125ms                     200 {"cards":[],"boards":[],"people":[],"nextBefore":null}
+search '; SELECT pg_sleep(5 163ms  200 {"cards":[],"boards":[],"people":[],"nextBefore":null}
+search %' UNION SELECT emai 199ms  200 {"cards":[],"boards":[],"people":[],"nextBefore":null}
+members/search %                   200 {"items":[]}
+cards/refs sqli                    422 {"error":"invalid_input","message":"Send 1 to 20 card ids, like ids=1,2,3.","fields":{"ids":"Send 1 to 20 card ids, like ids=1,2,3."},"fieldCodes":{"ids":"inval
+board people sqli                  200 {"items":[],"more":false}
+notifications sqli                 422 {"error":"invalid_input","message":"Use the cursor from the previous page.","fields":{"before":"Use the cursor from the previous page."},"fieldCodes":{"before":
+audit before sqli                  200 {"available":false,"events":[],"nextBefore":null}
+saved filter                       422 {"error":"invalid_input","message":"That filter has fields Lanefold does not know.","fields":{"filter":"That filter has fields Lanefold does not know."},"fieldC
+share                              201 {"active":true,"rotated":false,"expiresAt":null,"url":"http://localhost:4398/b/9AyC88r5jSWYYEjroQNu76wwiwb94ORVUQPC9VoQ2Ww/"}
+{
+  ws: 4,
+  board: 3,
+  lane: 6,
+  card: 10,
+  conv: 5,
+  share: 'http://localhost:4398/b/9AyC88r5jSWYYEjroQNu76wwiwb94ORVUQPC9VoQ2Ww/'
+}

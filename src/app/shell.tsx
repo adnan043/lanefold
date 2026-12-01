@@ -48,7 +48,7 @@ function BoardViewLinks({boardId}: {boardId: number}) {
   return (
     <>
       {SIDEBAR_VIEWS.map(v => (
-        <button key={v} type="button" className="app-nav-link" aria-pressed={view === v} onClick={() => setView(view === v ? 'board' : v)}>
+        <button key={v} type="button" className="app-nav-link" title={t(`views.${v}` as 'views.board')} aria-pressed={view === v} onClick={() => setView(view === v ? 'board' : v)}>
           <Icon name={VIEW_ICONS[v]} size={18} />
           <span className="app-nav-text">{t(`views.${v}` as 'views.board')}</span>
         </button>
@@ -298,7 +298,7 @@ function Shell() {
   return (
     <div className="app-shell" data-nav-open={open ? '' : undefined} data-rail={pinned ? 'pinned' : 'collapsed'} data-rail-lock={locked && !pinned ? '' : undefined} data-locale={locale} dir={dir}>
       <aside className="app-sidebar" data-locked={locked && !pinned ? '' : undefined} onMouseLeave={() => setLocked(false)} aria-label={t('shell.rail')}>
-        <a className="app-brand" href="/">
+        <a className="app-brand" href="/" title={name}>
           <span className="app-brand-mark">{logo ? <img src={logo} alt="" /> : <img className="app-brand-default" src="/logo.svg" alt="" />}</span>
           <span className="app-brand-name">{name}</span>
         </a>
@@ -320,7 +320,7 @@ function Shell() {
           <div className="app-nav-group">
             <p className="app-nav-label">{t('nav.workspace')}</p>
             {NAV.map(item => (
-              <Link key={item.to} to={item.to} className="app-nav-link" activeOptions={{exact: false}}>
+              <Link key={item.to} to={item.to} className="app-nav-link" title={t(item.label)} activeOptions={{exact: false}}>
                 <Icon name={item.icon} size={18} />
                 <span className="app-nav-text">{t(item.label)}</span>
                 {item.to === '/chat' && unreadChat > 0 && <span className="chat-unread lf-nav-unread" aria-label={t('chat.unreadCount', {n: unreadChat})}>{unreadChat > 99 ? '99+' : unreadChat}</span>}
@@ -328,7 +328,7 @@ function Shell() {
             ))}
             {currentBoardId !== null && Number.isInteger(currentBoardId) && <BoardViewLinks boardId={currentBoardId} />}
             {currentBoardId !== null && Number.isInteger(currentBoardId) && (
-              <button type="button" className="app-nav-link" onPointerEnter={archivedWidget.preload} onFocus={archivedWidget.preload} onClick={() => setArchiveOpen(true)}>
+              <button type="button" className="app-nav-link" title={t('bx.archive.cards')} onPointerEnter={archivedWidget.preload} onFocus={archivedWidget.preload} onClick={() => setArchiveOpen(true)}>
                 <Icon name="archive" size={18} />
                 <span className="app-nav-text">{t('bx.archive.cards')}</span>
               </button>

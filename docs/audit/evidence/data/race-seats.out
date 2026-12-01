@@ -1,0 +1,82 @@
+{
+  "lastSeatJoinLink": {
+    "before": {
+      "members": 9,
+      "counter": 9
+    },
+    "tally": {
+      "201": 1,
+      "409": 29
+    },
+    "after": {
+      "members": 10,
+      "counter": 10,
+      "uses": 1
+    }
+  },
+  "joinLinkMaxUses3": {
+    "tally": {
+      "201": 3,
+      "404": 27
+    },
+    "after": {
+      "members": 4,
+      "counter": 4,
+      "uses": 3
+    }
+  },
+  "inviteSingleUseManyUsers": {
+    "tally": {
+      "201": 1,
+      "404": 29
+    },
+    "after": {
+      "members": 2,
+      "counter": 2
+    }
+  },
+  "inviteSameUser": {
+    "tally": {
+      "201": 1,
+      "404": 29
+    },
+    "after": {
+      "members": 2,
+      "counter": 2
+    }
+  },
+  "guestSeatAccessApprove": {
+    "requestStatuses": [
+      202
+    ],
+    "pending": 30,
+    "guestsBefore": 9,
+    "tally": {
+      "200": 1,
+      "409": 29
+    },
+    "guestsAfter": 10,
+    "cap": 10
+  },
+  "workspaceCreateCap10": {
+    "tally": {
+      "201": 10,
+      "409": 20
+    },
+    "owned": 10
+  },
+  "boardCreatePerHour20": {
+    "tally": {
+      "201": 20,
+      "429": 20
+    },
+    "boards": 20
+  },
+  "freePlanBoardCap10": {
+    "tally": {
+      "201": 10,
+      "409": 20
+    },
+    "boards": 10
+  }
+}

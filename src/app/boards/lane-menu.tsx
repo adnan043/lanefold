@@ -5,7 +5,11 @@ import {Button, Field, Icon, type IconName, IconButton, Select} from '../../port
 import {COLOR_PRESETS} from '../../portal/ui/contrast';
 import {Popover} from '../../portal/ui/popover';
 import type {LaneT} from '../api';
-import './lane-menu.css';
+import laneMenuCss from './lane-menu.css?url';
+import {loadStyles} from '../styles';
+
+// This module's CSS loads with its chunk, not in the /app host page (styles.ts).
+void loadStyles(laneMenuCss);
 
 export type SortBy = 'name' | 'newest' | 'oldest' | 'due';
 

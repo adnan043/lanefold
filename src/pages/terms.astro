@@ -1,0 +1,74 @@
+---
+/**
+ * The terms of service. PRERENDERED.
+ *
+ * DRAFT — have this reviewed before launch. Written from what the app does today (plans per workspace, fair-use
+ * caps from src/lib/plan-limits.ts and src/server/entitlements.ts, test-mode checkout, export, account deletion).
+ * A lawyer should check it (refunds, liability and consumer law differ by country) and the owner must add who they
+ * are and the governing law before taking real payments.
+ */
+import {withName} from '../content/site';
+import {MAX_BOARDS_CAP, UNLIMITED_MEMBERS} from '../lib/plan-limits';
+import Base from '../layouts/Base.astro';
+import {staticContext} from '../server/page';
+
+export const prerender = true;
+
+const {site, viewer} = await staticContext(Astro.request);
+const name = site?.name ?? 'Lanefold';
+const updated = '30 November 2026';
+const num = (n: number) => n.toLocaleString('en-US');
+---
+
+<Base site={site} viewer={viewer} isStatic title="Terms of service" description={withName('The rules for using {name}: your account, your content, plans and payments, fair use, and ending your account.', name)}>
+  <main id="main" tabindex="-1" class="wrap narrow section legal">
+    <h1>Terms of service</h1>
+    <p class="lede">The rules for using {name}. By creating an account you agree to them.</p>
+    <p class="muted">Last updated: {updated}</p>
+
+    <section class="about-section">
+      <h2>Who provides {name}</h2>
+      <p>{name} is provided by the owner of this site. You can reach them through the contact details published on this site. How we handle personal data is in the <a href="/privacy/" data-astro-prefetch>privacy policy</a>.</p>
+    </section>
+
+    <section class="about-section">
+      <h2>Your account</h2>
+      <p>Give a real email address, keep your sign-in details to yourself and tell us if you think someone else used your account. You are responsible for what happens in your account. You must be at least 16 to use {name}.</p>
+    </section>
+
+    <section class="about-section">
+      <h2>Your content</h2>
+      <p>What you and your team put into {name} (cards, comments, messages, files) stays yours. You let us store, show and process it only to run the service for you and the people you share it with. Board admins can export a board as JSON or CSV, and you can download your own data from Settings &gt; Account at any time.</p>
+    </section>
+
+    <section class="about-section">
+      <h2>Acceptable use</h2>
+      <ul>
+        <li>No unlawful content, harassment, malware, or content that infringes other people's rights.</li>
+        <li>No spam or phishing: invitations are for people you actually work with. Invite emails are limited per person and per address.</li>
+        <li>No attempts to break, overload or get around the limits and security of the service.</li>
+      </ul>
+      <p>We may remove content or suspend an account that breaks these rules.</p>
+    </section>
+
+    <section class="about-section">
+      <h2>Plans, payments and fair use</h2>
+      <p>Plans are priced per workspace, not per person, and are described on the <a href="/pricing/">pricing page</a>. A plan shown as "Unlimited" is subject to fair-use caps that protect the service: up to {num(UNLIMITED_MEMBERS)} members and {num(MAX_BOARDS_CAP)} open boards per workspace, and 500 open cards in one lane. Paid plans renew until they are cancelled from the workspace's billing screen; a cancelled plan stays active until the end of the period paid for. While checkout runs in test mode no real money is charged.</p>
+    </section>
+
+    <section class="about-section">
+      <h2>Ending your account</h2>
+      <p>You can delete your account at any time from Settings &gt; Account. We may end or suspend accounts that break these terms, and will tell you why when we can. What deleting an account removes, and what stays anonymised for your team, is shown before you confirm.</p>
+    </section>
+
+    <section class="about-section">
+      <h2>The service as it is</h2>
+      <p>We work to keep {name} available and your data safe, but the service is provided "as is", without guarantees that it will always be available or free of errors. To the extent the law allows, we are not liable for indirect losses, and our total liability is limited to what you paid for {name} in the 12 months before the claim. Nothing here limits rights you have under consumer law that cannot be limited.</p>
+    </section>
+
+    <section class="about-section">
+      <h2>Changes</h2>
+      <p>We may update these terms. We change the date above and, for important changes, tell signed-in users in the app before they take effect.</p>
+    </section>
+  </main>
+</Base>

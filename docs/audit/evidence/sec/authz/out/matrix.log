@@ -1,0 +1,85 @@
+S1 BREACH GET /boards/182/access-request 200 {"status":"pending"}
+S1 BREACH POST /boards/182/access-request 202 {"status":"pending"}
+S2 BREACH GET /boards/182/access-request 200 {"status":"pending"}
+S2 BREACH POST /boards/182/access-request 202 {"status":"pending"}
+S3 BREACH GET /boards/182/access-request 200 {"status":"pending"}
+S3 BREACH POST /boards/182/access-request 202 {"status":"pending"}
+S4 BREACH GET /boards/183/access-request 200 {"status":"pending"}
+S4 BREACH POST /boards/183/access-request 202 {"status":"pending"}
+S5 BREACH GET /boards/182/access-request 200 {"status":"none"}
+S5 BREACH POST /boards/182/access-request 202 {"status":"pending"}
+S6 BREACH GET /boards/186/access-request 200 {"status":"none"}
+S6 BREACH POST /boards/186/access-request 202 {"status":"pending"}
+S6 BREACH PATCH /checklists/12 200 {"card":{"id":41323,"number":1,"laneId":669,"title":"Card APUB","position":"a0","priority":"none","startDate":null,"dueDate":null,"createdAt":"2026-11-30","comp
+S6 BREACH DELETE /checklists/12 200 {"card":{"id":41323,"number":1,"laneId":669,"title":"Card APUB","position":"a0","priority":"none","startDate":null,"dueDate":null,"createdAt":"2026-11-30","comp
+S6 oracle-403 PATCH /attachments/19 403 {"error":"forbidden","message":"You do not have access to this."}
+S6 oracle-403 DELETE /attachments/19 403 {"error":"forbidden","message":"You do not have access to this."}
+S6 BREACH PATCH /fields/9 200 {"field":{"id":9,"name":"F1"},"rev":"15"}
+S6 BREACH DELETE /fields/9 200 {"rev":"16"}
+S6 oracle-403 PATCH /flows/3 403 {"error":"forbidden","message":"You do not have access to this."}
+S6 oracle-403 DELETE /flows/3 403 {"error":"forbidden","message":"You do not have access to this."}
+S6 other POST /lanes/681/move-cards 422 {"error":"invalid_input","message":"Choose a lane.","fields":{"toLaneId":"Choose a lane."},"fieldCodes":{"toLaneId":"required"}}
+S9 BREACH POST /boards/182/access-request 200 {"status":"member"}
+S9 hides-404 POST /access-requests/36/approve 404 {"error":"not_found","message":"No such board."}
+S9 hides-404 POST /access-requests/36/decline 404 {"error":"not_found","message":"No such board."}
+S9 BREACH POST /boards/182/join 200 {"ok":true,"joined":true,"role":"viewer"}
+S9 BREACH PUT /boards/182/star 200 {"ok":true,"starred":true}
+S9 BREACH DELETE /boards/182/star 200 {"ok":true,"starred":false}
+S9 BREACH PUT /cards/41323/watch 200 {"watching":true}
+S9 BREACH DELETE /cards/41323/watch 200 {"watching":false}
+S9 hides-404 PATCH /checklists/12 404 {"error":"not_found","message":"No such checklist."}
+S9 hides-404 DELETE /checklists/12 404 {"error":"not_found","message":"No such checklist."}
+S9 hides-404 POST /checklists/12/items 404 {"error":"not_found","message":"No such checklist."}
+S9 hides-404 PATCH /checklist-items/31 404 {"error":"not_found","message":"No such item."}
+S9 hides-404 DELETE /checklist-items/31 404 {"error":"not_found","message":"No such item."}
+S9 hides-404 POST /attachments/19/complete 404 {"error":"not_found","message":"No such file."}
+S9 hides-404 PATCH /fields/9 404 {"error":"not_found","message":"No such field."}
+S9 hides-404 DELETE /fields/9 404 {"error":"not_found","message":"No such field."}
+S9 hides-404 POST /fields/9/options 404 {"error":"not_found","message":"No such field."}
+S9 hides-404 PATCH /field-options/5 404 {"error":"not_found","message":"No such option."}
+S9 hides-404 DELETE /field-options/5 404 {"error":"not_found","message":"No such option."}
+S9 hides-404 POST /cards/41323/copy-to-board 404 {"error":"not_found","message":"No such board."}
+S9 BREACH POST /boards/182/conversation 200 {"conversation":{"id":91,"kind":"board","name":null,"boardId":182,"peer":null,"lastSeq":1,"unread":1,"joined":true,"muted":false,"canWrite":false}}
+S9 BREACH PUT /lanes/669/prefs 200 {"pinned":true,"watching":false}
+S9 hides-404 POST /notifications/20087/read 404 {"error":"not_found","message":"No such notification."}
+S9 BREACH POST /boards/182/saved-filters 201 {"item":{"id":13,"name":"SF2","filter":{"text":"y"},"scope":"private","mine":true,"author":null,"createdAt":"2026-11-30T11:10:58.738Z"}}
+S9 hides-404 PATCH /saved-filters/3 404 {"error":"not_found","message":"No such saved filter."}
+S9 hides-404 DELETE /saved-filters/3 404 {"error":"not_found","message":"No such saved filter."}
+S9 BREACH POST /workspaces/53/leave 200 {"left":true}
+S9 hides-404 POST /workspaces/53/transfer 404 {"error":"not_found","message":"No such workspace."}
+S9 hides-404 POST /workspaces/53/archive 404 {"error":"not_found","message":"No such workspace."}
+S9 hides-404 POST /workspaces/53/restore 404 {"error":"not_found","message":"No such workspace."}
+S10 BREACH GET /workspaces/53/billing 200 {"workspace":{"id":53,"name":"SEC A mx35rmjh","plan":"free"},"entitlements":{"workspaceId":53,"billingMode":"PAID","plan":"free","limits":{"maxMembers":10,"maxB
+S10 BREACH POST /workspaces/53/boards 201 {"board":{"id":187,"name":"Fuzz board","visibility":"workspace"}}
+S10 BREACH POST /workspaces/53/card-templates 201 {"item":{"id":17,"name":"T2","payload":{"title":"x","description":"","priority":"none","estimateMinutes":null,"checklists":[],"labels":[]},"mine":true,"createdA
+S10 BREACH POST /workspaces/53/conversations 201 {"conversation":{"id":106,"kind":"channel","name":"fuzz","boardId":null,"peer":null,"lastSeq":0,"unread":0,"joined":true,"muted":false}}
+S10 BREACH POST /workspaces/53/import/trello/dry-run 200 {"canImport":true,"problems":[],"limits":{"lanes":50,"labels":50,"cards":5000,"cardsPerLane":500,"chunkCards":40},"counts":{"lanes":1,"labels":0,"cards":1,"maxL
+S10 BREACH POST /workspaces/53/import/trello/start 201 {"board":{"id":188},"lanes":{"l1":689},"labels":{},"resumed":false}
+S10 BREACH POST /workspaces/53/leave 200 {"left":true}
+S10 hides-404 POST /workspaces/53/transfer 404 {"error":"not_found","message":"No such workspace."}
+S10 hides-404 POST /workspaces/53/archive 404 {"error":"not_found","message":"No such workspace."}
+S10 hides-404 POST /workspaces/53/restore 404 {"error":"not_found","message":"No such workspace."}
+{
+  'S1|ok': 167,
+  'S1|BREACH': 2,
+  'S2|ok': 167,
+  'S2|BREACH': 2,
+  'S3|ok': 167,
+  'S3|BREACH': 2,
+  'S4|BREACH': 2,
+  'S4|ok': 113,
+  'S5|ok': 167,
+  'S5|BREACH': 2,
+  'S6|BREACH': 6,
+  'S6|ok': 104,
+  'S6|oracle-403': 4,
+  'S6|other': 1,
+  'S7|ok': 20,
+  'S8|ok': 20,
+  'S9|ok': 77,
+  'S9|BREACH': 10,
+  'S9|hides-404': 20,
+  'S10|BREACH': 7,
+  'S10|ok': 16,
+  'S10|hides-404': 3
+}

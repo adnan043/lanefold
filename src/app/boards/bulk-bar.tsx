@@ -1,5 +1,5 @@
 import {useQuery} from '@tanstack/react-query';
-import {useRef, useState, useSyncExternalStore} from 'react';
+import {useRef, useState} from 'react';
 
 import {useI18n} from '../../i18n';
 import {Button, Icon, type IconName, type MenuItem, Menu, useConfirm} from '../../portal/ui';
@@ -9,7 +9,11 @@ import {boardLabelsKey} from '../cards/use-card';
 import type {BoardActions, BulkAction, Undoable} from './actions';
 import {useBulkRunner} from './use-bulk-runner';
 import {type Selection, useSelectedIds} from './selection';
-import './bulk.css';
+import bulkCss from './bulk.css?url';
+import {loadStyles} from '../styles';
+
+// This module's CSS loads with its chunk, not in the /app host page (styles.ts).
+void loadStyles(bulkCss);
 
 type BarProps = {boardId: number; lanes: LaneT[]; actions: BoardActions; selection: Selection; onUndoable: (label: string, undo: Undoable) => void};
 type LabelOption = {id: number; name: string; colorHex: string};
@@ -143,21 +147,4 @@ export function BulkBar({boardId, lanes, actions, selection, onUndoable}: BarPro
       </Button>
     </div>
   );
-}
-
-/** The toolbar's "Select" switch: turns select mode on and off (off clears the ticks). */
-export function SelectToggle({selection}: {selection: Selection}) {
-  const t = useI18n().t;
-  const mode = useSyncExternalStore(selection.subscribe, () => selection.get().mode, () => false);
-  return (
-    <Button type="button" variant="secondary" size="sm" icon="checklist" aria-pressed={mode} onClick={() => selection.setMode(!mode)}>
-      <span className="lf-head-label">{t('bulk.select')}</span>
-    </Button>
-  );
-}
-
-/** The bar, only while select mode is on. */
-export function BulkBarHost(props: BarProps) {
-  const mode = useSyncExternalStore(props.selection.subscribe, () => props.selection.get().mode, () => false);
-  return mode ? <BulkBar {...props} /> : null;
 }

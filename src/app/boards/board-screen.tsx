@@ -18,9 +18,9 @@ import {useBoardActions} from './actions';
 import {backgroundStyle} from './background';
 import {BoardCanvas} from './canvas';
 import {BoardSkeleton, FailureBar} from './polish';
-import './polish.css';
-import './a11y.css';
-import {BulkBarHost, SelectToggle} from './bulk-bar';
+import polishCss from './polish.css?url';
+import a11yCss from './a11y.css?url';
+import {BulkBarHost, SelectToggle} from './bulk-host';
 import {createSelection, MAX_SELECTED, SelectionContext} from './selection';
 import {selectKeyCardId} from './bulk-run';
 import {letterOf} from '../shortcut-keys';
@@ -32,19 +32,23 @@ import {AccessRequestsButton, RequestAccess} from './access-request';
 import {useMe} from '../../portal/shared';
 import {filterToPerson} from './views/workload-logic';
 import {useBoardView, ViewSwitcher} from './views/view-switcher';
-import './views/views.css';
-import './views/dashboard.css';
-import './trello.css';
+import viewsCss from './views/views.css?url';
+import dashboardCss from './views/dashboard.css?url';
+import trelloCss from './trello.css?url';
 import {cardFilter, collectFacets, countMatches, isActive, localISODate} from './filter-logic';
 import {FilterBar, useBoardFilter, useCollapseEmpty} from './filter-bar';
 import {RegionBoundary} from '../region-boundary';
 import {lazyWithRetry} from '../lazy';
+import {loadStyles, withStyles} from '../styles';
 
-const BoardChat = lazy(() => import('../chat/board-chat').then(m => ({default: m.BoardChat})));
+// This module's CSS loads with its chunk, not in the /app host page (styles.ts).
+void loadStyles(polishCss, a11yCss, viewsCss, dashboardCss, trelloCss);
+
+const BoardChat = lazy(withStyles(() => import('../chat/board-chat').then(m => ({default: m.BoardChat}))));
 // The other views load when picked (a view stored for this board loads with the screen, behind a skeleton).
-const CalendarView = lazy(() => import('./views/calendar-view').then(m => ({default: m.CalendarView})));
-const DashboardView = lazy(() => import('./views/dashboard').then(m => ({default: m.DashboardView})));
-const WorkloadView = lazy(() => import('./views/workload').then(m => ({default: m.WorkloadView})));
+const CalendarView = lazy(withStyles(() => import('./views/calendar-view').then(m => ({default: m.CalendarView}))));
+const DashboardView = lazy(withStyles(() => import('./views/dashboard').then(m => ({default: m.DashboardView}))));
+const WorkloadView = lazy(withStyles(() => import('./views/workload').then(m => ({default: m.WorkloadView}))));
 // Dialogs and drawers: mounted on first open (then kept, so they animate closed and return focus), fetched when the
 // browser is idle after the board shows. A failed chunk never takes the board down (`lazy.ts`).
 const moveCardWidget = lazyWithRetry(() => import('./move-card').then(m => m.MoveCardDialog));

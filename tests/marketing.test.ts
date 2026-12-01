@@ -3,7 +3,7 @@ import {join} from 'node:path';
 
 import {describe, expect, it} from 'vitest';
 
-import {ABOUT, FEATURES, FOOTER_NAV, HOME, NAV, PLAN_DEFAULTS, PRICING} from '../src/content/site';
+import {ABOUT, FEATURES, FOOTER_NAV, HOME, LEGAL_NAV, NAV, PLAN_DEFAULTS, PRICING} from '../src/content/site';
 import {absoluteUrl, DEFAULT_SOCIAL_IMAGE, jsonLdText, postJsonLd, siteJsonLd, xmlEscape} from '../src/lib/seo';
 import {computeEntitlements} from '../src/server/entitlements';
 
@@ -95,7 +95,21 @@ describe('pricing numbers match the limits the app enforces', () => {
     const free = PRICING.plans.find(p => p.key === 'free')!;
     expect(free.features).toContain(`Up to ${free.limits.members} members`);
     expect(free.features).toContain(`Up to ${free.limits.boards} boards`);
-    expect(PRICING.plans.find(p => p.key === 'pro')!.features).toContain('Unlimited members');
+    expect(PRICING.plans.find(p => p.key === 'pro')!.features).toContain('Up to 500 members');
+  });
+
+  it('REQ-9: never promises "unlimited" members or boards without the fair-use caps the app enforces', () => {
+    const text = JSON.stringify({PRICING, HOME, FEATURES});
+    expect(text).not.toMatch(/unlimited (members|boards|cards)/i);
+    expect(PRICING.fairUseNote).toContain('500 members');
+    expect(PRICING.fairUseNote).toContain('1,000 open boards');
+    expect(PRICING.fairUseNote).toContain('500 open cards');
+  });
+
+  it('REQ-10: export copy says who can export a board (board admins)', () => {
+    const text = JSON.stringify({PRICING, HOME, FEATURES});
+    expect(text).not.toMatch(/Download any board (as|whenever)/);
+    for (const m of text.matchAll(/[^.]*export[^.]*board[^.]*JSON or CSV[^.]*/gi)) expect(m[0]).toMatch(/board admins/i);
   });
 
   it('the free plan equals the strictest fallback in entitlements.ts', () => {
@@ -119,7 +133,7 @@ describe('pricing numbers match the limits the app enforces', () => {
 
 describe('public copy', () => {
   it('links only to public or app paths ending with a slash', () => {
-    for (const item of [...NAV, ...FOOTER_NAV]) expect(item.href === '/' || item.href.endsWith('/')).toBe(true);
+    for (const item of [...NAV, ...FOOTER_NAV, ...LEGAL_NAV]) expect(item.href === '/' || item.href.endsWith('/')).toBe(true);
     expect(PRICING.changePlanHref).toBe('/app/settings/billing');
   });
   it('has a home description of a sensible length and an about page', () => {
@@ -127,6 +141,36 @@ describe('public copy', () => {
     expect(HOME.description.length).toBeLessThanOrEqual(200);
     expect(ABOUT.sections.length).toBeGreaterThan(0);
     expect(PRICING.description.length).toBeLessThanOrEqual(200);
+  });
+});
+
+describe('PRIV-1 / PERF-5 / PRIV-6: legal pages, links and a static pricing page', () => {
+  it('the footer, the sign-up page, pricing and the legal pages link the privacy policy and terms', () => {
+    expect(LEGAL_NAV.map(i => i.href)).toEqual(['/privacy/', '/terms/']);
+    expect(read('src/layouts/Base.astro')).toContain('LEGAL_NAV.map');
+    for (const page of ['src/pages/account/register.astro', 'src/pages/pricing.astro']) {
+      const src = read(page);
+      expect(src, page).toContain('href="/privacy/"');
+      expect(src, page).toContain('href="/terms/"');
+    }
+    for (const page of ['src/pages/privacy.astro', 'src/pages/terms.astro']) {
+      const src = read(page);
+      expect(src).toContain('export const prerender = true');
+      expect(src).toMatch(/DRAFT — have this reviewed before launch/);
+    }
+    expect(read('src/pages/privacy.astro')).toMatch(/Resend/);
+  });
+  it('/pricing/ is prerendered and reads nothing about the visitor on the server', () => {
+    const src = read('src/pages/pricing.astro');
+    expect(src).toContain('export const prerender = true');
+    expect(src).not.toContain('pageContext');
+    expect(src).toContain('/site-api/billing/public-plans');
+  });
+  it('the public home page loads no image from another site', () => {
+    for (const file of ['src/components/home/HeroVisual.astro', 'src/pages/index.astro', 'src/pages/features.astro', 'src/pages/pricing.astro']) {
+      expect(read(file), file).not.toMatch(/src=["{`]?https?:\/\//);
+      expect(read(file), file).not.toMatch(/b-cdn\.net/);
+    }
   });
 });
 
@@ -145,7 +189,7 @@ describe('sitemap and robots', () => {
       .map(f => `/${f.replace(/\.astro$/, '').replace(/(^|\/)index$/, '')}/`.replace(/\/+/g, '/'))
       .filter(p => !privateRe.test(p) && !exclude.has(p))
       .sort();
-    expect(paths).toEqual(['/', '/about/', '/blog/', '/features/', '/pricing/']);
+    expect(paths).toEqual(['/', '/about/', '/blog/', '/features/', '/pricing/', '/privacy/', '/terms/']);
   });
 
   it('the sitemap route keeps the same exclusions as this test', () => {

@@ -15,7 +15,7 @@ import {clearQuickAction, peekQuickAction, QUICK_TARGET_SELECTOR} from '../board
 import {Attachments} from './attachments';
 import {Checklists} from './checklists';
 import {CustomFields} from './fields';
-import {RecurrenceSection} from '../recurrence/recurrence-section';
+import {lazyWithRetry} from '../lazy';
 import {ActivityLog, Comments} from './comments';
 import {MdView} from './description';
 import {MovePopover} from './move-popover';
@@ -24,9 +24,16 @@ import {Section, useAction} from './parts';
 import {CardBar} from './card-bar';
 import {type CardActions, cardDetailQuery, type DetailT, useCardActions} from './use-card';
 import {useDraft, usePeekDraft} from '../use-draft';
-import './cards.css';
-import './a11y.css';
-import './trello-card.css';
+import cardsCss from './cards.css?url';
+import a11yCss from './a11y.css?url';
+import trelloCardCss from './trello-card.css?url';
+import {loadStyles} from '../styles';
+
+// This module's CSS loads with its chunk, not in the /app host page (styles.ts).
+void loadStyles(cardsCss, a11yCss, trelloCardCss);
+
+// Shown only on a card that repeats: its editor is its own chunk (PERF-2), fetched in parallel with the panel's reads.
+const RecurrenceSection = lazyWithRetry(() => import('../recurrence/recurrence-section').then(m => m.RecurrenceSection)).Component;
 
 /** The title: one input that saves on Enter or blur when it changed and is valid. */
 function TitleField({detail, actions}: {detail: DetailT; actions: CardActions}) {

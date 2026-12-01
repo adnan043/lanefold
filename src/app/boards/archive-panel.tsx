@@ -6,7 +6,11 @@ import {Button, Drawer, EmptyState, ErrorNote, LoadingBlock, useToast} from '../
 import {call} from '../api';
 import {useWriteCooldown} from '../write-cooldown';
 import {backgroundStyle} from './background';
-import './settings.css';
+import settingsCss from './settings.css?url';
+import {loadStyles} from '../styles';
+
+// This module's CSS loads with its chunk, not in the /app host page (styles.ts).
+void loadStyles(settingsCss);
 
 type ArchivedCard = {id: number; title: string; laneName: string; laneArchived: boolean; archivedAt: string | null};
 type CardsPage = {items: ArchivedCard[]; canRestore: boolean; nextBefore: number | null};

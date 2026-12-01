@@ -6,6 +6,8 @@
  * up without a Publish. Use `{name}` in any string below for the site name.
  */
 
+import {MAX_BOARDS_CAP, UNLIMITED_MEMBERS} from '../lib/plan-limits';
+
 /** Search and social basics. The NAME comes from the platform (above). */
 export const SITE = {
   /** One sentence: the meta description of pages that have none of their own. Use `{name}`. */
@@ -35,16 +37,22 @@ export interface NavItem {
 /** Top navigation. Every href is a page of THIS site: plain links. */
 export const NAV: NavItem[] = [
   {label: 'Features', href: '/features/'},
-  {label: 'Pricing', href: '/pricing/', prefetch: false},
+  {label: 'Pricing', href: '/pricing/'},
 ];
 
 /** The footer's "Explore" column: every public page, the blog and about included. */
 export const FOOTER_NAV: NavItem[] = [
   {label: 'Home', href: '/'},
   {label: 'Features', href: '/features/'},
-  {label: 'Pricing', href: '/pricing/', prefetch: false},
+  {label: 'Pricing', href: '/pricing/'},
   {label: 'Blog', href: '/blog/'},
   {label: 'About', href: '/about/'},
+];
+
+/** The footer's legal links (PRIV-1), on every page with a footer; the sign-up page and every email link them too. */
+export const LEGAL_NAV: NavItem[] = [
+  {label: 'Privacy policy', href: '/privacy/'},
+  {label: 'Terms of service', href: '/terms/'},
 ];
 
 /** The signed-in visitor's menu in the header (the round avatar). */
@@ -98,7 +106,7 @@ export const HOME = {
       {icon: 'sun', title: 'My Day', body: 'See what is yours today across every board, in one list.'},
       {icon: 'command', title: 'Keyboard first', body: 'A command palette and shortcuts to move around and add cards without the mouse.'},
       {icon: 'shield', title: 'Roles and access', body: 'Invite your team and decide who can edit and who can only read.'},
-      {icon: 'import', title: 'Import from Trello', body: 'Bring a board over from a Trello JSON export, and export any board to JSON or CSV.'},
+      {icon: 'import', title: 'Import from Trello', body: 'Bring a board over from a Trello JSON export; board admins can export any board to JSON or CSV.'},
       {icon: 'phone', title: 'Works on every screen', body: 'Phone, tablet or computer: the same boards and the same chat.'},
     ],
   },
@@ -164,7 +172,7 @@ export const HOME = {
       {icon: 'shield', title: 'Roles and permissions', body: 'Owners, admins, members and viewers, each with the right access.'},
       {icon: 'mail', title: 'Sign in with a code', body: 'A 6-digit code by email, so nobody needs to remember a password.'},
       {icon: 'lock', title: 'Two-step sign-in', body: 'Add an authenticator app for an extra lock on your account.'},
-      {icon: 'import', title: 'Export any time', body: 'Download any board as JSON or CSV. Your work is never stuck.'},
+      {icon: 'import', title: 'Export any time', body: 'Board admins download any board as JSON or CSV, and everyone can download their own data. Your work is never stuck.'},
     ],
   },
   /** A short look at the plans; the full table is on /pricing/. */
@@ -193,15 +201,15 @@ export const HOME = {
       },
       {
         q: 'Is it free?',
-        a: 'Yes, there is a Free plan for small teams: up to 10 members and 10 boards. Pro and Team give unlimited members and boards, bigger files and more automation runs. See the pricing page for the limits of each plan.',
+        a: 'Yes, there is a Free plan for small teams: up to 10 members and 10 boards. Pro and Team give up to 500 members and 1,000 open boards, bigger files and more automation runs. See the pricing page for the limits of each plan.',
       },
       {
         q: 'How is pricing set up?',
-        a: 'Per workspace, not per person. A plan covers everyone in the workspace: up to 10 members on Free, unlimited on Pro and Team.',
+        a: 'Per workspace, not per person. A plan covers everyone in the workspace: up to 10 members on Free, up to 500 on Pro and Team.',
       },
       {
         q: 'Can I move over from Trello?',
-        a: 'Yes. Export your board from Trello as JSON, then choose Settings, Import and export in your workspace. Lanes, cards, labels, checklists and comments come across, and attachments arrive as links. Trello CSV files are not read; boards can be exported from Lanefold as JSON or CSV.',
+        a: 'Yes. Export your board from Trello as JSON, then choose Settings, Import and export in your workspace. Lanes, cards, labels, checklists and comments come across, and attachments arrive as links. Trello CSV files are not read; board admins can export boards from Lanefold as JSON or CSV.',
       },
       {
         q: 'Can I use it on my phone?',
@@ -244,8 +252,9 @@ export const countCell = (max: number | null) => (max === null ? 'Unlimited' : n
 /** The compare table's Flows cell: automation runs a month, unlimited, or none. */
 export const flowsCell = (max: number | null) => (max === null ? 'Unlimited' : max > 0 ? `${num(max)} a month` : 'Not included');
 /** The plan cards' feature lines (src/lib/pricing-view.ts rewrites them from the live limits). */
-export const membersLine = (max: number | null) => (max === null ? 'Unlimited members' : `Up to ${num(max)} members`);
-export const boardsLine = (max: number | null) => (max === null ? 'Unlimited boards' : `Up to ${num(max)} boards`);
+/** "Unlimited" members and boards are the fair-use caps (src/lib/plan-limits.ts): the line states them (REQ-9). */
+export const membersLine = (max: number | null) => `Up to ${num(max ?? UNLIMITED_MEMBERS)} members`;
+export const boardsLine = (max: number | null) => `Up to ${num(max ?? MAX_BOARDS_CAP)} boards`;
 export const fileLine = (mb: number) => `${num(mb)} MB per file`;
 export const runsLine = (max: number | null) => (max === null ? 'Unlimited automation runs' : `${num(max)} automation runs a month`);
 
@@ -257,20 +266,20 @@ export const PRICING = {
   /** What the Free plan's price slot shows (it has no price in the catalogue). */
   freePrice: 'Free',
   includedTitle: 'Every plan includes',
-  includedBody: 'The whole app is yours on every plan, Flows included. Paid plans add unlimited members and boards, bigger files and more automation runs.',
+  includedBody: 'The whole app is yours on every plan, Flows included. Paid plans add room for up to 500 members and 1,000 open boards, bigger files and more automation runs.',
   included: [
-    {icon: 'dashboard', title: 'Unlimited cards', body: 'Boards, lanes, cards, labels and checklists, with no storage limit.'},
+    {icon: 'dashboard', title: 'Plenty of cards', body: 'Boards, lanes, cards, labels and checklists: up to 500 open cards in a lane, with no storage limit.'},
     {icon: 'chat', title: 'Built-in chat', body: 'Channels and a chat on every board.'},
     {icon: 'sun', title: 'My Day', body: 'What is yours today, across every board.'},
     {icon: 'command', title: 'Command palette', body: 'Keyboard shortcuts and quick add.'},
-    {icon: 'import', title: 'Import and export', body: 'From a Trello export in, JSON or CSV out.'},
+    {icon: 'import', title: 'Import and export', body: 'From a Trello export in; board admins export JSON or CSV.'},
     {icon: 'globe', title: '20 languages', body: 'On phone, tablet and computer.'},
   ],
   faqLede: 'Anything else? Sign up free and look around: the Free plan has every core feature.',
   endTitle: 'Start on the Free plan today',
   endBody: 'Make a workspace, add a board and invite your team. Upgrade only when you need more room.',
   endCta: 'Create your workspace',
-  description: 'Simple flat plans per workspace: Free, Pro and Team. Free covers 10 members and 10 boards; Pro and Team give unlimited members and boards. No storage limit.',
+  description: 'Simple flat plans per workspace: Free, Pro and Team. Free covers 10 members and 10 boards; Pro and Team give up to 500 members and 1,000 boards. No storage limit.',
   lede: 'Flat plans per workspace, not per person. Start free and upgrade when your team outgrows it.',
   testNote: 'Payments run in test mode for now: no real money is charged.',
   /** Billing can be switched off by the site owner (free for all); the page is static, so it says so instead of guessing. */
@@ -282,6 +291,8 @@ export const PRICING = {
   /** Signed-in visitors see this instead of a sign-up button; it opens the workspace's billing screen. */
   changePlan: 'Change plan',
   changePlanHref: '/app/settings/billing',
+  /** Under the plans: what "Unlimited" means (REQ-9). */
+  fairUseNote: `"Unlimited" is fair use: up to ${num(UNLIMITED_MEMBERS)} members and ${num(MAX_BOARDS_CAP)} open boards per workspace, and up to 500 open cards in one lane.`,
   compareTitle: 'Compare the limits',
   compareCaption: 'What each plan includes. Limits apply to the whole workspace.',
   compareHeaders: {plan: 'Plan', members: 'Members', boards: 'Open boards', file: 'Per file', flows: 'Automation runs', audit: 'Audit log'},
@@ -442,7 +453,7 @@ export const FEATURES = {
       body: 'Come over from Trello in minutes and leave with everything if you ever want to.',
       items: [
         {icon: 'import', title: 'Import from Trello', body: 'Lanes, cards, labels, checklists and comments from a Trello JSON export.'},
-        {icon: 'download', title: 'Export to JSON or CSV', body: 'Download any board whenever you like.'},
+        {icon: 'download', title: 'Export to JSON or CSV', body: 'Board admins can download any board whenever they like.'},
       ],
     },
     {

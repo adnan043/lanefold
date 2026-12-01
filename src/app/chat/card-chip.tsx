@@ -20,7 +20,7 @@ export function CardChip({data, pending}: {data?: CardRefT | null; pending: bool
     );
   }
   return (
-    <Link to={`/b/${data.boardId}/c/${data.id}` as never} className="chat-card-ref" aria-label={t('chat.openCard', {title: data.title})}>
+    <Link to={`/b/${data.boardId}/c/${data.id}`} className="chat-card-ref" aria-label={t('chat.openCard', {title: data.title})}>
       <Icon name="checklist" size={14} />
       <span className="chat-card-chip-title" title={data.title}>{data.number != null ? `#${data.number} ` : ''}{data.title}</span>
     </Link>

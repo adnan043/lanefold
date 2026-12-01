@@ -8,6 +8,7 @@ import {
   DragOverlay,
   type DragStartEvent,
   getFirstCollision,
+  type KeyboardCoordinateGetter,
   KeyboardSensor,
   MouseSensor,
   pointerWithin,
@@ -30,12 +31,13 @@ import {CardFace} from './card';
 import {useSelectedIds, useSelection, useSelectMode} from './selection';
 import {useBulkRunner} from './use-bulk-runner';
 import {LaneComposer} from './composers';
+import {keyboardSlot} from './keyboard-dnd';
 import {type DragState, LaneColumn, type LaneHandlers, LaneGhost} from './lane';
 
 // Module constants: inline option objects would make dnd-kit rebuild its sensors on every render.
 const MOUSE_OPTIONS = {activationConstraint: {distance: 6}};
 const TOUCH_OPTIONS = {activationConstraint: {delay: 220, tolerance: 8}};
-const KEYBOARD_OPTIONS = {coordinateGetter: sortableKeyboardCoordinates};
+const ARROWS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 
 type Active = {type: 'card'; id: number} | {type: 'lane'; id: number} | null;
 
@@ -102,13 +104,51 @@ export function BoardCanvas({
   // The sync poll applies nothing while something is held; it always resumes (drop, cancel, leaving the board).
   useEffect(() => () => pauseBoardSync(false), []);
 
-  const sensors = useSensors(useSensor(MouseSensor, MOUSE_OPTIONS), useSensor(TouchSensor, TOUCH_OPTIONS), useSensor(KeyboardSensor, KEYBOARD_OPTIONS));
+  // A keyboard drag of a card: the slot comes from the board model (keyboard-dnd.ts), not from geometry. `kbOver` is
+  // the droppable it is over (a card of its own lane, or the card itself once it has changed lanes in the draft).
+  const keyboardRef = useRef(false);
+  const kbOverRef = useRef<string | null>(null);
+  const keyboardMove = useRef<KeyboardCoordinateGetter>(() => undefined);
+  keyboardMove.current = (event, args) => {
+    const {context} = args;
+    const cardId = context.active ? idOf(context.active.id, 'card') : null;
+    if (cardId === null) return sortableKeyboardCoordinates(event, args);
+    if (!ARROWS.has(event.code)) return undefined;
+    event.preventDefault();
+    const rects = context.droppableRects;
+    const laneOrder = [...rects.entries()]
+      .flatMap(([id, rect]) => {
+        const lane = idOf(id, 'drop');
+        return lane === null ? [] : [{lane, x: rect.left + rect.width / 2}];
+      })
+      .sort((a, b) => a.x - b.x)
+      .map(entry => entry.lane);
+    const list = draftRef.current ?? lanesRef.current;
+    const overCardId = kbOverRef.current === null ? null : idOf(kbOverRef.current, 'card');
+    const slot = keyboardSlot({code: event.code, lanes: list, cardId, overCardId, laneOrder, visible: id => rects.has(`card-${id}`)});
+    if (!slot) return undefined;
+    if (slot.kind === 'reorder') {
+      kbOverRef.current = `card-${slot.cardId}`;
+      const rect = rects.get(`card-${slot.cardId}`);
+      return rect ? {x: rect.left, y: rect.top} : undefined;
+    }
+    const rect = rects.get(slot.anchorCardId !== null ? `card-${slot.anchorCardId}` : `drop-${slot.laneId}`);
+    // The card moves in the draft at once; from then on it is over ITSELF, so a drop keeps exactly this slot.
+    kbOverRef.current = `card-${cardId}`;
+    showDraft(moveCardInLanes(list, cardId, slot.laneId, slot.index));
+    setOverLane(slot.laneId);
+    return rect ? {x: rect.left, y: rect.top} : {x: args.currentCoordinates.x + 1, y: args.currentCoordinates.y};
+  };
+  const keyboardOptions = useMemo(() => ({coordinateGetter: ((event, args) => keyboardMove.current(event, args)) as KeyboardCoordinateGetter}), []);
+  const sensors = useSensors(useSensor(MouseSensor, MOUSE_OPTIONS), useSensor(TouchSensor, TOUCH_OPTIONS), useSensor(KeyboardSensor, keyboardOptions));
 
   // Lanes: nearest lane. Cards: the lane/card under the pointer, then the closest card inside that lane.
   const collision = useCallback<CollisionDetection>(args => {
     if (args.active.data.current?.type === 'lane') {
       return closestCenter({...args, droppableContainers: args.droppableContainers.filter(c => c.data.current?.type === 'lane')});
     }
+    // A keyboard drag has no pointer: it is over the slot the arrows chose (its own place until the first arrow).
+    if (keyboardRef.current) return [{id: kbOverRef.current ?? args.active.id}];
     const hits = pointerWithin(args);
     const found = hits.length ? hits : rectIntersection(args);
     let overId = getFirstCollision(found, 'id');
@@ -142,6 +182,8 @@ export function BoardCanvas({
     const card = idOf(event.active.id, 'card');
     const lane = idOf(event.active.id, 'lane');
     pauseBoardSync(true);
+    keyboardRef.current = event.activatorEvent instanceof KeyboardEvent;
+    kbOverRef.current = null;
     setActive(card !== null ? {type: 'card', id: card} : lane !== null ? {type: 'lane', id: lane} : null);
     showDraft(data.lanes);
   };
@@ -174,6 +216,9 @@ export function BoardCanvas({
     const list = draftRef.current ?? data.lanes;
     const cardId = idOf(event.active.id, 'card');
     const laneId = idOf(event.active.id, 'lane');
+    const keyboard = keyboardRef.current;
+    keyboardRef.current = false;
+    kbOverRef.current = null;
     setActive(null);
     showDraft(null);
     setOverLane(null);
@@ -207,7 +252,7 @@ export function BoardCanvas({
       const undo = actions.moveCardAfter(cardId, at.laneId, prevId, index);
       if (undo) onUndoable(t('polish.cardMoved'), undo);
       // The card was re-mounted in its new lane: a keyboard move puts focus back on it (a pointer drag leaves focus alone).
-      if (event.activatorEvent instanceof KeyboardEvent) {
+      if (keyboard) {
         requestAnimationFrame(() => document.querySelector<HTMLElement>(`li[data-card-id="${cardId}"]`)?.focus());
       }
     } else if (laneId !== null) {
@@ -222,6 +267,8 @@ export function BoardCanvas({
   };
 
   const onDragCancel = () => {
+    keyboardRef.current = false;
+    kbOverRef.current = null;
     setActive(null);
     showDraft(null);
     setOverLane(null);
@@ -229,14 +276,17 @@ export function BoardCanvas({
   };
 
   const announcements = useMemo<Announcements>(() => {
-    const describe = (id: string | number, overId?: string | number) => {
+    /** `overCard`: the card of its own lane it hovers (its place once dropped there, arrayMove rules). */
+    const describe = (id: string | number, overId?: string | number, overCard?: string | number | null) => {
       const list = lanesRef.current;
       const cardId = idOf(id, 'card');
       if (cardId !== null) {
         const at = findCard(list, cardId);
         const lane = at && list.find(l => l.id === at.laneId);
         const card = lane?.cards[at!.index];
-        return card && lane ? {kind: 'card' as const, title: card.title, lane: lane.name, position: at!.index + 1, total: lane.cards.length} : null;
+        const hovered = overCard == null ? -1 : (lane?.cards.findIndex(c => c.id === idOf(overCard, 'card')) ?? -1);
+        const position = (hovered >= 0 ? hovered : at?.index ?? 0) + 1;
+        return card && lane ? {kind: 'card' as const, title: card.title, lane: lane.name, position, total: lane.cards.length} : null;
       }
       const laneId = idOf(overId ?? id, 'lane') ?? idOf(id, 'lane');
       const index = list.findIndex(l => l.id === laneId);
@@ -247,12 +297,20 @@ export function BoardCanvas({
         const d = describe(a.id);
         return d ? (d.kind === 'card' ? t('dnd.pickedUpCard', {title: d.title}) : t('dnd.pickedUpLane', {name: d.title})) : undefined;
       },
+      // A keyboard move is announced on every arrow (the slot can change while `over` stays the card itself).
+      onDragMove: ({active: a}) => {
+        if (!keyboardRef.current || idOf(a.id, 'card') === null) return undefined;
+        const d = describe(a.id, undefined, kbOverRef.current);
+        return d ? t('dnd.movedCard', {title: d.title, lane: d.lane, position: d.position, total: d.total}) : undefined;
+      },
       onDragOver: ({active: a, over}) => {
-        const d = describe(a.id, over?.id);
+        if (keyboardRef.current && idOf(a.id, 'card') !== null) return undefined;
+        const d = describe(a.id, over?.id, over?.id);
         return d ? (d.kind === 'card' ? t('dnd.movedCard', {title: d.title, lane: d.lane, position: d.position, total: d.total}) : t('dnd.movedLane', {name: d.title, position: d.position, total: d.total})) : undefined;
       },
+      // After the drop the card is at its committed place: announce that, not the hovered card.
       onDragEnd: ({active: a, over}) => {
-        const d = describe(a.id, over?.id);
+        const d = describe(a.id, over?.id, null);
         return d ? (d.kind === 'card' ? t('dnd.droppedCard', {title: d.title, lane: d.lane, position: d.position, total: d.total}) : t('dnd.droppedLane', {name: d.title, position: d.position, total: d.total})) : undefined;
       },
       onDragCancel: () => t('dnd.cancelled'),

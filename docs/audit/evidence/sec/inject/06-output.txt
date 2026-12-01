@@ -1,0 +1,28 @@
+card upload image/svg+xml                422 {"error":"invalid_input","message":"That kind of file cannot be attached. Pick an image, PDF or document.","fields":{"file":"That kind of fi
+chat upload image/svg+xml                422 {"error":"invalid_input","message":"Send a PDF, Word, Excel, PowerPoint, text, CSV, ZIP or picture file.","fields":{"file":"Send a PDF, Word
+card upload text/html                    422 {"error":"invalid_input","message":"That kind of file cannot be attached. Pick an image, PDF or document.","fields":{"file":"That kind of fi
+chat upload text/html                    422 {"error":"invalid_input","message":"Send a PDF, Word, Excel, PowerPoint, text, CSV, ZIP or picture file.","fields":{"file":"Send a PDF, Word
+card upload application/xhtml+xml        422 {"error":"invalid_input","message":"That kind of file cannot be attached. Pick an image, PDF or document.","fields":{"file":"That kind of fi
+chat upload application/xhtml+xml        422 {"error":"invalid_input","message":"Send a PDF, Word, Excel, PowerPoint, text, CSV, ZIP or picture file.","fields":{"file":"Send a PDF, Word
+card upload text/javascript              422 {"error":"invalid_input","message":"That kind of file cannot be attached. Pick an image, PDF or document.","fields":{"file":"That kind of fi
+chat upload text/javascript              422 {"error":"invalid_input","message":"Send a PDF, Word, Excel, PowerPoint, text, CSV, ZIP or picture file.","fields":{"file":"Send a PDF, Word
+card upload application/octet-stream     422 {"error":"invalid_input","message":"That kind of file cannot be attached. Pick an image, PDF or document.","fields":{"file":"That kind of fi
+chat upload application/octet-stream     422 {"error":"invalid_input","message":"Send a PDF, Word, Excel, PowerPoint, text, CSV, ZIP or picture file.","fields":{"file":"Send a PDF, Word
+card upload IMAGE/SVG+XML                422 {"error":"invalid_input","message":"That kind of file cannot be attached. Pick an image, PDF or document.","fields":{"file":"That kind of fi
+chat upload IMAGE/SVG+XML                422 {"error":"invalid_input","message":"Send a PDF, Word, Excel, PowerPoint, text, CSV, ZIP or picture file.","fields":{"file":"Send a PDF, Word
+card upload image/png; charset=x         422 {"error":"invalid_input","message":"That kind of file cannot be attached. Pick an image, PDF or document.","fields":{"file":"That kind of fi
+chat upload image/png; charset=x         422 {"error":"invalid_input","message":"Send a PDF, Word, Excel, PowerPoint, text, CSV, ZIP or picture file.","fields":{"file":"Send a PDF, Word
+card upload text/html;                   422 {"error":"invalid_input","message":"That kind of file cannot be attached. Pick an image, PDF or document.","fields":{"file":"That kind of fi
+chat upload text/html;                   422 {"error":"invalid_input","message":"Send a PDF, Word, Excel, PowerPoint, text, CSV, ZIP or picture file.","fields":{"file":"Send a PDF, Word
+card upload size 0                       422 {"error":"invalid_input","message":"Pick a file from 1 byte up to 250 MB.","fields":{"file":"Pick a file from 1 byte up to 250 MB."},"fieldC
+card upload size -1                      422 {"error":"invalid_input","message":"Pick a file from 1 byte up to 250 MB.","fields":{"file":"Pick a file from 1 byte up to 250 MB."},"fieldC
+card upload size 1e15                    422 {"error":"invalid_input","message":"Pick a file from 1 byte up to 250 MB.","fields":{"file":"Pick a file from 1 byte up to 250 MB."},"fieldC
+card upload size 1.5                     422 {"error":"invalid_input","message":"Pick a file from 1 byte up to 250 MB.","fields":{"file":"Pick a file from 1 byte up to 250 MB."},"fieldC
+size-lie PUT (dev stand-in) 400
+upload html-as-png w/ CRLF name          201 {"attachmentId":10,"upload":{"method":"PUT","url":"/site-api/dev-files/file_5h66524c474s0o415k5v3v2b6i","headers":{"content-type":"image/png
+PUT 200
+complete                                 200 {"card":{"id":10,"number":1,"laneId":6,"title":"<img src=x onerror=xss('title')>","position":"a0","priority":"none","startDate":null,"dueDat
+stored name: "a_b__Set-Cookie: x=1;.png"
+view 302 /site-api/dev-files/file_5h66524c474s0o415k5v3v2b6i private, no-store
+file headers: type= image/png | disp= inline; filename*=UTF-8''a_b__Set-Cookie%3A%20x%3D1%3B.png | nosniff= nosniff | set-cookie= null
+dev-files GET without cookies: 200

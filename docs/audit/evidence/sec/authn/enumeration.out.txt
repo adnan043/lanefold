@@ -1,0 +1,15 @@
+/auth/login 
+  exists: 401 {"error":"invalid_credentials","message":"Email or password is incorrect."} ms=284/287/284
+  missing: 401 {"error":"invalid_credentials","message":"Email or password is incorrect."} ms=300/354/470
+/auth/register 
+  exists: 202 {"ok":true,"needsCode":true,"message":"Check your inbox for a N-digit code to confirm your email. It may have arrived a few minutes ago.","n ms=471/400/342
+  missing: 202 {"ok":true,"needsCode":true,"message":"Check your inbox for a N-digit code to confirm your email. It may have arrived a few minutes ago.","n ms=250/280/281
+/auth/forgot-password 
+  exists: 202 {"ok":true,"message":"If an account exists for that email, we sent a link to reset its password. The link works for N minutes."} ms=122/142/118
+  missing: 202 {"ok":true,"message":"If an account exists for that email, we sent a link to reset its password. The link works for N minutes."} ms=107/105/118
+/auth/resend-verification 
+  exists: 202 {"ok":true,"message":"If that email is waiting for confirmation, we sent a new code."} ms=104/95/91
+  missing: 202 {"ok":true,"message":"If that email is waiting for confirmation, we sent a new code."} ms=98/129/103
+/auth/code 
+  exists: 200 {"ok":true,"message":"If that email has an account here, we sent it a N-digit code. It works for N minutes."} ms=91/124/119
+  missing: 200 {"ok":true,"message":"If that email has an account here, we sent it a N-digit code. It works for N minutes."} ms=166/110/111

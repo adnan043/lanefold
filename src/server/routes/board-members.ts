@@ -16,7 +16,7 @@ import {softLimited} from '../soft-limit';
 import {idOf, invalid, likeEscape, objectOf} from '../validation';
 import {guestRole, isWorkspaceRole, notFound, resolveBoardRole, type BoardAccess, type BoardRole} from '../workspaces';
 import {boardFor, bumpRev, noStore, refused} from './boards';
-import {createdRecently, emailLimited, inviteEmailHash, newToken} from './members';
+import {createdRecently, emailLimited, inviteCapFor, inviteCapProblem, inviteEmailHash, newToken} from './members';
 import {sha256Hex} from '../../platform/auth/encoding';
 import {linkOrigin} from '../site-origin';
 
@@ -93,7 +93,10 @@ const inviteBody = validator('json', (value, c) => {
 });
 
 const linkBody = validator('json', (value, c) => {
-  const role = objectOf(value)?.role ?? 'member';
+  // Reject, don't repair (API-6): a body that is not a JSON object must not rotate the board's link.
+  const body = objectOf(value);
+  if (!body) return invalid(c, {role: {code: 'invalid', message: 'Choose member or viewer.'}});
+  const role = body.role ?? 'member';
   if (role !== 'member' && role !== 'viewer') return invalid(c, {role: {code: 'invalid', message: 'Choose member or viewer.'}});
   return {role: role as 'member' | 'viewer'};
 });
@@ -407,7 +410,14 @@ export const boardMemberRoutes = new Hono()
     if (refused(ctx)) return c.json(ctx.body, ctx.status);
     if (ctx.access.inbox) return c.json(problem('inbox_board', 'A personal Inbox cannot be shared.'), 409);
     const data = c.req.valid('json');
-    await db.board.updateMany({where: {id: ctx.boardId, workspaceId: ctx.access.workspaceId}, data});
+    const {workspaceId} = ctx.access;
+    // Like every other board write: the rev moves (other open copies of the board reload its settings) and an
+    // activity row says who changed it, in one transaction with the change (CODE-3).
+    await db.$transaction(async tx => {
+      await bumpRev(tx, ctx.boardId, workspaceId);
+      await tx.board.updateMany({where: {id: ctx.boardId, workspaceId}, data});
+      await tx.activity.create({data: {workspaceId, boardId: ctx.boardId, actorId: me, kind: 'board.updated'}});
+    });
     await audit(db, {actorUserId: me, action: 'board.sharing.updated', target: ['board', ctx.boardId], meta: data});
     return c.json({
       memberInvites: data.memberInvites ?? ctx.access.memberInvites,
@@ -504,7 +514,12 @@ export const boardMemberRoutes = new Hono()
       return c.json(problem('email_unverified', 'Confirm your email address before sending invite emails.'), 403);
     }
     // Independent checks, in parallel.
-    const [capped, recent, mailed] = await Promise.all([guestCapReached(db, workspaceId), createdRecently(db, workspaceId), emailLimited(db, workspaceId, me)]);
+    const [capped, recent, mailed, inviteCap] = await Promise.all([
+      guestCapReached(db, workspaceId),
+      createdRecently(db, workspaceId),
+      emailLimited(db, workspaceId, me),
+      inviteCapFor(db, email, me), // PRIV-3: per recipient (every workspace) and per inviter per day
+    ]);
     if (capped) {
       return c.json(problem('guest_limit_reached', 'This workspace has reached its guest limit. Ask an admin to upgrade the plan.'), 409);
     }
@@ -512,6 +527,7 @@ export const boardMemberRoutes = new Hono()
     if (mailed) {
       return c.json(problem('rate_limited', 'Too many invite emails. Try again in an hour, or share the link yourself.'), 429);
     }
+    if (inviteCap) return c.json(inviteCapProblem(inviteCap), 429);
     const token = newToken('iv');
     const configured = mailConfigured();
     const boardRole = guestRole(role);

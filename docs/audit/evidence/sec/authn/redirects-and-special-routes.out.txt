@@ -1,0 +1,34 @@
+user       "//evil.com"               → 200 "/app"
+user       "/\\evil.com"              → 200 "/app"
+user       "%2F%2Fevil.com"           → 200 "/app"
+user       "/%2F%2Fevil.com"          → 200 "/%2F%2Fevil.com"
+user       "/%5Cevil.com"             → 200 "/%5Cevil.com"
+user       "javascript:alert(1)"      → 200 "/app"
+user       "/\t/evil.com"             → 200 "/app"
+user       "https://evil.com"         → 200 "/app"
+user       "/app/../..//evil.com"     → 200 "/app/../..//evil.com"
+user       "/∕∕evil.com"              → 200 "/∕∕evil.com"
+user       "/ /evil.com"              → 200 "/ /evil.com"
+user       "/app/boards/1"            → 200 "/app/boards/1"
+site admin "//evil.com"               → 200 "/dashboard/"
+site admin "/\\evil.com"              → 200 "/dashboard/"
+site admin "%2F%2Fevil.com"           → 200 "/dashboard/"
+site admin "/%2F%2Fevil.com"          → 200 "/dashboard/"
+site admin "/%5Cevil.com"             → 200 "/dashboard/"
+site admin "javascript:alert(1)"      → 200 "/dashboard/"
+site admin "/\t/evil.com"             → 200 "/dashboard/"
+site admin "https://evil.com"         → 200 "/dashboard/"
+site admin "/app/../..//evil.com"     → 200 "/dashboard/"
+site admin "/∕∕evil.com"              → 200 "/dashboard/"
+site admin "/ /evil.com"              → 200 "/dashboard/"
+site admin "/app/boards/1"            → 200 "/dashboard/"
+GET /auth/demo-login 404  {"error":"not_found","message":"No such Site API route."}
+GET /auth/owner?ticket=<fake43>&next=//evil.com 303 /account/login/?notice=owner-link 
+POST /auth/owner fake ticket 401 {"error":"owner_link","message":"That sign-in link has expired or was already used. Open it again from the dashboard."}
+GET /site-api/dev-files/<guess> 404  {"error":"not_found","message":"No such file."}
+PUT /site-api/dev-files/<guess> cross-site 403  Cross-site PUT form submissions are forbidden
+GET /portal//evil.com 308 /dashboard/evil.com 
+GET /portal/%2F%2Fevil.com 308 /dashboard/%2F%2Fevil.com 
+GET /portal\evil.com 308 /dashboard/evil.com 
+GET /portal/..//evil.com 200  <!DOCTYPE html><html lang="en" data-theme="light" data-smooth-scroll><head><meta charset="utf-8"><me
+GET /portal/?next=//evil.com 308 /dashboard/?next=//evil.com 

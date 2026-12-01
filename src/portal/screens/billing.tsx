@@ -93,7 +93,7 @@ export function Billing() {
             label="Paid plans"
             description={
               paid
-                ? `Plan limits apply. Workspaces over their plan get ${settings.data.graceDays} days, then become read-only until they upgrade.`
+                ? `Plan limits apply. Workspaces over their plan get ${settings.data.graceDays} days, then become read-only until they upgrade. Changing the number of grace days also moves the grace periods already running.`
                 : 'Every feature is free for everyone and plan limits are not enforced.'
             }
             checked={paid}
@@ -185,7 +185,9 @@ function PlanDrawer({workspace, onClose}: {workspace: MyWorkspace | null; onClos
 
   const data = billing.data;
   const current = data?.plans.find(plan => plan.plan === data.workspace.plan);
-  const options = (data?.plans ?? []).filter(plan => plan.purchasable && (!current || plan.rank > current.rank));
+  // REQ-8: the server says whether a bigger plan can be bought now; when it cannot, nothing is offered.
+  const options =
+    data?.upgradeAvailable === false ? [] : (data?.plans ?? []).filter(plan => plan.purchasable && (!current || plan.rank > current.rank));
   const selected = picked || options[0]?.plan || '';
 
   const cooldown = useCooldown();
@@ -247,8 +249,8 @@ function PlanDrawer({workspace, onClose}: {workspace: MyWorkspace | null; onClos
         {billing.error && <ErrorNote error={billing.error} />}
         {data && !data.canManage && <Notice tone="info">Only owners and admins of this workspace can change its plan.</Notice>}
         {data && data.canManage && options.length === 0 && (
-          <Notice tone="info" title={`${planLabel(data.workspace.plan)} is the biggest plan.`}>
-            There is no bigger plan to move to.
+          <Notice tone="info" title={`No bigger plan can be bought for ${data.workspace.name} right now.`}>
+            {planLabel(data.workspace.plan)} is its plan. A bigger plan shows here once it has a price the payment account can take.
           </Notice>
         )}
         {data && data.canManage && options.length > 0 && (

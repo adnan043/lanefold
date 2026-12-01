@@ -170,12 +170,15 @@ describe.skipIf(!DATABASE_URL)('authz gaps (integration, real Postgres)', () => 
       expect(list.status).toBe(200);
       expect(JSON.stringify(list.json), `${name} lists a membership of B`).not.toContain('sub_gaps_');
     }
-    // A workspace's plan is not its buyer's alone to cancel once they are no longer an admin there.
+    // MAP-1: the buyer may always cancel their own subscription (at period end once they no longer run the
+    // workspace); nobody else who is not the owner may.
     await db.membership.create({data: {subscriptionId: 'sub_gaps_wsa', priceKey: 'pro', status: 'active', userId: ids.nick, workspaceId: wsA}});
-    for (const [name, who] of [['nick (member, the buyer)', nick], ['vic', vic], ['bob', bob]] as const) {
+    for (const [name, who] of [['vic', vic], ['bob', bob]] as const) {
       const res = await who.post('/site-api/memberships/sub_gaps_wsa/cancel', {});
       expect(res.status, `${name} cancels the plan of A`).toBe(404);
     }
+    const buyer = await nick.post('/site-api/memberships/sub_gaps_wsa/cancel', {});
+    expect(buyer.json.error, 'nick (member, the buyer) passes the guard').not.toBe('not_found');
   });
 
   it('an admin who did not buy the workspace plan cannot cancel it; the owner and the admin buyer can', async () => {

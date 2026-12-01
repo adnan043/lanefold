@@ -4,7 +4,11 @@ import {useEffect, useState} from 'react';
 import {useI18n, useT} from '../../i18n';
 import {Button, Checkbox, Field, Modal, Notice, rules, useForm, useToast} from '../../portal/ui';
 import {ApiError, call} from '../api';
-import './templates.css';
+import templatesCss from './templates.css?url';
+import {loadStyles} from '../styles';
+
+// This module's CSS loads with its chunk, not in the /app host page (styles.ts).
+void loadStyles(templatesCss);
 
 /**
  * "Save as template" for one open card: asks for a name, the server reads the card itself. Templates are seen by the

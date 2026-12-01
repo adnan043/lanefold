@@ -26,7 +26,7 @@ import '../styles/forced-colors.css';
 import {ClientRouter} from 'astro:transitions';
 
 import BrandMark from '../components/BrandMark.astro';
-import {FOOTER_NAV, NAV, SITE, USER_MENU, withName} from '../content/site';
+import {FOOTER_NAV, LEGAL_NAV, NAV, SITE, USER_MENU, withName} from '../content/site';
 import type {Site, Viewer} from '../lib/types';
 import {initials} from '../lib/format';
 import {absoluteUrl, DEFAULT_SOCIAL_IMAGE, type JsonLd, jsonLdText, siteJsonLd} from '../lib/seo';
@@ -57,7 +57,7 @@ interface Props {
    * a renamed site (`/site-api/site`) after load.
    */
   isStatic?: boolean;
-  /** A list page's JSON route (`/site-api/jobs`): the browser starts fetching it with the page, not after it. */
+  /** A list page's JSON route (`/site-api/<list>`): the browser starts fetching it with the page, not after it. */
   preloadData?: string;
   /** Keep the page out of search results (account pages, private pages). */
   noindex?: boolean;
@@ -280,6 +280,12 @@ const structured = indexable
       <div class="site-footer-bottom">
         <div class="wrap">
           <span data-brand-text="© {year} {name}">© {new Date().getUTCFullYear()} {name}</span>
+          {LEGAL_NAV.map(item => (
+            <>
+              {' · '}
+              <a href={item.href} data-astro-prefetch>{item.label}</a>
+            </>
+          ))}
         </div>
       </div>
     </footer>
@@ -292,6 +298,10 @@ const structured = indexable
       import {hydrateStaticPage} from '../platform/static-page';
       import {notifyPaymentOpener} from '../lib/checkout-session';
       import {stopSmoothScroll, syncSmoothScroll} from '../lib/smooth-scroll';
+      import {installPageProgress} from '../lib/page-progress';
+
+      installPageProgress();
+
       // Every button shows when it is busy (AGENTS.md "Buttons and forms").
       const busy = (button: HTMLButtonElement, label?: string) => {
         button.disabled = true;

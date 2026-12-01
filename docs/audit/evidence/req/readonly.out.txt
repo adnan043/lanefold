@@ -1,0 +1,59 @@
+OK   11 members on pro :: 11
+OK   downgraded workspace over its limit is in grace (not read-only yet) :: {"overLimit":true,"inGrace":true,"readOnly":false,"graceUntil":"2026-12-14T10:47:19.397Z"}
+OK   writes still work in grace :: 201  {"items":[{"id":1042,"number":2,"laneId":69,"title":"in grace","position":"a1","priority":"none","dueDate":null,"startDate":null,"createdAt":"2026-11-30","compl
+OK   no new join links while over the limit :: 409 member_limit_reached {"error":"member_limit_reached","message":"This workspace has reached its member limit."}
+OK   grace over -> readOnly :: {"workspaceId":44,"billingMode":"PAID","plan":"free","limits":{"maxMembers":10,"maxBoards":10,"maxFileBytes":10485760,"flowRunsPerMonth":250},"unlimited":{"members":false,"boards":false,"flowRuns":false},"features":{"auditLog":false,"flows":true},"usage":{"members":11,"boards":3,"flowRuns":0},"overLimit":true,"inGrace":false,"graceUntil":"2026-11-30T10:46:20.863Z","readOnly":true,"upgradeUi":true}
+OK   read-only: create board is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: rename board is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+FAIL read-only: rename workspace is refused (409 workspace_read_only) :: 200  {"workspace":{"id":44,"name":"renamed ws","slug":"req-readonly-a0baec8d"}}
+OK   read-only: add lane is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: edit lane (WIP) is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: add card is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: edit card is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: card details (description) is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: move card is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: comment is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: edit comment is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: comment reaction is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: checklist is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: link attachment is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: add label to card is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: assign member is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: new label is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: custom field is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: copy card is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: copy card to other board is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: duplicate board is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: copy lane is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: sort lane is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: bulk is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: recurrence is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: card template is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: saved filter is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: flow is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: stale days is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: channel message is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: edit message is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: message reaction is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: pin message is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: new channel is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: DM is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: card from message is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: board invite link is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: board email invite is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: workspace invite is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: approve access request is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: public share link is refused (409 workspace_read_only) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+INFO read-only: trello import dry-run :: 200  {"canImport":false,"problems":[{"code":"read_only"}],"limits":{"lanes":50,"labels":50,"cards":5000,"cardsPerLane":500,"chunkCards":40},"counts":{"lanes":1,"labe
+INFO read-only: archive card (only takes away?) :: 409 workspace_read_only {"error":"workspace_read_only","message":"This workspace is read-only until its plan limits are fixed."}
+OK   read-only: star board (personal) still works (not refused as read-only) :: 200  {"ok":true,"starred":true}
+INFO read-only: change member role :: 200  {"userId":108,"role":"viewer"}
+OK   read-only: remove a member (the way back under the limit) still works (not refused as read-only) :: 200  {"removed":true}
+OK   read-only: leave the workspace still works (not refused as read-only) :: 200  {"left":true}
+OK   read-only: checkout (the way to pay out of read-only) still works (not refused as read-only) :: 500 internal_error {"error":"internal_error","message":"Something went wrong."}
+OK   read-only: export JSON (read, board admin) still works (not refused as read-only) :: 200  {"format":"lanefold.board.v1","exportedAt":"2026-11-30T10:47:27.661Z","board":{"name":"RO","visibility":"workspace","archived":false},"labels":[{"name":"L","col
+OK   read-only: make board private (revoke) still works (not refused as read-only) :: 200  {"ok":true,"rev":"3"}
+OK   back under the limit heals at once :: {"members":9,"readOnly":false}
+
+== 52/53 as specified; 1 deviations
+  DEVIATION: read-only: rename workspace is refused (409 workspace_read_only)

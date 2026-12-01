@@ -1,0 +1,15 @@
+seat a-mem on private board                  200 {"userId":149,"role":"member","added":true}
+assign a-mem to private card2                200 {"card":{"id":41326,"number":2,"laneId":672,"title":"Card2 APRIV","position":"a1","priority":"none","startDate":null,"dueDate":null,"createdAt":"2026-11-30","completed":false,"checklistTotal":0,"checklistDone":0,"commentCount":1,"attachmentCount":0,"archived":
+due today on private card2                   200 {"card":{"id":41326,"number":2,"laneId":672,"title":"Card2 APRIV","position":"a1","priority":"none","startDate":null,"dueDate":"2026-11-30","createdAt":"2026-11-30","completed":false,"checklistTotal":0,"checklistDone":0,"commentCount":1,"attachmentCount":0,"ar
+mention a-mem in comment                     201 {"card":{"id":41326,"number":2,"laneId":672,"title":"Card2 APRIV","position":"a1","priority":"none","startDate":null,"dueDate":"2026-11-30","createdAt":"2026-11-30","completed":false,"checklistTotal":0,"checklistDone":0,"commentCount":2,"attachmentCount":0,"ar
+a-mem notifications (seated)                 200 {"items":[{"digest":null,"id":"20105","workspaceId":53,"kind":"mentioned","actor":{"id":147,"name":"Sec a-own"},"boardId":183,"cardId":41326,"conversationId":null,"read":false,"createdAt":"2026-11-30T11:15:10.647Z"},{"digest":null,"id":"20104","workspaceId":53
+a-mem my-day (seated)                        200 {"today":"2026-11-30","truncated":false,"items":[{"id":41326,"number":2,"title":"Card2 APRIV","priority":"none","dueDate":"2026-11-30","group":"today","workspaceId":53,"workspaceName":"SEC A mx35rmjh","boardId":183,"boardName":"APRIV mx35rmjh","laneName":"Todo
+remove seat                                  200 {"ok":true,"lostAccess":true}
+a-mem notifications (after removal)          200 {"items":[],"nextBefore":null}
+  leaks private card title after removal: false
+a-mem unread-count                           200 {"count":0,"more":false}
+a-mem my-day (after removal)                 200 {"today":"2026-11-30","truncated":false,"items":[]}
+  my-day leaks: false
+a-mem card detail (after removal)            404 {"error":"not_found","message":"No such card."}
+a-mem cards/refs (after removal)             200 {"items":[]}
+  rows still in DB for a-mem: []

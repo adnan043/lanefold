@@ -4,6 +4,7 @@ import {validator} from 'hono/validator';
 import {generateKeyBetween} from 'fractional-indexing';
 
 import {Prisma, type PrismaClient} from '../../generated/prisma/client';
+import {bumpRev} from '../board-rev';
 import {
   checkCard,
   checkLabels,
@@ -19,10 +20,11 @@ import type {Viewer} from '../../platform/types';
 import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
 import {reserveCardNumbers} from '../card-number';
 import {boardLimitMessage, boardLimitReached, getEntitlements, MAX_CARDS_PER_LANE} from '../entitlements';
-import {softCheck} from '../soft-limit';
+import {softCheck, softLimited} from '../soft-limit';
 import {CSV_COLUMNS, csvRow, safeFileBase} from '../export-format';
 import {invalid, idOf, intField, objectOf, textField, type FieldError} from '../validation';
 import {boardAccess, membership, notFound, rankOf} from '../workspaces';
+import {writeTx} from './boards';
 
 /**
  * Phase 8: import from a Trello export, export to JSON and CSV (docs/product/SPEC.md §5b). Mounted ONCE at `/` in `app.ts`.
@@ -32,6 +34,8 @@ import {boardAccess, membership, notFound, rankOf} from '../workspaces';
  *   POST /boards/:id/import/trello/cards         one chunk (1 to 40 cards, 48 KB) with checklists, comments, links. Idempotent.
  *   GET  /boards/:id/export.json                 the whole board, streamed (board admin / workspace admin)
  *   GET  /boards/:id/export.csv                  one row per card, streamed, formula-safe (board admin / workspace admin)
+ *   GET  /boards/:id/export.{json,csv}?cursor=   the same, ONE page of EXPORT_PAGE_CARDS cards (`cursor=start` first),
+ *                                                for the browser to assemble (SPEC §5b; DATA-6): see `exportResponse`.
  *
  * The browser parses the Trello file (the Site API body limit is 64 KB, so nothing big goes through the API),
  * shows the dry run, then sends the chunks. Every chunk is re-validated here with the same strict rules
@@ -48,8 +52,15 @@ import {boardAccess, membership, notFound, rankOf} from '../workspaces';
 const IMPORT_START = 'board.import_started';
 const BOARDS_PER_HOUR = 20;
 const EXPORTS_PER_HOUR = 20;
-/** Largest export: more cards stop the stream and say `truncated`. */
-const EXPORT_CARD_CAP = 5000;
+/**
+ * Largest export in ONE answer without a cursor: more cards stop the stream and say `truncated` (the browser then pages
+ * with `?cursor=`). Kept small enough that one answer stays well inside the Worker's limits (DATA-6).
+ */
+export const EXPORT_CARD_CAP = 2000;
+/** Cards per page with `?cursor=`: a 10,000-card board is ten answers the browser assembles. */
+export const EXPORT_PAGE_CARDS = 1000;
+/** Pages one person may read an hour (the first page of each export also counts against EXPORTS_PER_HOUR). */
+const EXPORT_PAGES_PER_HOUR = 300;
 /** Cards per batch: one round trip each (children read beside the next batch's cards). */
 const EXPORT_BATCH = 250;
 const EXPORT_COMMENTS_PER_CARD = 200;
@@ -65,14 +76,6 @@ const readOnly = (c: {json: (b: unknown, s: 409) => Response}) =>
 
 type Tx = Parameters<Parameters<PrismaClient['$transaction']>[0]>[0];
 
-/** `boards.rev + 1`, row-locked (the same statement as boards.ts: concurrent chunks queue here). */
-async function bumpRev(tx: Tx, boardId: number, workspaceId: number): Promise<bigint> {
-  const rows = await tx.$queryRaw<{rev: bigint}[]>`
-    UPDATE boards SET rev = rev + 1, updated_at = now()
-    WHERE id = ${boardId} AND workspace_id = ${workspaceId} RETURNING rev`;
-  if (!rows[0]) throw new Error('board vanished');
-  return rows[0].rev;
-}
 
 function keysAtEnd(last: string | null, n: number): string[] {
   const keys: string[] = [];
@@ -205,11 +208,13 @@ type ExportCard = {
   attachments: {name: string; url: string | null}[];
 };
 
+type ExportLane = {name: string; archived: boolean; wipLimit: number | null};
 type ExportEvent =
-  | {kind: 'lane'; name: string; archived: boolean; wipLimit: number | null}
-  | {kind: 'card'; laneName: string; card: ExportCard}
+  | {kind: 'lanes'; lanes: ExportLane[]}
+  | ({kind: 'lane'} & ExportLane)
+  | {kind: 'card'; lane: number; laneName: string; card: ExportCard}
   | {kind: 'lane_end'}
-  | {kind: 'end'; truncated: boolean; cards: number};
+  | {kind: 'end'; truncated: boolean; cards: number; next: ExportCursor | null};
 
 const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 
@@ -218,7 +223,20 @@ type ExportRow = {
   start_date: Date | null; due_date: Date | null; completed_at: Date | null; archived_at: Date | null; created_at: Date;
 };
 /** Where the next batch starts: lane `lane` (an index into the lane list), after the card at (position, id), or at its start. */
-type ExportCursor = {lane: number; after: {position: string; id: number} | null};
+export type ExportCursor = {lane: number; after: {position: string; id: number} | null};
+
+/** The `?cursor=` text of a cursor: `<lane>` or `<lane>~<id>~<position>` (position keys are base-62, URL-safe). */
+export const cursorText = (cur: ExportCursor): string => (cur.after ? `${cur.lane}~${cur.after.id}~${cur.after.position}` : String(cur.lane));
+/** The cursor a `?cursor=` names (`start` = the first page), or null when it is not one this route made. */
+export function parseCursor(raw: string): ExportCursor | null {
+  if (raw === 'start') return {lane: 0, after: null};
+  const m = /^(\d{1,3})(?:~(\d{1,10})~([0-9A-Za-z]{1,64}))?$/.exec(raw);
+  if (!m) return null;
+  const lane = Number(m[1]);
+  if (m[2] === undefined) return {lane, after: null};
+  const id = Number(m[2]);
+  return id > 0 && id <= 2_147_483_647 ? {lane, after: {position: m[3]!, id}} : null;
+}
 
 /**
  * The next `take` cards of the board in export order (lane order, then position, id) from `cur`: ONE statement, a
@@ -301,7 +319,10 @@ async function exportChildren(db: PrismaClient, workspaceId: number, ids: number
  * query; a batch's children and names in ONE round trip, side by side with the read of the NEXT batch's cards, so
  * the export costs about one round trip per batch.
  */
-async function* exportEvents(db: PrismaClient, workspaceId: number, boardId: number, labelNames: Map<number, string>): AsyncGenerator<ExportEvent> {
+async function* exportEvents(
+  db: PrismaClient, workspaceId: number, boardId: number, labelNames: Map<number, string>,
+  start: ExportCursor = {lane: 0, after: null}, cap: number = EXPORT_CARD_CAP
+): AsyncGenerator<ExportEvent> {
   const [lanes, counts] = await Promise.all([
     db.lane.findMany({
       where: {workspaceId, boardId},
@@ -315,8 +336,10 @@ async function* exportEvents(db: PrismaClient, workspaceId: number, boardId: num
   ]);
   const countOf = new Map(counts.map(r => [r.lane_id, r.n]));
   const readIn = new Map<number, number>();
+  yield {kind: 'lanes', lanes: lanes.map(l => ({name: l.name, archived: l.archivedAt !== null, wipLimit: l.wipLimit}))};
   let total = 0;
   let truncated = false;
+  let stopAt: ExportCursor | null = null;
   let laneAt = -1;
   const openLane = function* (upTo: number): Generator<ExportEvent> {
     while (laneAt < upTo) {
@@ -332,8 +355,8 @@ async function* exportEvents(db: PrismaClient, workspaceId: number, boardId: num
     p.catch(() => undefined); // awaited below; never an unhandled rejection if the download is cancelled first
     return p;
   };
-  let take = Math.min(EXPORT_BATCH, EXPORT_CARD_CAP);
-  let pending = lanes.length ? batch({lane: 0, after: null}, take) : null;
+  let take = Math.min(EXPORT_BATCH, cap);
+  let pending = start.lane < lanes.length ? batch(start, take) : null;
   while (pending) {
     const {rows, nextLane} = await pending;
     pending = null;
@@ -342,9 +365,12 @@ async function* exportEvents(db: PrismaClient, workspaceId: number, boardId: num
     const last = rows[rows.length - 1];
     const next: ExportCursor | null =
       rows.length === take && last ? {lane: last.ord, after: {position: last.position, id: last.id}} : nextLane < lanes.length ? {lane: nextLane, after: null} : null;
-    const nextTake = Math.min(EXPORT_BATCH, EXPORT_CARD_CAP - total);
+    const nextTake = Math.min(EXPORT_BATCH, cap - total);
     for (const r of rows) readIn.set(r.lane_id, (readIn.get(r.lane_id) ?? 0) + 1);
-    if (next && nextTake <= 0) truncated = true;
+    if (next && nextTake <= 0) {
+      truncated = true;
+      stopAt = next;
+    }
     else if (next) pending = batch(next, nextTake);
     take = nextTake;
     if (!rows.length) continue;
@@ -368,6 +394,7 @@ async function* exportEvents(db: PrismaClient, workspaceId: number, boardId: num
       yield* openLane(li);
       yield {
         kind: 'card',
+        lane: li,
         laneName: lanes[li]!.name,
         card: {
           id: card.id,
@@ -397,7 +424,7 @@ async function* exportEvents(db: PrismaClient, workspaceId: number, boardId: num
   // Remaining (empty) lanes, then close the last open one.
   yield* openLane(lanes.length - 1);
   if (laneAt >= 0) yield {kind: 'lane_end'};
-  yield {kind: 'end', truncated, cards: total};
+  yield {kind: 'end', truncated, cards: total, next: stopAt};
 }
 
 async function* jsonParts(head: Record<string, unknown>, events: AsyncGenerator<ExportEvent>): AsyncGenerator<string> {
@@ -406,6 +433,7 @@ async function* jsonParts(head: Record<string, unknown>, events: AsyncGenerator<
   let lanes = 0;
   let cards = 0;
   for await (const e of events) {
+    if (e.kind === 'lanes') continue;
     if (e.kind === 'lane') {
       yield `${lanes++ ? ',' : ''}{"name":${JSON.stringify(e.name)},"archived":${e.archived},"wipLimit":${e.wipLimit ?? 'null'},"cards":[`;
       cards = 0;
@@ -416,8 +444,8 @@ async function* jsonParts(head: Record<string, unknown>, events: AsyncGenerator<
   }
 }
 
-async function* csvParts(events: AsyncGenerator<ExportEvent>): AsyncGenerator<string> {
-  yield `﻿${csvRow(CSV_COLUMNS)}`;
+async function* csvParts(events: AsyncGenerator<ExportEvent>, header = true): AsyncGenerator<string> {
+  if (header) yield `﻿${csvRow(CSV_COLUMNS)}`;
   for await (const e of events) {
     if (e.kind !== 'card') continue;
     const c = e.card;
@@ -473,12 +501,66 @@ async function exportAccess(db: PrismaClient, userId: number, boardId: number | 
   return {boardId, access};
 }
 
+/**
+ * ONE page of an export (`?cursor=`), at most EXPORT_PAGE_CARDS cards, built whole (it is bounded) so the next cursor can
+ * travel with it. The browser assembles the file (SPEC §5b: "paged GET routes assembled in the browser"):
+ *   - json: `{format: 'lanefold.board.page.v1', exportedAt, board, labels, lanes: [{name, archived, wipLimit}],
+ *            cards: [{lane: <index into lanes>, ...card}], next: <cursor> | null}`; the file is the head with each lane's
+ *            cards in page order, like the one-answer export.
+ *   - csv:  the rows (the BOM and header on the first page only), next cursor in the `x-export-next` header (absent at
+ *           the end); the pages joined in order are the file.
+ */
+async function exportPage(
+  format: 'json' | 'csv',
+  file: string,
+  head: {board: {name: string; visibility: string; archived: boolean}; labels: {name: string; color: string}[]},
+  events: AsyncGenerator<ExportEvent>,
+  firstPage: boolean
+): Promise<Response> {
+  let lanes: ExportLane[] = [];
+  const cards: string[] = [];
+  const rows: string[] = [];
+  let next: ExportCursor | null = null;
+  const tee = async function* (): AsyncGenerator<ExportEvent> {
+    for await (const e of events) {
+      if (e.kind === 'lanes') lanes = e.lanes;
+      else if (e.kind === 'card' && format === 'json') cards.push(JSON.stringify({lane: e.lane, ...e.card}));
+      else if (e.kind === 'end') next = e.next;
+      yield e;
+    }
+  };
+  if (format === 'csv') for await (const part of csvParts(tee(), firstPage)) rows.push(part);
+  else for await (const _ of tee()) void _;
+  const nextText = next ? cursorText(next) : null;
+  const headers: Record<string, string> = {
+    'content-type': format === 'json' ? 'application/json; charset=utf-8' : 'text/csv; charset=utf-8',
+    'content-disposition': `attachment; filename="${file}"`,
+    'cache-control': 'private, no-store',
+    'x-content-type-options': 'nosniff',
+  };
+  if (nextText) headers['x-export-next'] = nextText;
+  if (format === 'csv') return new Response(rows.join(''), {status: 200, headers});
+  const lead = JSON.stringify({format: 'lanefold.board.page.v1', exportedAt: new Date().toISOString(), ...head, lanes});
+  return new Response(`${lead.slice(0, -1)},"cards":[${cards.join(',')}],"next":${JSON.stringify(nextText)}}`, {status: 200, headers});
+}
+
 async function exportResponse(c: Context<{Variables: {db: PrismaClient; viewer: Viewer}}, any, any>, format: 'json' | 'csv') {
   const db = c.var.db;
   const userId = c.var.viewer.id!;
   const ctx = await exportAccess(db, userId, idOf(c.req.param('id')));
   if ('status' in ctx) return c.json(ctx.body, ctx.status);
   const {workspaceId} = ctx.access;
+  // `?cursor=`: ONE page for the browser to assemble (DATA-6). `start` is the first page; the rest are the `next` the
+  // previous page answered. Only the first page counts as an export (audit row, EXPORTS_PER_HOUR); every page counts
+  // against a per-person hourly page budget, so a script replaying cursors stays bounded.
+  const rawCursor = c.req.query('cursor');
+  const cursor = rawCursor === undefined ? null : parseCursor(rawCursor);
+  if (rawCursor !== undefined && !cursor) return invalid(c, {cursor: {code: 'invalid', message: 'Start the export again.'}});
+  if (cursor && (await softLimited(userId, 'export-pages', EXPORT_PAGES_PER_HOUR, 3600))) {
+    c.header('Retry-After', '600');
+    return c.json(problem('export_rate_limited', 'You exported many boards in the last hour. Try again later.'), 429);
+  }
+  const first = rawCursor === undefined || rawCursor === 'start';
   // A person may export so many times an hour (each one reads the whole board). The labels are read beside it; the
   // board's name, visibility and archived flag came with the access check.
   const [recent, labels] = await Promise.all([
@@ -490,13 +572,16 @@ async function exportResponse(c: Context<{Variables: {db: PrismaClient; viewer: 
     }),
     db.label.findMany({where: {workspaceId, boardId: ctx.boardId}, orderBy: {id: 'asc'}, take: 100, select: {id: true, name: true, colorHex: true}}),
   ]);
-  if (recent.length >= EXPORTS_PER_HOUR) {
+  if (first && recent.length >= EXPORTS_PER_HOUR) {
     c.header('Retry-After', '600');
     return c.json(problem('export_rate_limited', 'You exported many boards in the last hour. Try again later.'), 429);
   }
   const board = {name: ctx.access.name, visibility: ctx.access.visibility, archived: ctx.access.archived};
-  await audit(db, {actorUserId: userId, action: 'board.exported', target: ['board', ctx.boardId], meta: {format}});
-  const events = exportEvents(db, workspaceId, ctx.boardId, new Map(labels.map(l => [l.id, l.name])));
+  if (first) await audit(db, {actorUserId: userId, action: 'board.exported', target: ['board', ctx.boardId], meta: {format, paged: cursor !== null}});
+  const labelNames = new Map(labels.map(l => [l.id, l.name]));
+  const file = `${safeFileBase(board.name)}-${new Date().toISOString().slice(0, 10)}.${format}`;
+  if (cursor) return exportPage(format, file, {board, labels: labels.map(l => ({name: l.name, color: l.colorHex}))}, exportEvents(db, workspaceId, ctx.boardId, labelNames, cursor, EXPORT_PAGE_CARDS), rawCursor === 'start');
+  const events = exportEvents(db, workspaceId, ctx.boardId, labelNames);
   const parts =
     format === 'json'
       ? jsonParts(
@@ -509,7 +594,6 @@ async function exportResponse(c: Context<{Variables: {db: PrismaClient; viewer: 
           events
         )
       : csvParts(events);
-  const file = `${safeFileBase(board.name)}-${new Date().toISOString().slice(0, 10)}.${format}`;
   return new Response(streamOf(parts), {
     status: 200,
     headers: {
@@ -581,7 +665,7 @@ export const importExportRoutes = new Hono()
     }
 
     const laneKeys = keysAtEnd(null, body.lanes.length);
-    const out = await db.$transaction(async tx => {
+    const out = await writeTx(db, async tx => {
       // Two parallel starts with one key queue here; the second finds the first one's record.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${userId}::int, hashtext(${body.importId}))`;
       const again = await startRecord(tx, userId, body.importId);
@@ -651,7 +735,7 @@ export const importExportRoutes = new Hono()
 
     let result: {created: number; skipped: number; rev: bigint};
     try {
-      result = await db.$transaction(async tx => {
+      result = await writeTx(db, async tx => {
         const exts = body.cards.map(card => card.ext);
         const known = await tx.card.findMany({where: {boardId, importId: body.importId, externalId: {in: exts}}, select: {externalId: true}, take: exts.length});
         const have = new Set(known.map(k => k.externalId));

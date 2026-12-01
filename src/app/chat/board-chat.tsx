@@ -4,7 +4,11 @@ import {useI18n, useT} from '../../i18n';
 import {Button, ErrorNote, IconButton, LoadingBlock} from '../../portal/ui';
 import {boardConversationQuery} from './api';
 import {ConversationView} from './conversation-view';
-import './chat.css';
+import chatCss from './chat.css?url';
+import {loadStyles} from '../styles';
+
+// This module's CSS loads with its chunk, not in the /app host page (styles.ts).
+void loadStyles(chatCss);
 
 /** A board's Chat tab: the board's own conversation (created on first open), over the right edge of the board. */
 export function BoardChat({boardId, workspaceId, role, onClose}: {boardId: number; workspaceId: number; role: string; onClose: () => void}) {

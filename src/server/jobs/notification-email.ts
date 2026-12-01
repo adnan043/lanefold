@@ -2,6 +2,8 @@ import type {PrismaClient} from '../../generated/prisma/client';
 import {config} from '../../platform/config';
 import {renderLocalizedNotificationEmail} from '../mail/notification-templates';
 import {mailCredentials, sendMail, type MailResult} from '../mail/send';
+import {suppressedAddresses} from '../email-suppression';
+import {unsubscribeFor} from '../mail/unsubscribe';
 
 /**
  * Phase 12: notification emails. ONE scheduled sweep (list `notification-emails`, background.json), never one job per
@@ -33,8 +35,8 @@ export interface NotificationEmailDeps {
 }
 
 /** Pure: the email for one person, from counts per kind, in their language. No names, no card titles, no address. */
-export function renderNotificationEmail(counts: {mentions: number; assigned: number}, link: string, locale?: string | null) {
-  return renderLocalizedNotificationEmail(counts, link, locale);
+export function renderNotificationEmail(counts: {mentions: number; assigned: number}, link: string, locale?: string | null, unsubscribe?: string | null) {
+  return renderLocalizedNotificationEmail(counts, link, locale, unsubscribe);
 }
 
 /** Pure: has this person's hourly/daily gap passed? */
@@ -79,7 +81,9 @@ export async function runNotificationEmails(db: PrismaClient, job: {attempt: num
       GROUP BY n.user_id, n.kind`,
     db.user.findMany({where: {id: {in: ids}, status: 'active', emailVerifiedAt: {not: null}}, select: {id: true, email: true}, take: MAX_PER_RUN}),
   ]);
-  const emails = new Map(users.map(u => [u.id, u.email]));
+  // PRIV-3: addresses that chose "Don't email me again" are skipped (their rows are claimed, never mailed).
+  const blocked = await suppressedAddresses(db, users.map(u => u.email));
+  const emails = new Map(users.filter(u => !blocked.has(u.email)).map(u => [u.id, u.email]));
   const byUser = new Map<number, {mentions: number; assigned: number; max: bigint}>();
   for (const t of tallies) {
     const e = byUser.get(t.user_id) ?? {mentions: 0, assigned: 0, max: 0n};
@@ -104,9 +108,14 @@ export async function runNotificationEmails(db: PrismaClient, job: {attempt: num
       data: {emailNotifyCursor: sum.max, emailNotifiedAt: now},
     });
     if (claim.count === 0) continue;
-    if (!to) continue; // suspended or unverified: the rows are skipped, never mailed
-    const mail = renderNotificationEmail(sum, `${origin.replace(/\/+$/, '')}/app/`, d.locale);
-    const result: MailResult = await send({to, subject: mail.subject, text: mail.text, html: mail.html, idempotencyKey: `notif-${d.user_id}-${sum.max}`}, creds);
+    if (!to) continue; // suspended, unverified or suppressed: the rows are skipped, never mailed
+    // One-click unsubscribe (RFC 8058): the same signed link in the body and in the List-Unsubscribe header.
+    const unsub = await unsubscribeFor(origin, d.user_id, 'notifications');
+    const mail = renderNotificationEmail(sum, `${origin.replace(/\/+$/, '')}/app/`, d.locale, unsub?.page);
+    const result: MailResult = await send(
+      {to, subject: mail.subject, text: mail.text, html: mail.html, idempotencyKey: `notif-${d.user_id}-${sum.max}`, ...(unsub ? {headers: unsub.headers} : {})},
+      creds,
+    );
     if (result.kind === 'sent') continue;
     if (result.kind === 'retry' && !lastTry) {
       // Give the claim back so the next run mails them again.

@@ -95,7 +95,7 @@ export function CreateCardDialog({
       onCreated(card.id);
       onClose();
       if (templateFailed) toast.danger(t('ctpl.applyFailed'));
-      toast.success(t('chat.cardCreated'), {action: {label: t('chat.openCardAction'), onSelect: () => void navigate({to: `/b/${card.boardId}/c/${card.id}` as never})}});
+      toast.success(t('chat.cardCreated'), {action: {label: t('chat.openCardAction'), onSelect: () => void navigate({to: `/b/${card.boardId}/c/${card.id}`})}});
     },
     onError: err => setError(errorMessage(err)),
   });

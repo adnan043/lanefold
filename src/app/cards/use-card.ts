@@ -252,8 +252,9 @@ export function useCardActions(boardId: number, cardId: number) {
       set(mapItem(itemId, () => null));
     };
 
-    const addComment = async (body: string, mentions: number[]) => {
-      const res = await send<Written & {comment: CommentT}>('POST', `/cards/${cardId}/comments`, {body, mentions});
+    /** `clientId` (API-7): one key per comment, reused when the same comment is sent again, so a retry never doubles it. */
+    const addComment = async (body: string, mentions: number[], clientId: string) => {
+      const res = await send<Written & {comment: CommentT}>('POST', `/cards/${cardId}/comments`, {body, mentions, clientId});
       set(d => ({...d, comments: {...d.comments, items: [res.comment, ...d.comments.items]}}));
     };
     const editComment = async (id: number, body: string, mentions: number[]) => {

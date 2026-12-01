@@ -28,9 +28,9 @@ function sources(dir: string): string[] {
   });
 }
 
-/** Every literal error code the server sources send. */
+/** Every literal error code the server sources send (a `typeof x.code === 'string'` type check is not a code). */
 function serverCodes(): Set<string> {
-  const re = /(?:problem\(\s*(?:[a-z.]+,\s*)?|Refuse\(\s*\d+,\s*|\brefuse\(\s*\d+,\s*|\bcode:\s*|\bcode\s*===\s*)'([A-Za-z][A-Za-z_0-9]*)'/g;
+  const re = /(?:problem\(\s*(?:[a-z.]+,\s*)?|Refuse\(\s*\d+,\s*|\brefuse\(\s*\d+,\s*|\bcode:\s*|(?<!typeof\s+[\w.]*)\bcode\s*===\s*)'([A-Za-z][A-Za-z_0-9]*)'/g;
   const out = new Set<string>();
   for (const file of sources(join(ROOT, 'src', 'server'))) {
     for (const m of readFileSync(file, 'utf8').matchAll(re)) out.add(m[1]!);

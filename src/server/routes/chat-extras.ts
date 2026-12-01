@@ -10,6 +10,7 @@ import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
 import {reserveCardNumbers} from '../card-number';
 import {getEntitlements, MAX_CARDS_PER_LANE} from '../entitlements';
 import {bumpEditRev, conversationAccess, unreadOf} from './chat';
+import {bumpRev} from '../board-rev';
 import {idOf, intField, invalid, likeEscape, objectOf, textField, type FieldError} from '../validation';
 import {boardAccess, notFound, requireWorkspaceRole} from '../workspaces';
 
@@ -66,8 +67,8 @@ export const chatExtraRoutes = new Hono()
     if (!a) return notFound(c, 'conversation');
     // The conversation and, for a DM, the other person's name (from `dm_key` = "a:b") in ONE read.
     const [rows, board] = await Promise.all([
-      db.$queryRaw<{name: string | null; dm_key: string | null; peer_name: string | null}[]>`
-        SELECT cv.name, cv.dm_key, u.name AS peer_name
+      db.$queryRaw<{name: string | null; dm_key: string | null; peer_id: number | null; peer_name: string | null}[]>`
+        SELECT cv.name, cv.dm_key, u.id AS peer_id, u.name AS peer_name
         FROM conversations cv
         LEFT JOIN users u ON cv.kind = 'dm' AND u.id = CASE WHEN cv.dm_key ~ '^[0-9]+:[0-9]+$' THEN (
           CASE WHEN split_part(cv.dm_key, ':', 1) = ${String(me)} THEN split_part(cv.dm_key, ':', 2) ELSE split_part(cv.dm_key, ':', 1) END
@@ -78,11 +79,9 @@ export const chatExtraRoutes = new Hono()
     ]);
     const conv = rows[0];
     if (!conv) return notFound(c, 'conversation');
+    // A DM whose other person deleted their account: `peer: null` (the client says "Deleted user"), as in the list (PRIV-10).
     let peer: {id: number; name: string} | null = null;
-    if (a.kind === 'dm' && conv.dm_key) {
-      const other = conv.dm_key.split(':').map(Number).find(n => n !== me);
-      if (other) peer = {id: other, name: conv.peer_name ?? ''};
-    }
+    if (a.kind === 'dm' && conv.peer_id !== null) peer = {id: conv.peer_id, name: conv.peer_name ?? ''};
     return c.json({
       conversation: {
         id: a.conversationId,
@@ -217,11 +216,7 @@ export const chatExtraRoutes = new Hono()
     const workspaceId = a.workspaceId;
 
     const out = await db.$transaction(async tx => {
-      const rows = await tx.$queryRaw<{rev: bigint}[]>`
-        UPDATE boards SET rev = rev + 1, updated_at = now()
-        WHERE id = ${boardId} AND workspace_id = ${workspaceId} RETURNING rev`;
-      if (!rows[0]) throw new Error('board vanished');
-      const rev = rows[0].rev;
+      const rev = await bumpRev(tx, boardId, workspaceId);
       // The 10-card cap is re-counted under a lock on the message (taken AFTER the board lock, always in this order).
       await tx.$queryRaw`SELECT 1 FROM messages WHERE id = ${msg.id} FOR UPDATE`;
       const refs = await tx.messageCardRef.count({where: {messageId: msg.id}});

@@ -1,0 +1,8 @@
+cookies site_csrf,site_device,site_at,site_rt
+board                          {"ran":[],"imgOnerror":0,"injectedScripts":0,"textHits":4}
+card panel                     {"ran":[],"imgOnerror":0,"injectedScripts":0,"textHits":13}
+chat                           {"ran":[],"imgOnerror":0,"injectedScripts":0,"textHits":1}
+my-day                         {"ran":[],"imgOnerror":0,"injectedScripts":0,"textHits":0}
+home                           {"ran":[],"imgOnerror":0,"injectedScripts":0,"textHits":1}
+public board (anon ctx later)  {"ran":[],"imgOnerror":0,"injectedScripts":0,"textHits":4}
+CSP/dialog messages: none

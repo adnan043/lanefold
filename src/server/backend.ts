@@ -44,3 +44,18 @@ export async function read<T>(response: Promise<Response>): Promise<T | null> {
     return null;
   }
 }
+
+/**
+ * `read()` that keeps the answer's status: `{data, status}`, `data` null on any error status and `status` 0 when the
+ * call itself failed. For pages that must tell "not found" (404) from "could not check right now" (429, 5xx): an
+ * outage is never a 404.
+ */
+export async function readWithStatus<T>(response: Promise<Response>): Promise<{data: T | null; status: number}> {
+  try {
+    const res = await response;
+    if (!res.ok) return {data: null, status: res.status};
+    return {data: (await res.json()) as T, status: res.status};
+  } catch {
+    return {data: null, status: 0};
+  }
+}

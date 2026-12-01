@@ -17,7 +17,7 @@ function makeDb(opts: {due?: any[]; tallies?: any[]; users?: any[]; claim?: numb
     return queries.length === 1 ? (opts.due ?? []) : (opts.tallies ?? []);
   });
   const updateMany = vi.fn(async () => ({count: opts.claim ?? 1}));
-  return {$queryRaw, user: {findMany: vi.fn(async () => opts.users ?? [])}, userProfile: {updateMany}, updateMany};
+  return {$queryRaw, user: {findMany: vi.fn(async () => opts.users ?? [])}, userProfile: {updateMany}, emailSuppression: {findMany: vi.fn(async () => [])}, updateMany};
 }
 
 beforeEach(() => {
