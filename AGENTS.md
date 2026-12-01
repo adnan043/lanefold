@@ -21,9 +21,9 @@ is compared byte for byte). Read `docs/agent/<topic>.md` in this folder instead 
 `{{DOCS_URL}}`; for any other one, `DEVELOPERS.md` or `STORE-LISTING.md`, if present, says what it is on
 that computer; otherwise it isn't available there: do the task without it and say so in one line.
 
-## First: is this site on the required template version? (0.10.26)
-Read `version` in `template.json` at the start of a session, new or resumed, before anything else. **If it's below 0.10.26, this site
-has problems these rules can't fix for it:** from packages with known security problems (below 0.10.26 and 0.10.17), the owner's
+## First: is this site on the required template version? (0.10.27)
+Read `version` in `template.json` at the start of a session, new or resumed, before anything else. **If it's below 0.10.27, this site
+has problems these rules can't fix for it:** from the owner's uploaded files you can't find (below 0.10.27) and packages with known security problems (below 0.10.26 and 0.10.17), the owner's
 own payment provider (below 0.10.24) and the platform's video (below 0.10.23) to account takeover (below 0.10.16); `upgrade.md`
 "What each version fixed" lists them all.
 
@@ -33,6 +33,12 @@ publish. Say one plain line, such as "I'm updating your site first. Hold off pub
 changes a file. No `template.json` means this site wasn't built from a template: skip this. A `.review/REVIEW.md` means this is a read-only review copy: never upgrade it. If `.platform/upgrade-failed` holds this required version, an upgrade already failed: skip it, do their task, and say so in one line. If the owner has said not to upgrade, do their task, and upgrade next session unless they say no again.
 If it can't finish, `upgrade.md` says how to put everything back: then do their task and say so in plain words. Never patch
 these problems by hand in your own code, and never publish a half-done upgrade.
+
+**A website the owner turned into an app.** If `template.json` says `"template": "astro-static"`, the owner switched this
+website to an app in the dashboard (the database toggle): its backend and Site Database are on, but its code is still the website
+template's. Move it onto this template first, as `upgrade.md` "From a website" says, then do their task. Say one plain line, such as "Your site
+is now an app. I'm moving it onto the app setup first, then I'll do what you asked". Never refuse a database, sign-in or any other app
+feature because the code is a static site, and never tell the owner to switch it to an app: they already did.
 
 **On a developer's own computer.** If `DEVELOPERS.md` exists at the top of this project, read it first: it says how this
 copy is set up and kept up to date. There an upgrade is a `git merge` of the template's newest release, not `upgrade.md` step 1
@@ -108,7 +114,7 @@ upgraded and can be older; when they differ, the current copy wins:
 | `seo.md` | a new public page, titles and descriptions, URLs, social cards, sitemap, robots.txt, RSS |
 | `site-api.md` | any server route or backend code |
 | `background-jobs.md` | anything that happens later, on a schedule, with retries: reminders, follow-ups, summaries, cleanups |
-| `files.md` | anything that stores a file a person picks (photos, documents, attachments, avatars, audio) or shows one back |
+| `files.md` | anything that stores a file a person picks (photos, documents, attachments, avatars, audio) or shows one back; a file or video the OWNER uploaded ("use my hero photo"): find it with `npm run platform -- files search`, ask which when there are two |
 | `video.md` | any video people watch in the app: lessons, courses, a video library, members' or product videos (upload, play, who may watch) |
 | `preview.md` | the Preview is broken, blank or stale; the dev server, its port or log; a generated file; a merge left half done |
 | `publishing.md` | git, scripts, dependencies, config, redirects, going live |

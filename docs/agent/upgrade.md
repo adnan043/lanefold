@@ -1,6 +1,6 @@
 ---
 title: Upgrading a site to the current template
-read-when: this site's template.json is older than the required version in AGENTS.md, or the owner asks to upgrade
+read-when: this site's template.json is older than the required version in AGENTS.md, says astro-static (a website turned into an app), or the owner asks to upgrade
 ---
 A site's code stays as it was built. Rules reach it at once, but fixes only reach it through an upgrade and a
 Publish. Below the required version, upgrade as your first step without asking (`AGENTS.md`). Nothing reaches visitors until they publish.
@@ -118,6 +118,11 @@ Start with a clean git tree: commit what's there. Never stash: Publish ships the
    account `Menu` with its `header`; in `src/styles/app.css`, `.menu-header-name`, `.menu-header-email` and
    `.menu-item .menu-item-check`. A site that changed its own menu: keep its changes, and only draw the open menu with
    `createPortal(…, document.body)`. Check it in the Preview: both menus open under their button, on a wide and a narrow screen.
+   **Coming from below 0.10.27** (the required version: the owner's own files). Managed files only (`scripts/platform.mjs`,
+   `src/platform/files.ts`, `files-browser.ts`, `video.ts`, `docs/agent/`): the upgrade brings them, and nothing in this
+   site's own code changes. `AGENTS.md`: copy the template's (`cp /tmp/site-template/AGENTS.md AGENTS.md`) and add this
+   site's own rules back at its end, if it had any. Check it: `npm run platform -- files search a` answers (a list, or
+   "no file called").
 9. Check it:
    ```bash
    npm install
@@ -133,6 +138,40 @@ Start with a clean git tree: commit what's there. Never stash: Publish ships the
    - After publishing, they open the admin once with **View as admin** in the dashboard. It's the only way in from now on.
    - Whoever was an owner in the site before is now a normal user, and admins stay. Team members get in by signing up on the app; the owner gives them a role under Users.
 
+## From a website
+`template.json` says `"template": "astro-static"`: the owner turned this website into an app. `npm run platform -- upgrade` can't do
+this (it only upgrades within one template). The website's pages, posts, words, images and look are the owner's and must all come
+through; the app template's own sample pages must not appear. Nothing reaches visitors until they publish.
+1. Commit what's there (never stash). Keep a copy of the website and unzip this template, as in "Steps" step 1:
+   ```bash
+   rm -rf /tmp/site-website /tmp/site-template && mkdir /tmp/site-website /tmp/site-template
+   git archive HEAD | tar -x -C /tmp/site-website
+   unzip -q {{TEMPLATE_ZIP}} -d /tmp/site-template
+   ```
+2. Put the template in place of the website's files, then bring the website back over it from `/tmp/site-website`:
+   ```bash
+   find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .platform ! -name node_modules -exec rm -rf {} +
+   cp -a /tmp/site-template/. .
+   ```
+   - `src/content/` (`site.ts`, the blog), `src/assets/`, `public/`, `src/styles/`: the website's, copied over the template's. Keep
+     the template's own lines in `src/styles/global.css` that its account and dashboard pages use; the website's look wins elsewhere.
+   - `src/pages/`: the website's pages replace the template's of the same path (`index.astro`, `about.astro`, `contact.astro`,
+     `blog/`). Each one gets `export const prerender = true;` in its front matter (this template renders on the server unless a
+     page says so). Delete the template's sample pages the website didn't have (`jobs/` and any other); keep its app pages
+     (`account/`, `dashboard/`, `portal/`, `site-api/`, `checkout/`, `thanks/`, `404.astro`, `500.astro`, `robots.txt.ts`,
+     `sitemap.xml.ts`, `rss.xml.ts`).
+   - `src/components/` and `src/layouts/`: the website's own components come over; where a file has the same name, keep the
+     website's look and the template's code (the account links and scripts in `Base.astro`, `App.astro` as it is).
+   - `src/lib/`: add the website's own files the template doesn't have. `package.json`: add any package the website added that
+     this template doesn't list; keep the template's versions for the rest.
+   - Never copy back the website's `template.json`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `CHANGELOG.md`, `docs/agent/`,
+     `scripts/`, `astro.config.mjs` or `package-lock.json`: they are this template's now.
+3. `npm install`, `npm run platform -- check --from /tmp/site-template` (no difference), `npm run build`, `npm test`. Open the
+   Preview: every page the website had still shows, with its words and look, at the same address.
+4. Commit. Then tell the owner in one plain line that the site is now set up as an app, and do their task.
+If it can't finish: `git reset --hard HEAD && git clean -fd` puts the website back exactly as it was. Do the owner's task only if
+it needs no app feature; otherwise tell them in plain words it didn't finish and that support can help. Never publish a half-moved site.
+
 ## On a developer's own computer
 If `git remote -v` lists `upstream` (the template repository it was cloned from), an upgrade is a merge, not step 1: commit
 everything, `git fetch upstream --tags`, then `git merge "$(git describe --tags --abbrev=0 upstream/main)"` (the newest release, at
@@ -143,6 +182,7 @@ shared history merges once with `--allow-unrelated-histories`. No `upstream` and
 
 ## What each version fixed
 A site below a version has its problems, and these rules can't fix them for it:
+- below 0.10.27: it can't find the files and videos the owner uploaded in the dashboard (`files search`);
 - below 0.10.26: it ships a package with a known security problem (`effect`, through `prisma`);
 - below 0.10.24: no safe helpers for the owner's own Ezypay, Stripe or PayPal account (an app that sells can't let the owner pick);
 - below 0.10.23: it can't upload or play the platform's video;

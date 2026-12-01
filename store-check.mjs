@@ -21,8 +21,8 @@ import {join} from 'node:path';
 const RULES = {
   "kit": {
     "template": "astro-app",
-    "version": "0.10.26",
-    "madeOn": "2026-11-23"
+    "version": "0.10.28",
+    "madeOn": "2026-11-30"
   },
   "versionsUrl": "https://ezystudio.com/api/public/templates/v1/versions",
   "templateFile": "template.json",
@@ -73,8 +73,8 @@ const RULES = {
     "src/platform/db-socket.ts": "10022694ebbaa35ba3a0a7e93d2750c495f31f97fd4253f5cff1483365f63e41",
     "src/platform/db.ts": "a42e931634f011943a68696dd1715a90eef9685525534fa3466f3223de4c5208",
     "src/platform/DemoLogin.astro": "74f890eda0a51cbb426b723ec543cded65a5723245c04875c63764f2560885fe",
-    "src/platform/files-browser.ts": "5ebd6a1f20d500b59efcf1f4fc268f0911823efedc68222f8484d2b59eaf1fad",
-    "src/platform/files.ts": "45c9ca262dad2659418a5ed35a3c04ed2e8d411843981df1b4eba30c78aee25f",
+    "src/platform/files-browser.ts": "b390796a793ae63a9f2805d8443656eba4c1d5aa777bc5258108d0aec285ac41",
+    "src/platform/files.ts": "1ade3aeca9797b21ff9f64ce1bdb3c72e7509573fc99ebee216514ad9dcd0810",
     "src/platform/guards.ts": "dafd2c6be79e2b66ed9cdb7379444f41399cd4e303170a7cf06d11d066dc7b20",
     "src/platform/headers.ts": "ea01c0dbaf8b8e318c9a81ccd8f884c0875a579652e3a94a2e031db6f50546cb",
     "src/platform/idempotency.ts": "5c900d817bee2bbfeccda7b2ff7beb43d936ec92e50e7a0fb16a6a287e47f0ff",
@@ -122,16 +122,16 @@ const RULES = {
     "src/platform/static-page.ts": "489c544220e1992b72b03cec8198b3b90c188d2671d616b262d1b1c571f649b5",
     "src/platform/types.ts": "8bb4f37febb760a29504819f6e2bdafdf89fe05c6ab463967b540912719c17e6",
     "src/platform/video-browser.ts": "89682e85b7d812fd43b4a77d65bc81af5c748d75b661bce739c7a6992027137a",
-    "src/platform/video.ts": "e30c4285ec362e40ab5f94ebc36d1fada69100e22e7b89cf300bf51066fb81d7"
+    "src/platform/video.ts": "e714ff107c9d2363c225fd0cf6897394b6add4c76535abc9ec163e745a05f871"
   },
   "agentInstructions": {
-    "AGENTS.md": "3801b441200f67dcd4ad88eb539687584c667c3f36dc270b84f94d547b8c7af5",
+    "AGENTS.md": "a74d64758ab97ca6089b26da2734bf403122d5ebe2fa227d16c23c90f812759f",
     "CLAUDE.md": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
     "docs/agent/auth.md": "16121c98bbdf702a79405ee52b3ba87037a76b4e4c924a815980003f34f9cd71",
     "docs/agent/background-jobs.md": "468bff990103671ea4189769a46e8fd05275a851a74bdc203d1f3b2e6f7dbfda",
     "docs/agent/cache.md": "4316d3edb70bdae4900dd537179582aa5839780878dd36d6da451af4fd501871",
     "docs/agent/database.md": "a78e91c82d2b79772e776839090a944215f844873bc66d54d37ee61305d02583",
-    "docs/agent/files.md": "153f642a9a76b202bf3e0d8b3766678b098ccca4fd54fc81ba828b4ab5bafcf7",
+    "docs/agent/files.md": "a8fa0530abdff8e1ecb87a2f836072f9bcb70277bff2b2270f086bdec1ee0ff8",
     "docs/agent/orders-and-stock.md": "a0587b32dc8568889c8091215ed167649d730c989a1ee3ffc2c2ee6389e6b0b1",
     "docs/agent/payments-providers.md": "fd85b9d18f0d98a788b8a6e411433e92f57d290bafd4b42f4c97e63f1cb4264e",
     "docs/agent/payments.md": "888631bd0359b4961f12f26422c43c1a257cb5630d2d391230d20b8b47d9afbe",
@@ -146,15 +146,15 @@ const RULES = {
     "docs/agent/site-api.md": "75d3745e2d10bda8146a6d9ddb7893ab09be25a09b456aa5302a090459667bc4",
     "docs/agent/store-apps.md": "5c4cb24ff47abace24ba772fb57ddd924a28e33e83da0fdc3b6e741e2a5f18cd",
     "docs/agent/ui.md": "46f6061e6d82757844ff24d72fe55dba34095ea52a6805182bced5ae705b30fd",
-    "docs/agent/upgrade.md": "3850ec7af1fa34ac14bd68f55ec703daede2d9cfaf1dce79ee353dfc384b550c",
-    "docs/agent/video.md": "ec0e2730eac7f2ba3683bf0528f245de5121367569f3a3a045d1e22934123c09",
+    "docs/agent/upgrade.md": "393014f6e1fb8531b6231687b83a3f908301ef8b70c58a5fc4ef6442d38c047e",
+    "docs/agent/video.md": "72b9ec0ea8e6dc18607af592f1542e1243497fc9c2cd9e3eb567b67f98ebe156",
     "GEMINI.md": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49"
   },
   "managedFiles": {
-    "CHANGELOG.md": "dbdec0a52a629216b30c9d76e80d6d9db23147c2cb92c06f464d2bd3b573f694",
-    "scripts/managed-files.json": "772fc07c96102ac7cb61a4c1f7f1b3f2bd6385b35e2289284e0a2f5b8385baf4",
-    "scripts/platform.mjs": "1ca6f149beb3d1a0f0d28cc2e1b7e50e469ad79d9792bd175823ab194aec08d6",
-    "template.json": "aa8dfb3f9198ff32342ef254c4f213de69217037cbca6ffe718898c2e5f50870"
+    "CHANGELOG.md": "f1be164d1f3937d4049e506a4eea5b7629b477cd4c851144e5a0bc80d4274338",
+    "scripts/managed-files.json": "bfd6ceca9ea6cffb5005acf86b2c99548d6f12b26ac9f1891ad4727ed601b419",
+    "scripts/platform.mjs": "9ab490b75793450fb26b9f18a5c7a84bb5e045037e2b26f11487167c18d7fd57",
+    "template.json": "4846289230e93e6e32bd0fcc48f4377b7e7017af7932601823f1237d4d77e597"
   },
   "developerFiles": [
     "DEVELOPERS.md",
