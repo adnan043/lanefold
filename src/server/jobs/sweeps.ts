@@ -116,13 +116,15 @@ export async function sweepGrace(db: PrismaClient): Promise<{checked: number}> {
 /**
  * Retention of the history tables (DATA-4 / PRIV-8). Each may be set in `background.json` (`old-data-cleanup` data:
  * `activityDays`, `auditDays`, `boardExitDays`; 7 to 3650 days, `keepDays`):
- *  - `activity` (card and board history): 400 days, a year of history plus a margin;
+ *  - `activity` (card and board history): kept as long as its card, board and workspace exist, like Trello (the
+ *    owner's choice, 2026-12-01). No time-based purge unless `activityDays` is set in the job data. It still goes with
+ *    its workspace (account deletion of a solo workspace) and is anonymised when a person deletes their account;
  *  - `audit_events` (security log: actor ids, IP hashes, the workspace audit log): 365 days; the short-window limits
  *    counted in it (invite-token misses, board invite lookups, exports: an hour at most) are never affected;
  *  - `card_board_exits` (only read by a board's delta poll for `rev > since`): 30 days. A tab that has not polled for
  *    a month reloads the board anyway (its delta is far past the change cap), so nothing it needs is gone.
  */
-export const HISTORY_RETENTION = {activityDays: 400, auditDays: 365, boardExitDays: 30} as const;
+export const HISTORY_RETENTION = {activityDays: null, auditDays: 365, boardExitDays: 30} as const;
 
 /**
  * Deletes rows older than `before` from one history table, oldest first, at most MAX_DELETE_BATCHES × DELETE_BATCH a
@@ -314,7 +316,12 @@ export async function cleanupOld(
     if (n < SESSION_BATCH) break;
   }
   // History tables (HISTORY_RETENTION), each bounded like the rest.
-  const activity = await purgeOlderThan('activity', db, cutoff(now, keepDays(d.activityDays, HISTORY_RETENTION.activityDays)));
+  // Card activity is kept for the life of its board (HISTORY_RETENTION.activityDays is null) unless the job data sets
+  // a period: only a valid number turns the purge on.
+  const activity =
+    typeof d.activityDays === 'number' && Number.isFinite(d.activityDays) && d.activityDays > 0
+      ? await purgeOlderThan('activity', db, cutoff(now, keepDays(d.activityDays, 400)))
+      : 0;
   const auditRows = await purgeOlderThan('audit_events', db, cutoff(now, keepDays(d.auditDays, HISTORY_RETENTION.auditDays)));
   const boardExits = await purgeOlderThan('card_board_exits', db, cutoff(now, keepDays(d.boardExitDays, HISTORY_RETENTION.boardExitDays)));
   return {invites, joinLinks, notifications, uploads, sessions, activity, audit: auditRows, boardExits};

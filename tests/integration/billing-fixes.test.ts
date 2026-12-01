@@ -334,16 +334,20 @@ describe.skipIf(!DATABASE_URL)('billing fixes (integration, real Postgres)', () 
     await db.$executeRaw`INSERT INTO audit_events (action, created_at) VALUES ('bf.old', ${old(366)}), ('bf.new', ${old(364)})`;
     await db.$executeRaw`INSERT INTO card_board_exits (workspace_id, board_id, card_id, rev, created_at) VALUES (${w.id}, ${board.id}, 1, 1, ${old(31)}), (${w.id}, ${board.id}, 2, 2, ${old(29)})`;
     const out = await cleanupOld(db, {}, now);
-    expect(out.activity).toBeGreaterThanOrEqual(1);
-    expect(await db.activity.count({where: {kind: 'bf.old'}})).toBe(0);
+    // Card activity is kept for the life of the board by default (like Trello): nothing is purged by age.
+    expect(out.activity).toBe(0);
+    expect(await db.activity.count({where: {kind: 'bf.old'}})).toBe(1);
     expect(await db.activity.count({where: {kind: 'bf.new'}})).toBe(1);
     expect(await db.auditEvent.count({where: {action: 'bf.old'}})).toBe(0);
     expect(await db.auditEvent.count({where: {action: 'bf.new'}})).toBe(1);
     expect(await db.cardBoardExit.count({where: {boardId: board.id}})).toBe(1);
-    // background.json data wins: keep activity 1000 days.
+    // background.json data can still turn a period on: 400 days purges the 401-day row, keeps the rest.
     await db.$executeRaw`INSERT INTO activity (workspace_id, kind, created_at) VALUES (${w.id}, 'bf.kept', ${old(500)})`;
     await cleanupOld(db, {activityDays: 1000}, now);
     expect(await db.activity.count({where: {kind: 'bf.kept'}})).toBe(1);
+    await cleanupOld(db, {activityDays: 400}, now);
+    expect(await db.activity.count({where: {kind: 'bf.old'}})).toBe(0);
+    expect(await db.activity.count({where: {kind: 'bf.new'}})).toBe(1);
   });
 
   /* ------------------------------------------------------------------ deleted workspace (account deletion) */
