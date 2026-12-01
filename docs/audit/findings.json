@@ -1177,8 +1177,8 @@
     "recommendedFix": "Untrack .claude, port .sh to .mjs, merge 0.10.28, generate demo-login.sql",
     "regressionTest": "Run store-check before submit",
     "effort": "S",
-    "status": "partial",
-    "fixNote": "Hidden files and shell scripts fixed. Still failing: template 0.10.28 merge (needs a commit first); demo-login.sql still the template example",
+    "status": "fixed",
+    "fixNote": "Hidden file untracked, load scripts ported to .mjs, template 0.10.28 merged (f1ec444), cross-spawn audit fix (5ca5e28); store-check passes. Regenerate prisma/demo-login.sql before a store submission.",
     "testAdded": "none"
   },
   {

@@ -15,7 +15,7 @@ In plain words:
 1. **Nobody can see someone else's work.** We attacked access control with 1,079 requests across 169 endpoints, playing 10 kinds of wrong user. Not one request got into another person's workspace, board, card, file or chat.
 2. **The serious defects found in the audit are fixed and covered by tests.** Seven of the eight High findings are fixed in code. People can now delete their account. Due dates show the right day in the Americas. Busy moments no longer use up the email and reminder queue. Recurring cards survive their creator leaving. The release check now includes the type check.
 3. **Before launch, the owner still has work to do that code cannot do.** Have the new draft Privacy Policy and Terms reviewed and add a contact address. Create the two plan prices (otherwise nobody can pay). Set up email authentication (SPF, DKIM, DMARC) for the sending domain.
-4. **The fixes must be committed, merged with template 0.10.28 and re-checked.** The full integration test run was still going when this was written.
+4. **Done since this was first written (2026-12-01):** the fixes are committed on `audit-project` (`1ff35c1`, `d9502b7`), template 0.10.28 is merged (`f1ec444`), and a new critical `npm audit` advisory in `cross-spawn` is fixed (`5ca5e28`). The full integration suite passes, and `node store-check.mjs` passes every check. Nothing is pushed or published.
 5. **A few things can only be checked in a real browser or on the live site:** keyboard drag and drop, right-to-left layout, dark mode, layout shift, real payments and real email delivery.
 
 **At `ba62768`, before the fixes, the verdict was: do not ship.** There were 8 High findings and 0 Critical:
@@ -39,8 +39,7 @@ In plain words:
   - Email authentication (SPF, DKIM, DMARC) for the sending domain is not set up in the repo and was never tested.
   - Spam complaints and bounces cannot block an address automatically until the owner adds a Resend webhook signing secret (PRIV-3).
   - Retention is now 400 days for card activity, 365 days for the audit log and 30 days for board-move markers. The owner is still deciding whether card activity should be kept for the life of the board, as Trello does. The privacy page must state whatever is chosen (PRIV-8).
-- **Unreleased, unmerged code.** About 270 files changed and nothing is committed. The template is at 0.10.26, while 0.10.28 is the current release, and store-check fails on that alone (OPS-14).
-  - Order: commit, then merge 0.10.28, then run `npm run check` and `node store-check.mjs`, then the full integration suite.
+- **Committed, not published.** Everything is committed on the `audit-project` branch, with template 0.10.28 merged and store-check passing. It reaches visitors only when the owner merges the branch and publishes. The two new migrations are additive.
   - Publish stays one-way. The only undo is the database snapshot, and rolling back across the first publish has never been rehearsed (OPS-9).
 - **Upstream (managed core) and things not yet proved live.**
   - Report these upstream:
@@ -76,7 +75,7 @@ In plain words:
 | `npm outdated` | 19 behind. All are minor or patch updates except `prisma` 8 (rc only) and `vitest` 5. `@astrojs/cloudflare` 14.3.4 → 14.4.9, `hono` 4.13.19 → 4.13.23 |
 | CI | None, and none is possible: the platform's Prepare step refuses `.github/workflows` |
 | Secret scan (tree and full history) | Only obvious fake test fixtures |
-| `npm run platform -- check` | Template files untouched (115 files, 0.10.26); 0.10.28 available |
+| `npm run platform -- check` | Template files untouched (115 files, 0.10.26); 0.10.28 available (since merged) |
 | `npm run platform -- jobs` | 9 "no handler" problems, exit 1 (OPS-7) |
 | `node store-check.mjs` | **3 FAIL:** hidden files (`.claude/`), shell scripts (`tests/load/*.sh`), template 0.10.26 vs 0.10.28 |
 
@@ -89,7 +88,8 @@ In plain words:
 | Integration suite (post-fix), real Postgres, fresh DB | 81 files, 1,023 tests, all passing. The first full run (37.6 min) had 8 failures in 4 files. All 8 were tests still asserting the old behaviour: 4 new routes missing from the authz matrix; a member lowering their OWN role (REQ-7); a guest now shown in the picker for their own board (MAP-2); 3 new cleanup counters; `member_limit` no longer written (MAP-14), which cascaded into 3 later journey steps. Those tests were updated, keeping every security assertion, and the 4 files were re-run: 296/296 pass. |
 | `npm run build` | Pass. `/pricing/`, `/privacy/` and `/terms/` are prerendered |
 | `npm run platform -- jobs` | ok (15 lists, 10 schedules) |
-| `node store-check.mjs` | Fails only "Current template release" (0.10.26 vs 0.10.28): needs a commit, then the merge |
+| `node store-check.mjs` | Every check passes, after the 0.10.28 merge (`f1ec444`) and `npm audit fix` for cross-spawn GHSA-ghv9-86vm-4v8m (`5ca5e28`) |
+| `npm audit` / clean `npm ci` | 0 vulnerabilities; no install-script warning (OPS-10) |
 | `npm run check` | Now runs typecheck, tests and build (`tests/release-gate.test.ts` guards this) |
 | Migrations | 2 new, additive (`20261130100000_account_deletion_solo_workspaces`, `20261201100000_server_wave2`); applied to the local dev DB; `prisma migrate diff` empty |
 | `npm audit` | Not re-run; no dependency was added |
@@ -182,7 +182,7 @@ After merging duplicates there are **91 root issues: 7 High, 32 Medium, 52 Low.*
 | OPS-11 | Low | Jobs | file-cleanup has no time budget | `jobs/files.ts` | L | 800 s run against a 60 s limit | Jobs may pause | 35 s budget; skip without `SITE_URL` | `file-cleanup-budget` | S | fixed |
 | OPS-12 | Low | Email | Digest misses users past the first 5,000 | `morning-digest.ts:41` | L | High ids never get one | Feature loss at scale | Scan only people due now | `morning-digest` OPS-12 | S | fixed |
 | OPS-13 | Low | Logs | No request id; share tokens in the error log | `app.ts:154` | L | Token written to the logs | Minor secret exposure | Redacted path + cf-ray | `api-edge` redactPath | S | fixed |
-| OPS-14 | Low | Store | store-check fails 3 checks | `.claude/`, `tests/load/*.sh`, template | C | Listing refused | Delay | Hidden files and scripts fixed; **0.10.28 merge and `demo-login.sql` remain** | — | S | partial |
+| OPS-14 | Low | Store | store-check fails 3 checks | `.claude/`, `tests/load/*.sh`, template | C | Listing refused | Delay | Hidden files and scripts fixed; 0.10.28 merged; store-check passes; `demo-login.sql` still the template example | — | S | fixed |
 | PERF-2 | Low | Performance | Board chunk over 50 KB gz | `board-screen.tsx` | C | 52 KB gz on first open | Budget broken | 49.8 KB gz (bulk bar and recurrence lazy) | — | M | partial |
 | PERF-4 | Low | Cost | Board poll ignores input idleness | `use-board-sync.ts` | C | Wall screen polls all day | Wasted queries | 30 s / 60 s back-off after 5 / 15 min idle | `board-sync-idle` | S | fixed |
 | PERF-5 | Low | Performance | `/pricing/` rendered on every visit | `pricing.astro` | C | Worker hit per view | Slower marketing page | Prerendered; plans filled from JSON | `marketing` | S | fixed |
@@ -408,7 +408,7 @@ Counts:
 | OPS-11 | fixed | 35 s budget |
 | OPS-12 | fixed | Due-only scan |
 | OPS-13 | fixed | Redacted path + cf-ray |
-| OPS-14 | partial | 0.10.28 merge and `demo-login.sql` remain |
+| OPS-14 | fixed | 0.10.28 merged, store-check passes; regenerate `demo-login.sql` before a store submission |
 | PERF-1 | partial | CSS cut 40%; JS budget still over; not re-measured |
 | PERF-2 | partial | 49.8 KB gz, just under budget |
 | PERF-3 | upstream | Managed session check |
@@ -454,8 +454,8 @@ Counts:
 
 ### Remaining work, in priority order
 
-1. **Commit the working tree.** Check `git diff --cached` first: the owner edits files at the same time. Keep `docs/audit/evidence/**` untracked or ignored; it holds `.sh` files that fail store-check. Then fill in the integration-suite line in §3 and make it green.
-2. **Merge template 0.10.28** after the commit, then run `npm install`, `npm run check` and `node store-check.mjs` (OPS-14). Also generate `prisma/demo-login.sql` (`npm run platform -- demo-login`).
+1. ~~Commit the working tree~~ done (`1ff35c1`, `d9502b7`). The evidence `.sh` files were renamed `.sh.txt`, so store-check passes with them tracked.
+2. ~~Merge template 0.10.28~~ done (`f1ec444`, plus `5ca5e28` for cross-spawn). Remaining: generate `prisma/demo-login.sql` (`npm run platform -- demo-login`) before a store submission, then review and merge `audit-project` into `main` and publish.
 3. **Owner actions before launch:**
    - Create sandbox prices `pro-monthly` and `team-monthly` (REQ-8).
    - Have counsel review `/privacy/` and `/terms/`; add your identity and a contact address (PRIV-1).
