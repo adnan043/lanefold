@@ -1,0 +1,154 @@
+== /
+HTTP/1.1 200 OK
+Vary: Origin
+cache-control: public, max-age=0, must-revalidate
+content-length: 44224
+content-type: text/html; charset=utf-8
+etag: "5ca2ddf3b6afeed39278ffb8878402f3"
+== /features/
+HTTP/1.1 200 OK
+Vary: Origin
+cache-control: public, max-age=0, must-revalidate
+content-length: 75081
+content-type: text/html; charset=utf-8
+etag: "60c21ee0a6b60a0a9094d1f2d2c31105"
+== /blog/
+HTTP/1.1 200 OK
+Vary: Origin
+cache-control: public, max-age=0, must-revalidate
+content-length: 9964
+content-type: text/html; charset=utf-8
+etag: "1c29be02cc27c143a802a404dca50808"
+== /blog/why-we-built-lanefold/
+HTTP/1.1 200 OK
+Vary: Origin
+cache-control: public, max-age=0, must-revalidate
+content-length: 12243
+content-type: text/html; charset=utf-8
+etag: "bfcd7f1758d3da005d9c8de192399b8d"
+== /pricing/
+HTTP/1.1 200 OK
+Vary: Origin
+cache-control: private, no-store
+content-type: text/html
+== /app/
+HTTP/1.1 200 OK
+Vary: Origin
+cache-control: private, no-store
+content-type: text/html
+== /dashboard/
+HTTP/1.1 200 OK
+Vary: Origin
+cache-control: private, no-store
+content-type: text/html
+== /account/login/
+HTTP/1.1 200 OK
+Vary: Origin
+cache-control: public, max-age=0, must-revalidate
+content-length: 16694
+content-type: text/html; charset=utf-8
+etag: "b7e70733377840bafc88146e8a29f9cc"
+== /sitemap.xml
+HTTP/1.1 200 OK
+Vary: Origin
+cache-control: public, max-age=3600
+content-length: 919
+content-type: application/xml; charset=utf-8
+== /robots.txt
+HTTP/1.1 200 OK
+Vary: Origin
+cache-control: public, max-age=0, must-revalidate
+content-length: 100
+content-type: text/plain; charset=utf-8
+etag: "f3e9d7576b7a3bd57f27d5d2ce874e34"
+== /rss.xml
+HTTP/1.1 200 OK
+Vary: Origin
+cache-control: public, max-age=0, must-revalidate
+content-length: 2807
+content-type: application/xml
+etag: "d7499f054d8d57557f30ebf7a386ba52"
+== /_astro/client.Bl1osGRA.js
+HTTP/1.1 200 OK
+Vary: Origin
+cache-control: public, max-age=31536000, immutable
+content-length: 209144
+content-type: text/javascript; charset=utf-8
+etag: "80e8929eea91c4bde4fcc838d776b025"
+== /_astro/App.DGH4k9lc.css
+HTTP/1.1 200 OK
+Vary: Origin
+cache-control: public, max-age=31536000, immutable
+content-length: 68323
+content-type: text/css; charset=utf-8
+etag: "dc59444e0dde68164a2e3f539dea6de3"
+== /_astro/inter-latin-wght-normal.Dx4kXJAl.woff2
+HTTP/1.1 200 OK
+Vary: Origin
+cache-control: public, max-age=31536000, immutable
+content-length: 48256
+content-type: font/woff2
+etag: "4c0f035f22a0f89509e20cbb2c22dd87"
+== /fonts/noto-sans-thai.woff2
+HTTP/1.1 200 OK
+Vary: Origin
+cache-control: public, max-age=31536000, immutable
+content-length: 26924
+content-type: font/woff2
+etag: "c88b06222b3ad2769cf625aa93878c88"
+== /logo.svg
+HTTP/1.1 200 OK
+Vary: Origin
+cache-control: public, max-age=86400, stale-while-revalidate=604800
+content-length: 697
+content-type: image/svg+xml
+etag: "f3c83ff61b1ce5888036e83068634608"
+== /favicon.svg
+HTTP/1.1 200 OK
+Vary: Origin
+cache-control: public, max-age=86400, stale-while-revalidate=604800
+content-length: 697
+content-type: image/svg+xml
+etag: "2824b0a44f77928cdeb78c69d604f407"
+== /icons/icon-192.png
+HTTP/1.1 200 OK
+Vary: Origin
+cache-control: public, max-age=86400, stale-while-revalidate=604800
+content-length: 4991
+content-type: image/png
+etag: "836eb99eb2bb35b56a6eebc480543fd9"
+== /images/og-lanefold.png
+HTTP/1.1 200 OK
+Vary: Origin
+cache-control: public, max-age=0, must-revalidate
+content-length: 18490
+content-type: image/png
+etag: "4eeee7351b20a3bff57b5d09b5a7ada6"
+== /manifest.webmanifest
+HTTP/1.1 200 OK
+Vary: Origin
+cache-control: public, max-age=0, must-revalidate
+content-length: 663
+content-type: application/manifest+json
+etag: "426d871ac0499eee361ab0246fad4caf"
+== /site-api/me
+HTTP/1.1 200 OK
+Vary: Origin
+cache-control: private, no-store
+content-length: 337
+content-type: application/json
+== /site-api/health
+HTTP/1.1 200 OK
+Vary: Origin
+content-length: 71
+content-type: application/json
+== /b/nonexistenttoken0000000000/
+HTTP/1.1 404 OK
+Vary: Origin
+cache-control: private, no-cache
+content-type: text/html
+== /nope/
+HTTP/1.1 404 Not Found
+Vary: Origin
+cache-control: private, no-store
+content-type: text/html

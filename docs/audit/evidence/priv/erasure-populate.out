@@ -1,0 +1,47 @@
+200 GET /auth/me
+200 GET /auth/me
+201 POST /workspaces
+201 POST /workspaces/35/invites
+201 POST /invites/accept
+201 POST /workspaces/35/invites
+201 POST /workspaces/35/boards
+201 POST /boards/23/lanes
+201 POST /lanes/46/cards
+404 PUT /cards/undefined/members/59
+   {"error":"not_found","message":"No such card."}
+404 PUT /cards/undefined/watch
+   {"error":"not_found","message":"No such card."}
+404 POST /cards/undefined/comments
+   {"error":"not_found","message":"No such card."}
+404 POST /cards/undefined/comments
+   {"error":"not_found","message":"No such card."}
+404 PUT /comments/undefined/reactions
+   {"error":"not_found","message":"No such comment."}
+200 PUT /boards/23/star
+422 POST /boards/23/saved-filters
+   {"error":"invalid_input","message":"That filter has fields Lanefold does not know.","fields":{"filter":"That filter has fields Lanefold does not know.","scope":"Share with the board, or keep it privat
+200 PUT /lanes/46/prefs
+422 PUT /cards/undefined/recurrence
+   {"error":"invalid_input","message":"Use a whole number from 1 to 99.","fields":{"interval":"Use a whole number from 1 to 99.","startOn":"Use a date like 2026-12-31."},"fieldCodes":{"interval":"invalid
+404 POST /cards/undefined/save-template
+   {"error":"not_found","message":"No such card."}
+422 POST /boards/23/flows
+   {"error":"invalid_input","message":"Pick when the flow runs.","fields":{"trigger":"Pick when the flow runs.","actions.0":"Pick what to do."},"fieldCodes":{"trigger":"invalid","actions.0":"invalid"}}
+201 POST /workspaces/35/invites
+201 POST /workspaces/35/join-links
+201 POST /workspaces/35/conversations
+201 POST /conversations/38/messages
+201 POST /conversations/38/messages
+200 PUT /messages/2006/reactions
+200 PUT /conversations/38/mute
+200 PATCH /notification-email
+200 PATCH /morning-digest
+200 PATCH /preferences
+201 POST /workspaces/35/boards
+200 POST /boards/24/access-request
+200 GET /boards/23/export.json
+404 POST /cards/undefined/attachments/link
+   {"error":"not_found","message":"No such card."}
+422 POST /cards/undefined/attachments/upload
+   {"error":"invalid_input","message":"That kind of file cannot be attached. Pick an image, PDF or document.","fields":{"file":"That kind of file cannot be attached. Pick an image, PDF or document."},"fi
+{"run":"164336","delId":59,"ownId":58,"W":35,"B":23,"PB":24,"L":46,"DM":38,"MSG":"2005","OM":"2006","DEL":"priv-del-164336@audit.example.com","OWNER":"priv-owner-164336@audit.example.com"}

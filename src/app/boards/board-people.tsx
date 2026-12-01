@@ -6,7 +6,11 @@ import {Avatar, ErrorNote, SearchInput} from '../../portal/ui';
 import {Popover} from '../../portal/ui/popover';
 import {call} from '../api';
 import {useDebounced} from '../chat/api';
-import './board-people.css';
+import boardPeopleCss from './board-people.css?url';
+import {loadStyles} from '../styles';
+
+// This module's CSS loads with its chunk, not in the /app host page (styles.ts).
+void loadStyles(boardPeopleCss);
 
 export type BoardPerson = {id: number; name: string; role: 'admin' | 'member' | 'viewer'};
 

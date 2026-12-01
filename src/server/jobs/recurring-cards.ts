@@ -1,6 +1,7 @@
 import {generateKeyBetween} from 'fractional-indexing';
 
 import {Prisma, type PrismaClient} from '../../generated/prisma/client';
+import {bumpRevIfLive} from '../board-rev';
 import {isFrequency, nextAfter, type RepeatRule} from '../../lib/recurrence';
 import {reserveCardNumbers} from '../card-number';
 import {frozenWorkspaces, MAX_CARDS_PER_LANE} from '../entitlements';
@@ -75,10 +76,13 @@ export async function runRecurringCards(db: PrismaClient, now: Date = new Date()
 /** `frozen`: the card's workspace makes nothing today (read-only plan, or gone), checked for the whole page up front. */
 async function runOne(db: PrismaClient, cardId: number, due: string, today: string, frozen: boolean): Promise<'created' | 'skipped' | 'disabled'> {
   return db.$transaction(async tx => {
+    // `created_by` is the activity's actor only while that person still exists: a rule whose creator deleted their
+    // account keeps running with no actor (the FK is ON DELETE SET NULL; the join also covers an id left from before it).
     const locked = await tx.$queryRaw<
       {frequency: string; interval_count: number; anchor_on: Date; ends_on: Date | null; created_by: number | null}[]
-    >`SELECT frequency, interval_count, anchor_on, ends_on, created_by FROM card_recurrences
-      WHERE card_id = ${cardId} AND enabled AND next_run_on = ${dayDate(due)}::date FOR UPDATE`;
+    >`SELECT r.frequency, r.interval_count, r.anchor_on, r.ends_on, u.id AS created_by
+      FROM card_recurrences r LEFT JOIN users u ON u.id = r.created_by
+      WHERE r.card_id = ${cardId} AND r.enabled AND r.next_run_on = ${dayDate(due)}::date FOR UPDATE OF r`;
     const row = locked[0];
     if (!row) return 'skipped'; // another run already moved it on
     const rule: RepeatRule | null = isFrequency(row.frequency)
@@ -115,7 +119,7 @@ async function runOne(db: PrismaClient, cardId: number, due: string, today: stri
     const made = await tx.card.findFirst({where: {boardId: src.boardId, importId: RECURRING_KEY, externalId: key}, select: {id: true}});
     if (made) return settle(true);
 
-    const rev = await bumpRev(tx, src.boardId, src.workspaceId);
+    const rev = await bumpRevIfLive(tx, src.boardId, src.workspaceId);
     if (rev === null) return settle(false, true);
     const room = await tx.$queryRaw<{id: number}[]>`
       UPDATE lanes SET card_count = card_count + 1, updated_rev = ${rev}
@@ -154,8 +158,4 @@ async function runOne(db: PrismaClient, cardId: number, due: string, today: stri
   });
 }
 
-/** `boards.rev + 1`, row-locked (the same statement as the routes; null when the board is gone). */
-async function bumpRev(tx: Tx, boardId: number, workspaceId: number): Promise<bigint | null> {
-  const rows = await tx.$queryRaw<{rev: bigint}[]>`UPDATE boards SET rev = rev + 1, updated_at = now() WHERE id = ${boardId} AND workspace_id = ${workspaceId} RETURNING rev`;
-  return rows[0]?.rev ?? null;
-}
+

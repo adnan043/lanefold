@@ -11,7 +11,12 @@ import {conversationQuery, conversationsQuery, type ConversationT, usePulse} fro
 import {RegionBoundary} from '../region-boundary';
 import {ConversationView, conversationTitle} from './conversation-view';
 import {NewConversationModal} from './new-conversation';
-import './chat.css';
+import {chatSearch, parseChatSearch} from './search';
+import chatCss from './chat.css?url';
+import {loadStyles} from '../styles';
+
+// This module's CSS loads with its chunk, not in the /app host page (styles.ts).
+void loadStyles(chatCss);
 
 /** The row's leading mark: initials for a DM (the person) or a group (its name), an icon for a channel or a board. */
 function ConversationMark({c, title}: {c: ConversationT; title: string}) {
@@ -28,7 +33,7 @@ function ConversationLink({c, selected, unread}: {c: ConversationT; selected: bo
   const title = conversationTitle(c, t);
   return (
     <li>
-      <Link to="/chat" search={{c: c.id} as never} className="chat-conv" aria-current={selected ? 'page' : undefined} data-unread={unread > 0 && !c.muted ? '' : undefined}>
+      <Link to="/chat" search={chatSearch(c.id)} className="chat-conv" aria-current={selected ? 'page' : undefined} data-unread={unread > 0 && !c.muted ? '' : undefined}>
         <ConversationMark c={c} title={title} />
         <span className="chat-conv-name"><bdi>{title}</bdi></span>
         {c.muted && <Icon name="bell-off" size={14} />}
@@ -49,7 +54,7 @@ export function Chat() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const {current, setCurrentId, pending: workspacePending} = useWorkspace();
-  const {c: selectedId} = useSearch({strict: false}) as {c?: number};
+  const {c: selectedId} = parseChatSearch(useSearch({strict: false}));
   const workspaceId = current?.id ?? 0;
   const list = useQuery({...conversationsQuery(workspaceId), enabled: workspaceId > 0});
   const pulse = usePulse(true);
@@ -80,7 +85,7 @@ export function Chat() {
     mutationFn: () => call<{conversation: ConversationT}>('POST', `/workspaces/${workspaceId}/conversations`, {kind: 'channel', name: 'general'}),
     onSuccess: async ({conversation}) => {
       await queryClient.invalidateQueries({queryKey: ['chat', 'conversations', workspaceId]});
-      void navigate({to: '/chat', search: {c: conversation.id} as never, replace: true});
+      void navigate({to: '/chat', search: chatSearch(conversation.id), replace: true});
     },
   });
   const noChannels = !!items && !items.some(c => c.kind === 'channel');
@@ -106,7 +111,7 @@ export function Chat() {
     if (selected || !items || items.length === 0 || selectedId) return;
     if (window.matchMedia('(min-width: 721px)').matches) {
       const first = items.find(c => c.kind === 'channel') ?? items[0]!;
-      void navigate({to: '/chat', search: {c: first.id} as never, replace: true});
+      void navigate({to: '/chat', search: chatSearch(first.id), replace: true});
     }
   }, [selected, items, selectedId, navigate]);
 
@@ -181,7 +186,7 @@ export function Chat() {
                 }
                 // Enter opens the first match as listed (channels, direct, groups, then boards), never mid-composition.
                 const first = channels[0] ?? direct[0] ?? groups[0] ?? boards[0];
-                if (event.key === 'Enter' && !event.nativeEvent.isComposing && first) void navigate({to: '/chat', search: {c: first.id} as never});
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing && first) void navigate({to: '/chat', search: chatSearch(first.id)});
               }}
             />
           </div>
@@ -214,7 +219,7 @@ export function Chat() {
             conversation={selected}
             workspaceId={workspaceId}
             role={current.role}
-            onBack={() => void navigate({to: '/chat', search: {} as never})}
+            onBack={() => void navigate({to: '/chat', search: chatSearch()})}
           />
           </RegionBoundary>
         ) : (
@@ -229,7 +234,7 @@ export function Chat() {
         open={creating !== false}
         initialKind={creating || undefined}
         onClose={() => setCreating(false)}
-        onCreated={c => void navigate({to: '/chat', search: {c: c.id} as never})}
+        onCreated={c => void navigate({to: '/chat', search: chatSearch(c.id)})}
       />
     </div>
   );

@@ -8,9 +8,12 @@ import {useT} from '../i18n';
 import {Button, buttonClass, EmptyState, LoadingBlock} from '../portal/ui';
 import {isChunkLoadError, safeErrorLabel} from './polish';
 import {todayISO} from '../portal/ui/date';
+import {parseChatSearch} from './chat/search';
 import {myDayQuery} from './my-day/queries';
 import {boardQuery, boardsQuery, workspacesQuery} from './queries';
 import {NotFoundScreen, Root} from './shell';
+import {BoardSkeleton} from './boards/polish';
+import {withStyles} from './styles';
 import {remembered} from './workspace';
 
 /**
@@ -96,7 +99,7 @@ const boardsRoute = createRoute({
     const id = (await workspaces)?.[0]?.id;
     if (id) await warm(queryClient.ensureInfiniteQueryData(boardsQuery(id)));
   },
-  component: lazyRouteComponent(() => import('./boards/board-list'), 'BoardList'),
+  component: lazyRouteComponent(withStyles(() => import('./boards/board-list')), 'BoardList'),
 });
 
 const boardRoute = createRoute({
@@ -104,7 +107,9 @@ const boardRoute = createRoute({
   path: '/b/$boardId',
   staticData: {title: 'nav.board'},
   loader: ({context: {queryClient}, params}) => warm(queryClient.ensureQueryData(boardQuery(Number(params.boardId)))),
-  component: lazyRouteComponent(() => import('./boards/board-screen'), 'BoardScreen'),
+  // While the board chunk loads: the same skeleton the screen shows (its CSS is in design.css), so nothing shifts.
+  pendingComponent: BoardSkeleton,
+  component: lazyRouteComponent(withStyles(() => import('./boards/board-screen')), 'BoardScreen'),
 });
 
 /** The card slide-over: a child of the board, so the board stays mounted (and draggable) behind it. */
@@ -117,7 +122,7 @@ const cardRoute = createRoute({
     // use-card (upload + board-sync code) stays out of the entry chunk: it loads with the panel.
     void import('./cards/use-card').then(m => queryClient.prefetchQuery(m.cardDetailQuery(Number(params.cardId)))).catch(() => undefined);
   },
-  component: lazyRouteComponent(() => import('./cards/card-panel'), 'CardPanel'),
+  component: lazyRouteComponent(withStyles(() => import('./cards/card-panel')), 'CardPanel'),
 });
 
 const myDayRoute = createRoute({
@@ -125,35 +130,32 @@ const myDayRoute = createRoute({
   path: '/my-day',
   staticData: {title: 'nav.myDay'},
   loader: ({context: {queryClient}}) => warm(queryClient.ensureQueryData(myDayQuery(todayISO()))),
-  component: lazyRouteComponent(() => import('./my-day/my-day'), 'MyDay'),
+  component: lazyRouteComponent(withStyles(() => import('./my-day/my-day')), 'MyDay'),
 });
 const chatRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/chat',
   staticData: {title: 'nav.chat'},
-  validateSearch: (search: Record<string, unknown>): {c?: number} => {
-    const c = Number(search.c);
-    return Number.isSafeInteger(c) && c > 0 ? {c} : {};
-  },
-  component: lazyRouteComponent(() => import('./chat/chat-screen'), 'Chat'),
+  validateSearch: parseChatSearch,
+  component: lazyRouteComponent(withStyles(() => import('./chat/chat-screen')), 'Chat'),
 });
 const membersRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/members',
   staticData: {title: 'nav.members'},
-  component: lazyRouteComponent(() => import('./members/members-screen'), 'Members'),
+  component: lazyRouteComponent(withStyles(() => import('./members/members-screen')), 'Members'),
 });
 const joinRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/join/$token',
   staticData: {title: 'nav.join'},
-  component: lazyRouteComponent(() => import('./members/join-screen'), 'JoinWorkspace'),
+  component: lazyRouteComponent(withStyles(() => import('./members/join-screen')), 'JoinWorkspace'),
 });
 const onboardingRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/onboarding',
   staticData: {title: 'nav.onboarding'},
-  component: lazyRouteComponent(() => import('./onboarding'), 'Onboarding'),
+  component: lazyRouteComponent(withStyles(() => import('./onboarding')), 'Onboarding'),
 });
 
 /** A route screen inside its own region boundary (keeps the lazy component's `preload`). */
@@ -166,7 +168,7 @@ function withRegion(region: string, Screen: any) {
   return Object.assign(Wrapped, {preload: Screen.preload});
 }
 const settingsRoute = (path: string, title: string, load: () => Promise<any>, name: string) =>
-  createRoute({getParentRoute: () => rootRoute, path, staticData: {title}, component: withRegion('settings', lazyRouteComponent(load, name))});
+  createRoute({getParentRoute: () => rootRoute, path, staticData: {title}, component: withRegion('settings', lazyRouteComponent(withStyles(load), name))});
 const settingsAppearanceRoute = settingsRoute('/settings/appearance', 'nav.appearance', () => import('./settings/appearance'), 'Appearance');
 const settingsLanguageRoute = settingsRoute('/settings/language', 'nav.language', () => import('./settings/language'), 'Language');
 const settingsWorkspaceRoute = settingsRoute('/settings/workspace', 'nav.workspaceSettings', () => import('./settings/workspace'), 'WorkspaceSettings');

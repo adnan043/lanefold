@@ -80,8 +80,19 @@ export async function syncBoardNow(queryClient: QueryClient, boardId: number) {
 
 const BASE_MS = 5000;
 const MAX_MS = 60_000;
-/** Quiet board: after ~1 min of unchanged polls ask every 10 s, after ~5 min every 15 s (halves the idle cost). Any change or wake-up resets it. */
-export const idleBaseMs = (idlePolls: number) => (idlePolls >= 40 ? 15_000 : idlePolls >= 12 ? 10_000 : BASE_MS);
+const MINUTE = 60_000;
+/**
+ * The poll interval before error backoff. Quiet board: after ~1 min of unchanged polls every 10 s, after ~5 min every
+ * 15 s. Nobody at the screen (no pointer, key, wheel or touch input): every 30 s after 5 min, every 60 s after 15 min,
+ * even while others keep the board busy (a wall screen). The slower of the two wins; input or a change resets them.
+ */
+export function idleBaseMs(idlePolls: number, inputIdleMs = 0): number {
+  const quiet = idlePolls >= 40 ? 15_000 : idlePolls >= 12 ? 10_000 : BASE_MS;
+  const away = inputIdleMs >= 15 * MINUTE ? 60_000 : inputIdleMs >= 5 * MINUTE ? 30_000 : 0;
+  return Math.max(quiet, away);
+}
+/** Input that ends an away spell at once when the poll had slowed down for it. */
+const INPUT_EVENTS = ['pointerdown', 'keydown', 'pointermove', 'wheel', 'touchstart'] as const;
 
 export function useBoardSync(boardId: number) {
   const queryClient = useQueryClient();
@@ -92,13 +103,14 @@ export function useBoardSync(boardId: number) {
     let failures = 0;
     let running = false;
     let idle = 0;
+    let lastInput = Date.now();
     /** When the last poll started: a wake right after it (visibilitychange then focus, or focus from devtools) is skipped. */
     let lastRun = 0;
 
     const schedule = () => {
       if (stopped) return;
       window.clearTimeout(timer);
-      const delay = Math.min(MAX_MS, idleBaseMs(idle) * 2 ** failures) + Math.random() * 1000;
+      const delay = Math.min(MAX_MS, idleBaseMs(idle, Date.now() - lastInput) * 2 ** failures) + Math.random() * 1000;
       timer = window.setTimeout(tick, delay);
     };
 
@@ -152,14 +164,22 @@ export function useBoardSync(boardId: number) {
       idle = 0;
       void tick();
     };
+    // Back at the screen after an away spell (the poll had slowed for it): check at once, then the normal pace.
+    const onInput = () => {
+      const away = Date.now() - lastInput >= 5 * MINUTE;
+      lastInput = Date.now();
+      if (away) wake();
+    };
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('focus', wake);
+    for (const name of INPUT_EVENTS) window.addEventListener(name, onInput, {passive: true});
     schedule();
     return () => {
       stopped = true;
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', wake);
       window.removeEventListener('focus', wake);
+      for (const name of INPUT_EVENTS) window.removeEventListener(name, onInput);
     };
   }, [boardId, queryClient]);
 }

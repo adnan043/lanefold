@@ -35,9 +35,14 @@ import {
   joinLinksQuery,
   membersListQuery,
 } from "./queries";
-import "./members.css";
+import membersCss from './members.css?url';
+import { ownRoleChoices, ROLES } from "./role-logic";
+import {loadStyles} from '../styles';
 
-const ROLES = ["viewer", "member", "admin"] as const;
+// This module's CSS loads with its chunk, not in the /app host page (styles.ts).
+void loadStyles(membersCss);
+
+
 
 /** `/app/members`: the directory, roles, join links and invites. The server decides what each person may do (`canManage`); this only shows it. */
 export function Members() {
@@ -91,6 +96,29 @@ export function Members() {
       throw new Error(errorMessage(error));
     }
   };
+
+  /** Your own role, lowered after a confirm (you cannot raise it again yourself). */
+  const lowerOwnRole = (member: MemberT, role: string) =>
+    void confirm({
+      title: t("members.lowerTitle", { role: t(`members.role.${role as "member"}`) }),
+      body: t("members.lowerBody"),
+      confirmLabel: t("members.lowerConfirm"),
+      pendingLabel: t("members.lowering"),
+      action: async () => {
+        setRowBusy(member.userId, true);
+        try {
+          await localized(() =>
+            call("PATCH", `/workspaces/${workspaceId}/members/${member.userId}`, { role }),
+          );
+          await Promise.all([
+            refresh("members"),
+            queryClient.invalidateQueries({ queryKey: ["workspaces"] }),
+          ]);
+        } finally {
+          setRowBusy(member.userId, false);
+        }
+      },
+    }).then((ok) => ok && toast.success(t("members.roleChanged")));
 
   const changeRole = useMutation({
     mutationFn: ({ userId, role }: { userId: number; role: string }) =>
@@ -181,7 +209,20 @@ export function Members() {
       header: t("members.col.role"),
       width: "shrink",
       cell: (m) =>
-        m.canManage && m.role !== "owner" ? (
+        m.isMe && ownRoleChoices(m.role).length > 1 ? (
+          <Select
+            aria-label={t("members.changeOwnRole")}
+            value={m.role}
+            disabled={isBusy(m.userId)}
+            options={ownRoleChoices(m.role).map((r) => ({
+              value: r,
+              label: t(`members.role.${r as "member"}`),
+            }))}
+            onChange={(event) => {
+              if (event.target.value !== m.role) lowerOwnRole(m, event.target.value);
+            }}
+          />
+        ) : m.canManage && m.role !== "owner" ? (
           <Select
             aria-label={t("members.changeRoleFor", {
               name: m.name ?? t("chat.deletedUser"),

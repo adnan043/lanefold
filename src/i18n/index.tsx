@@ -3,7 +3,7 @@ import {createContext, type ReactNode, useCallback, useContext, useEffect, useMe
 import '../styles/i18n.css';
 import {EN, type MessageKey, type Messages, type Params, lookup, translate} from './core';
 import {errorText, type ErrorLike, fieldErrorTexts} from './errors';
-import {browserTimezone, type FormatContext, formatDate, formatDateTime, formatNumber, formatRelative} from './format';
+import {browserTimezone, type FormatContext, formatDate, formatDateTime, formatDay, formatNumber, formatRelative} from './format';
 import {DEFAULT_LOCALE, dirOf, isLocale, langClass, LOCALES, type LocaleCode} from './locales';
 import {LOCALE_COOKIE, readLocaleCookie, resolveLocale} from './resolve';
 
@@ -65,6 +65,8 @@ interface I18nValue {
   firstDayOfWeek: number;
   formatDate: (value: Date | string | number, options?: Intl.DateTimeFormatOptions) => string;
   formatDateTime: (value: Date | string | number) => string;
+  /** A date-only `YYYY-MM-DD` (due, start, custom date) as that calendar day in every time zone. */
+  formatDay: (iso: string, options?: Intl.DateTimeFormatOptions) => string;
   formatRelative: (value: Date | string | number) => string;
   formatNumber: (value: number, options?: Intl.NumberFormatOptions) => string;
   /** A server error in words, in this language. */
@@ -147,6 +149,7 @@ export function I18nProvider({settings, children}: {settings: UserLocaleSettings
       firstDayOfWeek,
       formatDate: (v, options) => formatDate(ctx, v, options),
       formatDateTime: v => formatDateTime(ctx, v),
+      formatDay: (iso, options) => formatDay(ctx, iso, options),
       formatRelative: v => formatRelative(ctx, v),
       formatNumber: (v, options) => formatNumber(ctx, v, options),
       errorMessage: error => errorText(has, error as ErrorLike),

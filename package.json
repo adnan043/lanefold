@@ -1,6 +1,6 @@
 {
   "name": "site-app",
-  "version": "0.10.26",
+  "version": "0.10.28",
   "private": true,
   "type": "module",
   "engines": {
@@ -15,7 +15,7 @@
     "studio": "prisma studio --browser none --port 5555",
     "platform": "node scripts/platform.mjs",
     "seed:demo": "node --env-file-if-exists=.env scripts/seed-demo.ts",
-    "check": "npm test && npm run build",
+    "check": "npm run typecheck && npm test && npm run build",
     "setup": "node scripts/platform.mjs setup",
     "db:migrate": "prisma migrate deploy",
     "db:seed": "prisma db seed",
@@ -62,7 +62,7 @@
   "allowScripts": {
     "esbuild@0.28.2": true,
     "prisma@7.10.1": true,
-    "workerd@1.20261006.1": true,
+    "workerd@1.20261101.1": true,
     "@prisma/engines@7.10.1": true,
     "fsevents": false
   },

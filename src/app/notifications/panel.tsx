@@ -19,6 +19,7 @@ import {
 import { Popover } from "../../portal/ui/popover";
 import { call } from "../api";
 import {useWriteCooldown} from '../write-cooldown';
+import {chatSearch} from '../chat/search';
 import type { NotificationT } from "./bell";
 import "./bell.css";
 
@@ -94,7 +95,7 @@ export default function NotificationPanel({
     setOpen(false);
     if (n.kind === "digest") void navigate({ to: "/my-day" });
     else if (n.conversationId)
-      void navigate({ to: "/chat", search: { c: n.conversationId } as never });
+      void navigate({ to: "/chat", search: chatSearch(n.conversationId) });
     else if (n.boardId && n.cardId)
       void navigate({
         to: "/b/$boardId/c/$cardId",

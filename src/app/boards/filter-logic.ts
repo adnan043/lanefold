@@ -1,5 +1,6 @@
 import type {CardT, LaneT} from '../api';
 import {parseISODate} from '../../portal/ui/date';
+import {isOverdue} from '../due';
 
 /** Pure logic of the board filter panel: no React, no network (tests/board-filter.test.ts). Same shape as a saved filter. */
 export const DUE_OPTIONS = ['none', 'overdue', 'day', 'week', 'month'] as const;
@@ -50,13 +51,13 @@ export const isActive = (f: BoardFilter) => activeCount(f) > 0;
 /** A date `days` after `now`, as YYYY-MM-DD. */
 const plusDays = (now: Date, days: number) => localISODate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + days));
 
-/** Does one due option fit the card? overdue = before today and not completed; day = today or tomorrow; week = next 7 days; month = next 30 days. */
+/** Does one due option fit the card? overdue = past its due time (or before today when date-only) and not completed; day = today or tomorrow; week = next 7 days; month = next 30 days. */
 function fitsDue(card: CardT, due: DueOption, now: Date): boolean {
   const date = card.dueDate;
   if (due === 'none') return date === null;
   if (date === null) return false;
   const today = localISODate(now);
-  if (due === 'overdue') return date < today && !card.completed;
+  if (due === 'overdue') return isOverdue(card, now);
   return date >= today && date <= plusDays(now, due === 'day' ? 1 : due === 'week' ? 7 : 30);
 }
 

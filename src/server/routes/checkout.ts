@@ -20,7 +20,7 @@ import {
   type PaymentEventInfo,
 } from '../../platform/payments';
 import {ipLimited, softLimited} from '../soft-limit';
-import {membership} from '../workspaces';
+import {membership, ROLE_RANK} from '../workspaces';
 import {applyWorkspacePlan, paymentHooks, recordMembership} from '../payments-hooks';
 
 /**
@@ -285,9 +285,10 @@ const memberSelect = {
 } as const;
 
 /**
- * The member's own rows: bought signed in, or with their VERIFIED address, plus the plans of every workspace the
- * visitor CURRENTLY owns or administers (the buyer may have left; the owner must still see and stop the billing).
- * An archived workspace counts for its owner only (it is closed to everyone else).
+ * The member's own rows: bought signed in (a workspace's plan too, WHATEVER their role there now: MAP-1, a buyer who
+ * was removed or demoted still pays for it and must be able to see and stop it), or with their VERIFIED address, plus
+ * the plans of every workspace the visitor CURRENTLY owns or administers (the buyer may have left; the owner must still
+ * see and stop the billing). An archived workspace counts for its owner only (it is closed to everyone else).
  */
 async function visibleTo(db: PrismaClient, viewer: Viewer) {
   return (await visibility(db, viewer)).where;
@@ -305,9 +306,8 @@ async function visibility(db: PrismaClient, viewer: Viewer) {
   const roles = new Map(shown.map(row => [row.workspaceId, row.role] as const));
   const where = {
     OR: [
-      // Own rows of a workspace's plan only while still an admin or owner there (the cancel route's rule): the
-      // workspace clause below covers those; a removed or demoted buyer sees (and can stop) nothing of it.
-      {userId: viewer.id!, workspaceId: null},
+      // Every row the viewer bought, a workspace's plan included: their card pays for it (MAP-1).
+      {userId: viewer.id!},
       ...(viewer.email && viewer.emailVerified ? [{email: viewer.email.toLowerCase(), workspaceId: null}] : []),
       ...(workspaceIds.length ? [{workspaceId: {in: workspaceIds}}] : []),
     ],
@@ -316,13 +316,13 @@ async function visibility(db: PrismaClient, viewer: Viewer) {
 }
 
 /**
- * The cancel route's rule, for a row `visibility` showed: a workspace's plan is cancelled by its owner, or by the
- * buyer while still an admin there; the viewer's own rows of no workspace always.
+ * The cancel route's rule, for a row `visibility` showed: a workspace's plan is cancelled by its owner, or by its
+ * buyer (whatever their role now: they pay for it); the viewer's own rows of no workspace always. Another admin who
+ * did not buy it only sees it (the owner is king).
  */
 const mayCancel = (row: {workspaceId: number | null; userId: number | null}, roles: Map<number, string>, viewerId: number) => {
-  if (row.workspaceId === null) return true;
-  const role = roles.get(row.workspaceId);
-  return role === 'owner' || (role === 'admin' && row.userId === viewerId);
+  if (row.workspaceId === null || row.userId === viewerId) return true;
+  return roles.get(row.workspaceId) === 'owner';
 };
 
 const cancelBody = validator('json', value => ({atPeriodEnd: (value as {atPeriodEnd?: unknown})?.atPeriodEnd !== false}));
@@ -355,22 +355,27 @@ export const membershipRoutes = new Hono()
       select: {subscriptionId: true, mode: true, workspaceId: true, userId: true},
     });
     if (!mine) return c.json(problem('not_found', 'No such membership.'), 404);
-    // A workspace's plan is cancelled by its owner, or by the buyer while still an admin there. Another admin
-    // (who can see the plan) must not end what the owner pays for: the owner is king.
+    // A workspace's plan is cancelled by its owner, or by its buyer whatever their role there now (MAP-1: a removed or
+    // demoted buyer must be able to stop their own card). Another admin (who can see the plan) must not end what
+    // someone else pays for: the owner is king.
+    let atPeriodEnd = c.req.valid('json').atPeriodEnd;
     if (mine.workspaceId) {
       const member = await membership(c.var.db, mine.workspaceId, c.var.viewer.id!);
-      let allowed = member !== null && (member.role === 'owner' || (member.rank >= 3 && mine.userId === c.var.viewer.id));
-      if (!member) {
-        // An ARCHIVED workspace is closed to everyone (membership() is null), but its owner must still be able to stop paying.
-        const owner = await c.var.db.workspaceMember.findFirst({
+      const buyer = mine.userId === c.var.viewer.id;
+      // An ARCHIVED workspace is closed to everyone (membership() is null), but its owner must still be able to stop paying.
+      const archivedOwner =
+        !member &&
+        (await c.var.db.workspaceMember.findFirst({
           where: {workspaceId: mine.workspaceId, userId: c.var.viewer.id!, role: 'owner', workspace: {archivedAt: {not: null}}},
           select: {userId: true},
-        });
-        allowed = owner !== null;
-      }
-      if (!allowed) return c.json(problem('not_found', 'No such membership.'), 404);
+        })) !== null;
+      const owner = member?.role === 'owner' || archivedOwner;
+      if (!buyer && !owner) return c.json(problem('not_found', 'No such membership.'), 404);
+      // A buyer who no longer runs the workspace stops the renewals only: the period already paid stays with the
+      // workspace (its members keep the plan until it ends), never cut short by someone outside it.
+      if (!owner && !(member && member.rank >= ROLE_RANK.admin)) atPeriodEnd = true;
     }
-    const done = await cancelMembership(c.req.url, mine.subscriptionId, c.req.valid('json').atPeriodEnd);
+    const done = await cancelMembership(c.req.url, mine.subscriptionId, atPeriodEnd);
     if (!done.ok) return c.json(problem(done.code.toLowerCase(), done.message), done.status === 404 ? 404 : 502);
     await recordMembership(done.data, mine.mode);
     // An immediate cancel ends access now: the workspace falls back to free without waiting for an event.

@@ -54,6 +54,16 @@ export function filterCommands(items: CommandItem[], query: string): CommandItem
  * Home / End jump. Combobox + listbox semantics with `aria-activedescendant`
  * so focus stays in the input.
  */
+type Focusable = {isConnected: boolean; focus: () => void};
+/**
+ * Where focus goes when the palette closes: back to its opener, when focus was lost (on <body>, nowhere, or still in
+ * the closed dialog) and the opener is still on the page. Null leaves focus where a command put it.
+ */
+export function focusBackTo<T extends Focusable>(opener: T | null, now: unknown, dialog: {contains: (node: never) => boolean}, body: unknown): T | null {
+  if (!opener?.isConnected) return null;
+  return !now || now === body || dialog.contains(now as never) ? opener : null;
+}
+
 export function CommandPalette({open, onClose, items, placeholder = 'Type a command or search…', label = 'Command palette', emptyText = 'No results.', onQueryChange, busy = false}: CommandPaletteProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -68,11 +78,23 @@ export function CommandPalette({open, onClose, items, placeholder = 'Type a comm
   const active = moved !== null && moved < results.length ? moved : defaultActive(results, query);
   const setActive = (next: number) => setMoved(next);
 
+  // Focus goes back to what had it before the palette opened (Ctrl+K from a card, the top-bar button), unless the
+  // chosen command moved it somewhere on purpose (a new screen focuses its heading).
+  const opener = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const el = dialog.current;
     if (!el) return;
-    if (open && !el.open) el.showModal();
-    if (!open && el.open) el.close();
+    if (open && !el.open) {
+      const prior = document.activeElement;
+      opener.current = prior instanceof HTMLElement && prior !== document.body ? prior : null;
+      el.showModal();
+    }
+    if (!open && el.open) {
+      el.close();
+      const back = opener.current;
+      opener.current = null;
+      requestAnimationFrame(() => focusBackTo(back, document.activeElement, el, document.body)?.focus());
+    }
     if (open) {
       setQuery('');
       setMoved(null);

@@ -8,7 +8,12 @@ import {Button, buttonClass, Card, EmptyState, Notice, useToast} from '../../por
 import {ApiError, call} from '../api';
 import {useWorkspace} from '../workspace';
 import {useWriteCooldown} from '../write-cooldown';
-import './members.css';
+import membersCss from './members.css?url';
+import {loadStyles} from '../styles';
+import {rememberBoardToken} from '../boards/board-token';
+
+// This module's CSS loads with its chunk, not in the /app host page (styles.ts).
+void loadStyles(membersCss);
 
 const TOKEN_RE = /^(lj|iv|bl)_[A-Za-z0-9_-]{43}$/;
 
@@ -54,7 +59,12 @@ export function JoinWorkspace() {
       toast.success(t('join.joined'));
       void navigate({to: '/boards'});
     },
-    onError: error => setFailure(error instanceof ApiError ? error : new ApiError(errorMessage(error), 0)),
+    onError: error => {
+      // Not let in (removed earlier, link for members only…): keep the token so the board's "Request access" can
+      // show the server this person holds a way in (SEC-1).
+      if (forBoard) rememberBoardToken(token);
+      setFailure(error instanceof ApiError ? error : new ApiError(errorMessage(error), 0));
+    },
   });
 
   if (!TOKEN_RE.test(token) || (failure && failure.status === 404)) {

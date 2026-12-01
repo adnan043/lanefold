@@ -8,6 +8,7 @@ import {useMe} from '../../portal/shared';
 import {call} from '../api';
 import {useNavigate} from '../nav';
 import type {ConversationKind, ConversationT} from './api';
+import {chatSearch} from './search';
 
 type Person = {id: number; name: string; role: string};
 type Members = {scope: 'members' | 'workspace' | 'board'; items: Person[]};
@@ -66,7 +67,7 @@ export function MembersButton({conversationId, kind, title, workspaceId}: {conve
 
 function MemberList({people, workspaceId, direct, onLeave}: {people: Person[]; workspaceId: number; direct: boolean; onLeave: () => void}) {
   const t = useT();
-  const {errorMessage} = useI18n();
+  const {errorMessage, has} = useI18n();
   const me = useMe().data?.viewer.id ?? undefined;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -87,7 +88,7 @@ function MemberList({people, workspaceId, direct, onLeave}: {people: Person[]; w
       const {conversation} = await call<{conversation: ConversationT}>('POST', `/workspaces/${workspaceId}/conversations`, {kind: 'dm', userIds: [person.id]});
       void queryClient.invalidateQueries({queryKey: ['chat', 'conversations', workspaceId]});
       onLeave();
-      void navigate({to: '/chat', search: {c: conversation.id} as never});
+      void navigate({to: '/chat', search: chatSearch(conversation.id)});
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -120,7 +121,7 @@ function MemberList({people, workspaceId, direct, onLeave}: {people: Person[]; w
                   </span>
                   <span className={`chat-members-role${elevated ? ' is-elevated' : ''}`}>
                     {elevated && <Icon name={person.role === 'owner' ? 'star' : 'shield'} size={12} />}
-                    {t(`members.role.${person.role}` as never)}
+                    {has(`members.role.${person.role}`) ?? person.role}
                   </span>
                 </span>
                 {!isMe && !direct && (

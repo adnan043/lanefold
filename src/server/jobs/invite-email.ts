@@ -4,9 +4,11 @@ import {openSecret, sealSecret} from '../../platform/auth/two-factor';
 import {DontRetry, sendJob} from '../../platform/background';
 import {config} from '../../platform/config';
 import {getEntitlements} from '../entitlements';
-import {inviteLink, renderInviteEmail} from '../mail/templates';
+import {escapeHtml, inviteLink, renderInviteEmail} from '../mail/templates';
 import {inviterMayInviteToBoard} from '../board-seats';
 import {mailCredentials, sendMail, type MailResult} from '../mail/send';
+import {footerStrings} from '../mail/footer';
+import {hashSuppressed, suppressionHash, suppressionLinkFor} from '../email-suppression';
 
 /**
  * Phase 11: the `invite-emails` background list. ONE job per create/resend request carries the batch (at most
@@ -20,6 +22,9 @@ import {mailCredentials, sendMail, type MailResult} from '../mail/send';
  * The handler is idempotent (a row already 'sent' is skipped; the provider gets an Idempotency-Key per token),
  * retries only for 5xx / 429 / timeouts (it throws; the platform's retry runs it again), and marks 4xx 'failed'
  * at once. Missing owner secrets mark 'not_configured' and return: never an endless retry.
+ *
+ * PRIV-3: an address that chose "Don't email me again" (email_suppressions) is never mailed: the row is marked
+ * 'suppressed' (not resendable). Every invite email carries that link in its footer and in `List-Unsubscribe`.
  */
 
 export const INVITE_EMAIL_LIST = 'invite-emails';
@@ -124,7 +129,7 @@ export async function runInviteEmails(db: PrismaClient, data: unknown, job: {att
     boardAllowed.set(boardId, await inviterMayInviteToBoard(db, boardId, by));
   }
 
-  const mark = (id: number, status: 'sent' | 'failed' | 'not_configured' | 'queued', attempted: boolean) =>
+  const mark = (id: number, status: 'sent' | 'failed' | 'not_configured' | 'queued' | 'suppressed', attempted: boolean) =>
     db.workspaceInvite.updateMany({
       where: {id, workspaceId, emailStatus: {not: 'sent'}},
       data: {emailStatus: status, ...(status === 'sent' ? {emailSentAt: new Date()} : {}), ...(attempted ? {emailAttempts: {increment: 1}} : {})},
@@ -163,7 +168,12 @@ export async function runInviteEmails(db: PrismaClient, data: unknown, job: {att
       await mark(invite.id, 'not_configured', false);
       continue;
     }
-    const mail = renderInviteEmail({
+    if (await hashSuppressed(db, await suppressionHash(parsed.e))) {
+      await mark(invite.id, 'suppressed', false);
+      continue;
+    }
+    const optOut = await suppressionLinkFor(origin, parsed.e);
+    const rendered = renderInviteEmail({
       locale: invite.workspace.defaultLocale,
       inviterName: inviter?.name ?? '',
       workspaceName: invite.workspace.name,
@@ -172,7 +182,11 @@ export async function runInviteEmails(db: PrismaClient, data: unknown, job: {att
       expiresAt: invite.expiresAt,
       link: inviteLink(origin, parsed.t) + (inviteBoard === null ? '' : '?b=1'),
     });
-    const result: MailResult = await send({to: parsed.e, subject: mail.subject, text: mail.text, html: mail.html, idempotencyKey: `invite-${invite.id}-${invite.tokenHash.slice(0, 16)}`}, creds);
+    const mail = withOptOut(rendered, invite.workspace.defaultLocale, optOut?.page ?? null);
+    const result: MailResult = await send(
+      {to: parsed.e, subject: mail.subject, text: mail.text, html: mail.html, idempotencyKey: `invite-${invite.id}-${invite.tokenHash.slice(0, 16)}`, ...(optOut ? {headers: optOut.headers} : {})},
+      creds,
+    );
     if (result.kind === 'sent') await mark(invite.id, 'sent', true);
     else if (result.kind === 'not_configured') await mark(invite.id, 'not_configured', false);
     else if (result.kind === 'failed') {
@@ -187,4 +201,17 @@ export async function runInviteEmails(db: PrismaClient, data: unknown, job: {att
     }
   }
   if (retryLeft) throw new Error('The mail provider did not accept every invite email yet; trying again later.');
+}
+
+/** Pure: the invite email with the "Don't email me again" link added to its footer (text and HTML). */
+export function withOptOut(mail: {subject: string; text: string; html: string}, locale: string | null | undefined, link: string | null) {
+  if (!link) return mail;
+  const words = footerStrings(locale).unsubscribe;
+  const a = `<p><small><a href="${escapeHtml(link)}">${escapeHtml(words)}</a></small></p>`;
+  const at = mail.html.lastIndexOf('</body>');
+  return {
+    subject: mail.subject,
+    text: `${mail.text}\n${words}: ${link}`,
+    html: at < 0 ? mail.html + a : mail.html.slice(0, at) + a + mail.html.slice(at),
+  };
 }

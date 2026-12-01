@@ -5,7 +5,9 @@ import {Browser, configureEnv, DATABASE_URL, db, resetDatabase, signedIn, userId
 
 type J = Record<string, any>;
 
-const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
+/** Moves a removal into the past, so a link made next is surely newer than it (no sleeping on the clock). */
+const backdateRemoval = (workspaceId: number, userId: number) =>
+  db.workspaceRemoval.updateMany({where: {workspaceId, userId}, data: {removedAt: new Date(Date.now() - 60_000)}});
 
 /** The owner is king, and a removed member cannot rejoin with an old link (real Postgres; skipped without TEST_DATABASE_URL). */
 describe.skipIf(!DATABASE_URL)('owner is king and removals (integration, real Postgres)', () => {
@@ -135,7 +137,7 @@ describe.skipIf(!DATABASE_URL)('owner is king and removals (integration, real Po
     it('a link or invite created after the removal works, and clears the marker', async () => {
       await add(ids.bob!, 'member');
       expect((await ann.delete(`/site-api/workspaces/${ws}/members/${ids.bob}`)).status).toBe(200);
-      await wait(20);
+      await backdateRemoval(ws, ids.bob!);
       const l = await link(ann, {role: 'member'});
       const joined = await accept(bob, l.token);
       expect(joined.status).toBe(201);
@@ -143,7 +145,7 @@ describe.skipIf(!DATABASE_URL)('owner is king and removals (integration, real Po
       // Removed again, then re-invited by a fresh single-use invite.
       expect((await ann.delete(`/site-api/workspaces/${ws}/members/${ids.bob}`)).status).toBe(200);
       expect((await accept(bob, l.token)).status).toBe(404);
-      await wait(20);
+      await backdateRemoval(ws, ids.bob!);
       const i = await invite(ann, {role: 'viewer'});
       expect((await accept(bob, i.token)).status).toBe(201);
     });

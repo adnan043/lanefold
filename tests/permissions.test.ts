@@ -40,6 +40,30 @@ describe('the permission catalogue', () => {
     expect(Object.values(NO_ABILITIES).every(v => v === false)).toBe(true);
   });
 
+  it('pins every shipped codename (roles hold them by name: never rename one)', () => {
+    expect(Object.values(CATALOGUE).map(def => def.codename).sort()).toEqual(
+      [
+        '*',
+        'board:flows',
+        'board:share',
+        'site:audit:read',
+        'site:billing:manage',
+        'site:maintenance:manage',
+        'site:plans:manage',
+        'site:role:*',
+        'site:role:read',
+        'site:role:update',
+        'site:user:*',
+        'site:user:read',
+        'site:user:update',
+        'site:workspace:read',
+      ].sort()
+    );
+    // Each ability comes from exactly one entry.
+    const abilities = Object.values(CATALOGUE).flatMap(def => ('ability' in def && def.ability ? [def.ability as string] : []));
+    expect(abilities.sort()).toEqual(Object.keys(NO_ABILITIES).sort());
+  });
+
   it('derives the abilities from granted codenames, wildcards included', () => {
     const owner = abilitiesFor(new Set(['*']));
     expect(Object.values(owner).every(Boolean)).toBe(true);

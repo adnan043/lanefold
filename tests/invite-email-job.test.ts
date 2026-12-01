@@ -21,6 +21,7 @@ const db = (invites: any[] = [], inviter: any = {name: 'Ann'}, member: any = {ro
     workspaceMember: {findFirst: vi.fn(async () => member)},
     user: {findUnique: vi.fn(async () => inviter)},
     workspaceInvite: {findMany: vi.fn(async () => invites), updateMany},
+    emailSuppression: {findUnique: vi.fn(async () => null)}, // PRIV-3: nobody opted out
     updateMany,
   };
 };

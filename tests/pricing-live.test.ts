@@ -73,7 +73,8 @@ describe('PAID billing mode', () => {
     expect(pro.limits.members).toBe('Unlimited');
     expect(pro.limits.boards).toBe('Unlimited');
     expect(pro.limits.flows).toBe('1,000 a month');
-    expect(pro.features).toEqual(['Unlimited members', 'Unlimited boards', '250 MB per file', '1,000 automation runs a month']);
+    // REQ-9: "unlimited" plans state the fair-use caps the code enforces.
+    expect(pro.features).toEqual(['Up to 500 members', 'Up to 1,000 boards', '250 MB per file', '1,000 automation runs a month']);
     // Flows switched off on a plan: its runs line goes.
     const off = withLiveLimits(PRICING.plans, composePricing('PAID', [{...plans[0]!, flowRunsPerMonth: 0}], []));
     expect(off.find(p => p.key === 'free')!.features.some(f => /automation runs/.test(f))).toBe(false);
@@ -98,8 +99,10 @@ describe('FREE_FOR_ALL billing mode', () => {
   it('the page hides prices and the change-plan link in this mode', async () => {
     const {readFileSync} = await import('node:fs');
     const src = readFileSync('src/pages/pricing.astro', 'utf8');
+    // PERF-5: the page is prerendered; the browser fills prices and hides paid-only parts in FREE_FOR_ALL.
+    expect(src).toMatch(/prerender = true/);
     expect(src).toMatch(/price && !free/);
-    expect(src).toMatch(/!free && <a/);
-    expect(src).not.toMatch(/prerender = true/);
+    expect(src).toMatch(/href=\{PRICING\.changePlanHref\} data-paid-only/);
+    expect(src).toMatch(/\[data-paid-only\]'\)\) el\.hidden = free/);
   });
 });

@@ -285,11 +285,12 @@ describe.skipIf(!DATABASE_URL)('Lanefold journey (integration, real Postgres)', 
     expect(checkoutBodies).toHaveLength(1);
     expect(checkoutBodies[0]).toMatchObject({price: 'pro-monthly', customerRef: `${ids.ann}:${ws}`, quantity: 1});
 
-    // The platform's paid event reaches the hook: the plan changes, the seat limit follows.
+    // The platform's paid event reaches the hook: the plan changes (the seat limit comes from plan_limits through
+    // getEntitlements; workspaces.member_limit is no longer written, MAP-14).
     const ref = `${ids.ann}:${ws}`;
     expect((await inRequestScope(() => applyWorkspacePlan(membership(ref, 'pro-monthly', 'active')))).changed).toBe(true);
     const row = await db.workspace.findUniqueOrThrow({where: {id: ws}});
-    expect([row.plan, row.memberLimit, row.graceUntil]).toEqual(['pro', 500, null]);
+    expect([row.plan, row.graceUntil]).toEqual(['pro', null]);
     expect(((await ann.get(`/site-api/workspaces/${ws}/billing`)).json.entitlements as J).plan).toBe('pro');
 
     // The cap is lifted: the turned-away person joins with the same link.

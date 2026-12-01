@@ -1,0 +1,63 @@
+{
+ "palette": {
+  "dialog": true,
+  "focused": "combobox INPUT",
+  "label": "Command palette",
+  "options": [
+   "Write release notes#1 · Product launch",
+   "Create board “release”"
+  ],
+  "axe": [],
+  "escFocus": "BODY"
+ },
+ "bell": {
+  "text": "NotificationsMark all readBBBob Builder commented on a card you follow29 minutes agoUnread",
+  "role": "dialog",
+  "focused": "DIV NotificationsMark all readBBBo",
+  "axe": [],
+  "escFocus": "Notifications"
+ },
+ "cardPanelHeights": [
+  "BUTTON.input#cd-priority:36",
+  "BUTTON.picker-trigger#:28",
+  "BUTTON.picker-trigger#:28",
+  "BUTTON.picker-trigger#:28"
+ ],
+ "deletedCard": "Filter\nSaved filters\nAA\nBB\n2+\nShare\nBoard\nCalendar\nSelect\nChat\nBoard settings\nBacklog\n4\nCards: 4\n#4\nAccessibility pass on forms\nBug\n#2\nFix login redirect on Safari\nNov 30, 2026\nBug\nUrgent\n#1\nWrite rel",
+ "boardError": "We could not load this.\n\nRequest failed (500)\nTry again",
+ "chatSendFail": {
+  "ui": "4:40 PM /  / I will, @Alice /  / A message that fails /  / We could not reach the server. Check your connection and try again. / Retry / Discard /  / Message / Send",
+  "boxValue": "",
+  "axe": [],
+  "heights": [
+   "INPUT.#chat-jump-to:40"
+  ]
+ },
+ "wsSettingsHeights": [
+  "INPUT.#f-name:40"
+ ],
+ "membersHeights": [
+  "BUTTON.input#:40",
+  "BUTTON.input#:40",
+  "BUTTON.input#:40"
+ ],
+ "deleteAccount": "ERR TimeoutError: locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for getByRole('button', { name: /Delete (my )?account/i }).first()\n    - locator resolved to <button disabled type=\"button\"",
+ "log": {
+  "console": [
+   "error: Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "error: Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "error: Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+   "error: Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+   "error: Failed to load resource: net::ERR_FAILED"
+  ],
+  "pageErrors": [],
+  "csp": [],
+  "failed": [
+   "404 GET /site-api/cards/999999/detail",
+   "404 GET /site-api/cards/999999/detail",
+   "500 GET /site-api/boards/6",
+   "500 GET /site-api/boards/6",
+   "FAIL net::ERR_FAILED /site-api/conversations/21/messages"
+  ]
+ }
+}

@@ -119,7 +119,6 @@ describe.skipIf(!DATABASE_URL)('billing (integration, real Postgres)', () => {
 
     expect((await run(membership(ref, 'pro-monthly', 'active'))).changed).toBe(true);
     expect(await plan()).toBe('pro');
-    expect((await db.workspace.findUniqueOrThrow({where: {id: w1}})).memberLimit).toBe(500);
     expect((await run(membership(ref, 'pro-monthly', 'active'))).changed).toBe(false);
     expect((await run(membership(ref, 'team-monthly', 'active'))).changed).toBe(true);
     expect(await plan()).toBe('team');

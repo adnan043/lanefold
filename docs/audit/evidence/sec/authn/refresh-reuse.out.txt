@@ -1,0 +1,4 @@
+rotate 200
+stolen old token after 11.5 s 401 signed_out
+legit /auth/me after reuse 401
+legit refresh after reuse 401

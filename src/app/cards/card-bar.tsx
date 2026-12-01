@@ -6,6 +6,7 @@ import {Avatar, Badge, Button, Checkbox, Icon, type IconName, IconButton, Search
 import {Chip} from '../../portal/ui/chips';
 import {addDays, parseISODate, todayISO} from '../../portal/ui/date';
 import {Calendar, Popover} from '../../portal/ui/popover';
+import {isOverdue} from '../due';
 import {useRecurrence, useRecurrenceActions} from '../recurrence/api';
 import {useAction} from './parts';
 import {LabelDialog, symbolOf, useColorblind} from './pickers';
@@ -594,7 +595,7 @@ function DatesPop({detail, actions, anchor, onClose}: {detail: DetailT; actions:
 /** Members, labels and dates once the card has them, each with its own way back into the popover. */
 function Summary({detail, open}: {detail: DetailT; open: (kind: Kind, anchor: Anchor) => void}) {
   const t = useT();
-  const {formatDate} = useI18n();
+  const {formatDay} = useI18n();
   const {card, canWrite, members} = detail;
   const membersAdd = useRef<HTMLButtonElement>(null);
   const labelsAdd = useRef<HTMLButtonElement>(null);
@@ -604,8 +605,8 @@ function Summary({detail, open}: {detail: DetailT; open: (kind: Kind, anchor: An
   const start = day(card.startDate);
   const due = day(card.dueDate);
   const today = todayISO();
-  const fmt = (iso: string) => formatDate(`${iso}T00:00:00Z`, {dateStyle: 'medium', timeZone: 'UTC'});
-  const overdue = !card.completed && !!due && due < today;
+  const fmt = (iso: string) => formatDay(iso);
+  const overdue = !!due && isOverdue({dueDate: due, dueAt: card.dueAt, completed: card.completed});
   const soon = !card.completed && !!due && !overdue && due <= addDays(today, 1);
   if (members.length === 0 && chosen.length === 0 && !start && !due) return null;
   return (

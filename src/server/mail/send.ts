@@ -25,6 +25,27 @@ export interface MailMessage {
   html?: string;
   /** Sent as `Idempotency-Key`: a retry of the same message is never delivered twice by the provider. */
   idempotencyKey?: string;
+  /**
+   * Extra email headers (`List-Unsubscribe`, `List-Unsubscribe-Post`), passed to the provider as its `headers` field.
+   * Only names from `ALLOWED_HEADERS`; a value with a line break or a NUL refuses the whole message (no header injection).
+   */
+  headers?: Record<string, string>;
+}
+
+/** The only extra headers a message may carry. */
+const ALLOWED_HEADERS = new Set(['List-Unsubscribe', 'List-Unsubscribe-Post']);
+const HEADER_VALUE_MAX = 900;
+
+/** Pure: the headers to send, or `null` when one is not allowed or not safe. */
+export function safeHeaders(headers: Record<string, string> | undefined): Record<string, string> | null {
+  if (!headers) return {};
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(headers)) {
+    if (!ALLOWED_HEADERS.has(name) || typeof value !== 'string' || value === '' || value.length > HEADER_VALUE_MAX) return null;
+    if (/[\r\n\0]/.test(value)) return null;
+    out[name] = value;
+  }
+  return out;
 }
 
 export type MailResult =
@@ -54,6 +75,8 @@ export function mailConfigured(): boolean {
 export async function sendMail(message: MailMessage, creds: MailCredentials | null = mailCredentials()): Promise<MailResult> {
   if (!creds) return {kind: 'not_configured'};
   if (/[\r\n\0]/.test(message.subject) || /[\r\n\0,;<>\s]/.test(message.to)) return {kind: 'failed', status: null};
+  const extra = safeHeaders(message.headers);
+  if (!extra) return {kind: 'failed', status: null};
   try {
     const res = await fetch(ENDPOINT, {
       method: 'POST',
@@ -64,7 +87,14 @@ export async function sendMail(message: MailMessage, creds: MailCredentials | nu
         'Content-Type': 'application/json',
         ...(message.idempotencyKey ? {'Idempotency-Key': message.idempotencyKey} : {}),
       },
-      body: JSON.stringify({from: creds.from, to: [message.to], subject: message.subject, text: message.text, ...(message.html ? {html: message.html} : {})}),
+      body: JSON.stringify({
+        from: creds.from,
+        to: [message.to],
+        subject: message.subject,
+        text: message.text,
+        ...(message.html ? {html: message.html} : {}),
+        ...(Object.keys(extra).length ? {headers: extra} : {}),
+      }),
     });
     if (res.ok) {
       let id: string | null = null;

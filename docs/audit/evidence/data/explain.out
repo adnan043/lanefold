@@ -1,0 +1,353 @@
+=== Q1 board open: one lane window (x20 UNION ALL)
+                                                      QUERY PLAN                                                       
+-----------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=0.112..0.120 rows=16 loops=1)
+   Buffers: shared read=8
+   InitPlan 1 (returns $0)
+     ->  Seq Scan on boards (actual time=0.020..0.028 rows=1 loops=1)
+           Filter: (id = 1)
+           Rows Removed by Filter: 49
+           Buffers: shared read=2
+   InitPlan 3 (returns $2)
+     ->  Result (actual time=0.045..0.046 rows=1 loops=1)
+           Buffers: shared read=3
+           InitPlan 2 (returns $1)
+             ->  Limit (actual time=0.044..0.044 rows=1 loops=1)
+                   Buffers: shared read=3
+                   ->  Index Scan using lanes_pkey on lanes (actual time=0.043..0.044 rows=1 loops=1)
+                         Index Cond: (id IS NOT NULL)
+                         Filter: (board_id = 1)
+                         Buffers: shared read=3
+   ->  Index Scan using cards_workspace_id_lane_id_position_id_idx on cards (actual time=0.111..0.117 rows=16 loops=1)
+         Index Cond: ((workspace_id = $0) AND (lane_id = $2))
+         Filter: ((archived_at IS NULL) AND (board_id = 1))
+         Buffers: shared read=8
+ Planning:
+   Buffers: shared hit=555 read=52
+ Planning Time: 2.147 ms
+ Execution Time: 0.166 ms
+(25 rows)
+
+=== Q2 changes since rev (cards by updated_rev)
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=6.128..6.151 rows=201 loops=1)
+   Buffers: shared hit=6 read=427
+   InitPlan 1 (returns $0)
+     ->  Seq Scan on boards (actual time=0.003..0.009 rows=1 loops=1)
+           Filter: (id = 1)
+           Rows Removed by Filter: 49
+           Buffers: shared hit=2
+   ->  Sort (actual time=6.127..6.135 rows=201 loops=1)
+         Sort Key: cards.updated_rev
+         Sort Method: top-N heapsort  Memory: 32kB
+         Buffers: shared hit=6 read=427
+         ->  Bitmap Heap Scan on cards (actual time=1.086..5.270 rows=10000 loops=1)
+               Recheck Cond: ((workspace_id = $0) AND (board_id = 1))
+               Filter: ((updated_rev > 0) AND (updated_rev <= 5))
+               Heap Blocks: exact=350
+               Buffers: shared hit=3 read=427
+               ->  BitmapAnd (actual time=1.052..1.054 rows=0 loops=1)
+                     Buffers: shared hit=2 read=78
+                     ->  Bitmap Index Scan on cards_workspace_id_id_idx (actual time=0.730..0.730 rows=10410 loops=1)
+                           Index Cond: (workspace_id = $0)
+                           Buffers: shared hit=2 read=58
+                     ->  Bitmap Index Scan on cards_board_id_lane_entered_at_idx (actual time=0.311..0.311 rows=10000 loops=1)
+                           Index Cond: (board_id = 1)
+                           Buffers: shared read=20
+ Planning:
+   Buffers: shared hit=16
+ Planning Time: 0.208 ms
+ Execution Time: 6.190 ms
+(28 rows)
+
+=== Q3 messages keyset (newest page, then deep page)
+                                                       QUERY PLAN                                                        
+-------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=0.062..0.085 rows=50 loops=1)
+   Buffers: shared read=5
+   ->  Index Scan Backward using messages_conversation_id_seq_key on messages (actual time=0.061..0.079 rows=50 loops=1)
+         Index Cond: (conversation_id = 1)
+         Filter: (parent_id IS NULL)
+         Buffers: shared read=5
+ Planning:
+   Buffers: shared hit=98 read=5
+ Planning Time: 0.575 ms
+ Execution Time: 0.106 ms
+(10 rows)
+
+                                                       QUERY PLAN                                                        
+-------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=0.059..0.081 rows=50 loops=1)
+   Buffers: shared hit=5 read=3
+   ->  Index Scan Backward using messages_conversation_id_seq_key on messages (actual time=0.058..0.076 rows=50 loops=1)
+         Index Cond: ((conversation_id = 1) AND (seq < 1000))
+         Filter: (parent_id IS NULL)
+         Buffers: shared hit=5 read=3
+ Planning:
+   Buffers: shared hit=3
+ Planning Time: 0.176 ms
+ Execution Time: 0.097 ms
+(10 rows)
+
+=== Q4 chat pulse shape: my conversations with unread
+                                                                      QUERY PLAN                                                                       
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=0.115..0.120 rows=20 loops=1)
+   Buffers: shared hit=4 read=3
+   ->  Sort (actual time=0.114..0.117 rows=20 loops=1)
+         Sort Key: c.updated_at DESC
+         Sort Method: quicksort  Memory: 26kB
+         Buffers: shared hit=4 read=3
+         ->  Hash Join (actual time=0.079..0.089 rows=20 loops=1)
+               Hash Cond: (cm.conversation_id = c.id)
+               Buffers: shared hit=1 read=3
+               ->  Bitmap Heap Scan on conversation_members cm (actual time=0.052..0.054 rows=20 loops=1)
+                     Recheck Cond: (user_id = 1)
+                     Heap Blocks: exact=1
+                     Buffers: shared read=3
+                     ->  Bitmap Index Scan on conversation_members_user_id_workspace_id_conversation_id_idx (actual time=0.039..0.039 rows=20 loops=1)
+                           Index Cond: (user_id = 1)
+                           Buffers: shared read=2
+               ->  Hash (actual time=0.017..0.018 rows=20 loops=1)
+                     Buckets: 1024  Batches: 1  Memory Usage: 10kB
+                     Buffers: shared hit=1
+                     ->  Seq Scan on conversations c (actual time=0.008..0.012 rows=20 loops=1)
+                           Filter: (archived_at IS NULL)
+                           Buffers: shared hit=1
+ Planning:
+   Buffers: shared hit=166 read=9
+ Planning Time: 0.801 ms
+ Execution Time: 0.150 ms
+(26 rows)
+
+=== Q5 notifications list (keyset, user)
+                                                      QUERY PLAN                                                      
+----------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=0.064..0.070 rows=30 loops=1)
+   Buffers: shared read=3
+   ->  Index Only Scan using notifications_user_id_id_idx on notifications (actual time=0.063..0.066 rows=30 loops=1)
+         Index Cond: (user_id = 1)
+         Heap Fetches: 0
+         Buffers: shared read=3
+ Planning:
+   Buffers: shared hit=155 read=10
+ Planning Time: 0.647 ms
+ Execution Time: 0.086 ms
+(10 rows)
+
+=== Q6 notifications unread count inner scan
+                                                           QUERY PLAN                                                           
+--------------------------------------------------------------------------------------------------------------------------------
+ Aggregate (actual time=0.183..0.184 rows=1 loops=1)
+   Buffers: shared hit=1 read=5
+   ->  Limit (actual time=0.025..0.142 rows=500 loops=1)
+         Buffers: shared hit=1 read=5
+         ->  Index Only Scan using notifications_user_unread_idx on notifications n (actual time=0.024..0.107 rows=500 loops=1)
+               Index Cond: ((user_id = 1) AND (id > 0))
+               Heap Fetches: 0
+               Buffers: shared hit=1 read=5
+ Planning:
+   Buffers: shared hit=7 read=3
+ Planning Time: 0.170 ms
+ Execution Time: 0.216 ms
+(12 rows)
+
+=== Q7 search ILIKE title (trigram) within a workspace
+                                                              QUERY PLAN                                                               
+---------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=0.067..0.465 rows=21 loops=1)
+   Buffers: shared hit=3 read=37
+   ->  Index Scan Backward using cards_workspace_id_id_idx on cards c (actual time=0.067..0.462 rows=21 loops=1)
+         Index Cond: (workspace_id = 2)
+         Filter: ((archived_at IS NULL) AND (((title)::text ~~* '%invoice%'::text) OR ((description_md)::text ~~* '%invoice%'::text)))
+         Rows Removed by Filter: 120
+         Buffers: shared hit=3 read=37
+ Planning:
+   Buffers: shared hit=15 read=4
+ Planning Time: 0.748 ms
+ Execution Time: 0.476 ms
+(11 rows)
+
+                                                      QUERY PLAN                                                      
+----------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=0.043..0.044 rows=0 loops=1)
+   Buffers: shared hit=8 read=3
+   ->  Sort (actual time=0.043..0.043 rows=0 loops=1)
+         Sort Key: id DESC
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: shared hit=8 read=3
+         ->  Bitmap Heap Scan on cards c (actual time=0.030..0.031 rows=0 loops=1)
+               Recheck Cond: (((title)::text ~~* '%zzqx%'::text) OR ((description_md)::text ~~* '%zzqx%'::text))
+               Filter: ((archived_at IS NULL) AND (workspace_id = 2))
+               Buffers: shared hit=5 read=3
+               ->  BitmapOr (actual time=0.029..0.029 rows=0 loops=1)
+                     Buffers: shared hit=5 read=3
+                     ->  Bitmap Index Scan on cards_title_trgm_idx (actual time=0.020..0.020 rows=0 loops=1)
+                           Index Cond: ((title)::text ~~* '%zzqx%'::text)
+                           Buffers: shared hit=3 read=2
+                     ->  Bitmap Index Scan on cards_description_md_trgm_idx (actual time=0.009..0.009 rows=0 loops=1)
+                           Index Cond: ((description_md)::text ~~* '%zzqx%'::text)
+                           Buffers: shared hit=2 read=1
+ Planning:
+   Buffers: shared hit=3
+ Planning Time: 0.163 ms
+ Execution Time: 0.122 ms
+(22 rows)
+
+=== Q8 my-day: my assigned cards due soon across workspaces
+                                                                         QUERY PLAN                                                                         
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=2.498..2.511 rows=125 loops=1)
+   Buffers: shared hit=326 read=91
+   ->  Sort (actual time=2.498..2.503 rows=125 loops=1)
+         Sort Key: c.due_date, c.id
+         Sort Method: quicksort  Memory: 29kB
+         Buffers: shared hit=326 read=91
+         ->  Hash Join (actual time=1.574..2.440 rows=125 loops=1)
+               Hash Cond: (c.id = m.card_id)
+               Buffers: shared hit=323 read=91
+               ->  Bitmap Heap Scan on cards c (actual time=0.266..1.630 rows=2105 loops=1)
+                     Recheck Cond: (due_date <= (CURRENT_DATE + 7))
+                     Filter: ((archived_at IS NULL) AND (completed_at IS NULL))
+                     Rows Removed by Filter: 585
+                     Heap Blocks: exact=382
+                     Buffers: shared hit=322 read=79
+                     ->  Bitmap Index Scan on cards_due_date_id_idx (actual time=0.231..0.232 rows=2690 loops=1)
+                           Index Cond: (due_date <= (CURRENT_DATE + 7))
+                           Buffers: shared read=19
+               ->  Hash (actual time=0.533..0.533 rows=2004 loops=1)
+                     Buckets: 2048  Batches: 1  Memory Usage: 87kB
+                     Buffers: shared hit=1 read=12
+                     ->  Index Only Scan using card_members_user_id_workspace_id_card_id_idx on card_members m (actual time=0.031..0.295 rows=2004 loops=1)
+                           Index Cond: (user_id = 1)
+                           Heap Fetches: 0
+                           Buffers: shared hit=1 read=12
+ Planning:
+   Buffers: shared hit=76 read=10
+ Planning Time: 0.484 ms
+ Execution Time: 2.536 ms
+(29 rows)
+
+=== Q9 members list keyset
+                                                      QUERY PLAN                                                      
+----------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=0.135..0.139 rows=30 loops=1)
+   Buffers: shared hit=1 read=9
+   ->  Sort (actual time=0.135..0.137 rows=30 loops=1)
+         Sort Key: m.user_id
+         Sort Method: quicksort  Memory: 26kB
+         Buffers: shared hit=1 read=9
+         ->  Hash Join (actual time=0.101..0.129 rows=30 loops=1)
+               Hash Cond: (u.id = m.user_id)
+               Buffers: shared hit=1 read=9
+               ->  Seq Scan on users u (actual time=0.004..0.022 rows=100 loops=1)
+                     Buffers: shared hit=1 read=2
+               ->  Hash (actual time=0.091..0.091 rows=30 loops=1)
+                     Buckets: 1024  Batches: 1  Memory Usage: 10kB
+                     Buffers: shared read=7
+                     ->  Bitmap Heap Scan on workspace_members m (actual time=0.045..0.085 rows=30 loops=1)
+                           Recheck Cond: ((workspace_id = 1) AND (user_id > 0))
+                           Heap Blocks: exact=5
+                           Buffers: shared read=7
+                           ->  Bitmap Index Scan on workspace_members_pkey (actual time=0.026..0.026 rows=30 loops=1)
+                                 Index Cond: ((workspace_id = 1) AND (user_id > 0))
+                                 Buffers: shared read=2
+ Planning:
+   Buffers: shared hit=129 read=10
+ Planning Time: 0.641 ms
+ Execution Time: 0.174 ms
+(25 rows)
+
+=== Q10 activity per board, newest
+                                                        QUERY PLAN                                                        
+--------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=0.063..0.067 rows=30 loops=1)
+   Buffers: shared hit=2 read=4
+   InitPlan 1 (returns $0)
+     ->  Seq Scan on boards (actual time=0.005..0.009 rows=1 loops=1)
+           Filter: (id = 1)
+           Rows Removed by Filter: 49
+           Buffers: shared hit=2
+   ->  Index Only Scan using activity_workspace_id_board_id_id_idx on activity (actual time=0.063..0.065 rows=30 loops=1)
+         Index Cond: ((workspace_id = $0) AND (board_id = 1))
+         Heap Fetches: 0
+         Buffers: shared hit=2 read=4
+ Planning:
+   Buffers: shared hit=77 read=3
+ Planning Time: 0.315 ms
+ Execution Time: 0.077 ms
+(15 rows)
+
+=== Q11 retention-style deletes: old read notifications, idempotency keys, login attempts
+                                                 QUERY PLAN                                                  
+-------------------------------------------------------------------------------------------------------------
+ Limit (actual time=0.020..0.021 rows=0 loops=1)
+   Buffers: shared read=2
+   ->  Index Scan using notifications_read_at_idx on notifications (actual time=0.020..0.020 rows=0 loops=1)
+         Index Cond: (read_at < (now() - '1 day'::interval))
+         Buffers: shared read=2
+ Planning:
+   Buffers: shared hit=6
+ Planning Time: 0.089 ms
+ Execution Time: 0.028 ms
+(9 rows)
+
+=== Q12 account deletion trigger: cascade over user 1 (rolled back)
+BEGIN
+                                         QUERY PLAN                                         
+--------------------------------------------------------------------------------------------
+ Delete on users (actual time=22.261..22.262 rows=0 loops=1)
+   ->  Seq Scan on users (actual time=0.010..0.016 rows=1 loops=1)
+         Filter: (id = 50)
+         Rows Removed by Filter: 99
+ Planning Time: 0.049 ms
+ Trigger for constraint user_roles_user_id_fkey on users: time=0.246 calls=1
+ Trigger for constraint refresh_tokens_user_id_fkey on users: time=0.213 calls=1
+ Trigger for constraint password_resets_user_id_fkey on users: time=0.176 calls=1
+ Trigger for constraint email_verifications_user_id_fkey on users: time=0.157 calls=1
+ Trigger for constraint email_changes_user_id_fkey on users: time=0.177 calls=1
+ Trigger for constraint recovery_codes_user_id_fkey on users: time=0.125 calls=1
+ Trigger for constraint sign_in_codes_user_id_fkey on users: time=0.155 calls=1
+ Trigger for constraint user_profiles_user_id_fkey on users: time=0.297 calls=1
+ Trigger for constraint workspace_members_user_id_fkey on users: time=0.067 calls=1
+ Trigger for constraint board_members_user_id_fkey on users: time=0.211 calls=1
+ Trigger for constraint board_stars_user_id_fkey on users: time=0.118 calls=1
+ Trigger for constraint card_members_user_id_fkey on users: time=1.834 calls=1
+ Trigger for constraint card_watchers_user_id_fkey on users: time=0.349 calls=1
+ Trigger for constraint comment_mentions_user_id_fkey on users: time=0.221 calls=1
+ Trigger for constraint conversation_members_user_id_fkey on users: time=0.092 calls=1
+ Trigger for constraint message_reactions_user_id_fkey on users: time=0.184 calls=1
+ Trigger for constraint message_mentions_user_id_fkey on users: time=0.129 calls=1
+ Trigger for constraint notifications_user_id_fkey on users: time=2.545 calls=1
+ Trigger for constraint saved_filters_user_id_fkey on users: time=0.306 calls=1
+ Trigger for constraint notifications_actor_id_fkey on users: time=0.106 calls=1
+ Trigger for constraint comments_author_id_fkey on users: time=15.074 calls=1
+ Trigger for constraint messages_sender_id_fkey on users: time=91.023 calls=1
+ Trigger for constraint activity_actor_id_fkey on users: time=15.514 calls=1
+ Trigger for constraint cards_created_by_fkey on users: time=9.007 calls=1
+ Trigger for constraint boards_created_by_fkey on users: time=0.207 calls=1
+ Trigger for constraint conversations_created_by_fkey on users: time=0.069 calls=1
+ Trigger for constraint workspaces_created_by_fkey on users: time=0.058 calls=1
+ Trigger for constraint workspace_invites_created_by_fkey on users: time=0.453 calls=1
+ Trigger for constraint workspace_join_links_created_by_fkey on users: time=0.277 calls=1
+ Trigger for constraint attachments_uploaded_by_fkey on users: time=0.083 calls=1
+ Trigger for constraint orders_user_id_fkey on users: time=0.048 calls=1
+ Trigger for constraint memberships_user_id_fkey on users: time=0.043 calls=1
+ Trigger for constraint workspace_removals_user_id_fkey on users: time=0.167 calls=1
+ Trigger for constraint due_reminders_user_id_fkey on users: time=0.199 calls=1
+ Trigger for constraint checklist_items_assignee_id_fkey on users: time=0.349 calls=1
+ Trigger for constraint stale_reminders_user_id_fkey on users: time=0.151 calls=1
+ Trigger for constraint time_entries_user_id_fkey on users: time=0.276 calls=1
+ Trigger for constraint time_timers_user_id_fkey on users: time=0.148 calls=1
+ Trigger for constraint item_due_reminders_user_id_fkey on users: time=0.144 calls=1
+ Trigger for constraint comment_reactions_user_id_fkey on users: time=0.171 calls=1
+ Trigger for constraint board_removals_user_id_fkey on users: time=0.131 calls=1
+ Trigger for constraint board_access_requests_user_id_fkey on users: time=0.211 calls=1
+ Trigger for constraint board_access_requests_decided_by_fkey on users: time=0.048 calls=1
+ Trigger lanefold_before_user_delete on users: time=21.631 calls=1
+ Trigger for constraint digests_notification_id_fkey on notifications: time=1.377 calls=404
+ Execution Time: 165.332 ms
+(51 rows)
+
+ROLLBACK

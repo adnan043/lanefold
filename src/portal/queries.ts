@@ -134,8 +134,11 @@ export type WorkspaceBilling = {
     graceUntil: string | null;
     readOnly: boolean;
     upgradeUi: boolean;
+    upgradeAvailable?: boolean;
   };
   plans: PlanInfo[];
+  /** REQ-8: false = nothing bigger can be bought right now (no upgrade, no checkout). */
+  upgradeAvailable?: boolean;
   canManage: boolean;
   payments: PaymentsStatus;
 };

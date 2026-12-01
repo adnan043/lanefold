@@ -6,7 +6,11 @@ import {useI18n, useT} from '../../i18n';
 import {Icon, useToast} from '../../portal/ui';
 import {createBoardFromTemplate, TEMPLATES, type TemplateId} from '../templates';
 import {ArchivedBoards} from './archive-panel';
-import './settings.css';
+import settingsCss from './settings.css?url';
+import {loadStyles} from '../styles';
+
+// This module's CSS loads with its chunk, not in the /app host page (styles.ts).
+void loadStyles(settingsCss);
 
 /** The empty state's "Start from a template" strip: each card makes a board with its lanes and opens it. */
 export function TemplatesStrip({workspaceId}: {workspaceId: number}) {

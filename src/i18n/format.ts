@@ -11,13 +11,20 @@ export interface FormatContext {
 const dateFormats = new Map<string, Intl.DateTimeFormat>();
 
 function dateFormat(ctx: FormatContext, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-  const key = `${ctx.locale}|${ctx.timezone}|${JSON.stringify(options)}`;
+  // The caller's own `timeZone` wins (date-only values pass 'UTC' so the calendar day never shifts); the
+  // user's zone is only the default. `options` (with its zone) is part of the key.
+  const zone = options.timeZone ?? ctx.timezone;
+  const key = `${ctx.locale}|${zone}|${JSON.stringify(options)}`;
   let format = dateFormats.get(key);
   if (!format) {
     try {
-      format = new Intl.DateTimeFormat(ctx.locale, {...options, timeZone: ctx.timezone});
+      format = new Intl.DateTimeFormat(ctx.locale, {...options, timeZone: zone});
     } catch {
-      format = new Intl.DateTimeFormat('en', options);
+      try {
+        format = new Intl.DateTimeFormat('en', options);
+      } catch {
+        format = new Intl.DateTimeFormat('en', {...options, timeZone: undefined});
+      }
     }
     dateFormats.set(key, format);
   }
@@ -29,6 +36,15 @@ const toDate = (value: Date | string | number) => (value instanceof Date ? value
 export function formatDate(ctx: FormatContext, value: Date | string | number, options: Intl.DateTimeFormatOptions = {dateStyle: 'medium'}): string {
   const date = toDate(value);
   return Number.isNaN(date.getTime()) ? '' : dateFormat(ctx, options).format(date);
+}
+
+/**
+ * A date-only value (`YYYY-MM-DD`: a due, start or custom-field date) as that calendar day, in
+ * every time zone: it is never converted from or to the user's zone. '' for anything else.
+ */
+export function formatDay(ctx: FormatContext, iso: string, options: Intl.DateTimeFormatOptions = {dateStyle: 'medium'}): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return '';
+  return formatDate(ctx, `${iso}T00:00:00Z`, {...options, timeZone: 'UTC'});
 }
 
 export function formatDateTime(ctx: FormatContext, value: Date | string | number): string {

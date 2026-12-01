@@ -1,4 +1,4 @@
-import type {PrismaClient} from '../generated/prisma/client';
+import {Prisma, type PrismaClient} from '../generated/prisma/client';
 import {cache} from '../platform/cache';
 import {FILE_CEILING_BYTES} from '../lib/file-limits';
 import {MAX_BOARDS_CAP, UNLIMITED_MEMBERS} from '../lib/plan-limits';
@@ -13,6 +13,9 @@ import {MAX_BOARDS_CAP, UNLIMITED_MEMBERS} from '../lib/plan-limits';
  *    a month; no storage limit). A workspace over its MEMBER limit is in
  *    grace until `workspaces.grace_until`; after it passes, it is READ-ONLY (`readOnly: true`). It heals by itself
  *    once the workspace is back under its limits. Nothing is ever deleted by a mode switch or a downgrade.
+ *  - No way out, no lock-in (REQ-8): when no bigger plan can be bought (no `plan_limits.price_key_monthly` above the
+ *    workspace's plan), no grace clock starts and the workspace never turns read-only; new members are still refused
+ *    at the limit. `upgradeAvailable` says whether to show upgrade prompts at all.
  *
  * Cost: ONE database read (workspace LEFT JOIN plan_limits) in parallel with the cached `app_settings` row;
  * memoized per request (per database client, which is per request).
@@ -86,17 +89,21 @@ export type Entitlements = {
   readOnly: boolean;
   /** Show upgrade prompts and the pricing UI (PAID only). */
   upgradeUi: boolean;
+  /** PAID and a bigger plan has a price key (`routes/billing.ts` also checks the payment catalogue): an upgrade can be bought. */
+  upgradeAvailable: boolean;
 };
 
 export type ComputeInput = {
   limits: PlanLimits | null;
   workspace: EntitlementWorkspace;
   mode: BillingMode;
+  /** A bigger plan than the workspace's has a price key (default true). False: no grace, never read-only (REQ-8). */
+  upgradable?: boolean;
   now?: Date;
 };
 
 /** Pure: no I/O. `getEntitlements` feeds it; the unit tests call it directly. */
-export function computeEntitlements({limits, workspace, mode, now = new Date()}: ComputeInput): Entitlements {
+export function computeEntitlements({limits, workspace, mode, upgradable = true, now = new Date()}: ComputeInput): Entitlements {
   const plan = limits ?? FALLBACK_LIMITS;
   const free = mode === 'FREE_FOR_ALL';
   const effective = free
@@ -108,7 +115,8 @@ export function computeEntitlements({limits, workspace, mode, now = new Date()}:
         flowRunsPerMonth: plan.flowRunsPerMonth,
       };
   const overLimit = !free && workspace.memberCount > effective.maxMembers;
-  const graceOver = overLimit && workspace.graceUntil !== null && workspace.graceUntil.getTime() <= now.getTime();
+  // With nothing to buy there is no grace and no read-only: the workspace could never get out of it (REQ-8).
+  const graceOver = overLimit && upgradable && workspace.graceUntil !== null && workspace.graceUntil.getTime() <= now.getTime();
   return {
     workspaceId: workspace.id,
     billingMode: mode,
@@ -122,12 +130,23 @@ export function computeEntitlements({limits, workspace, mode, now = new Date()}:
     features: {auditLog: free || plan.auditLog, flows: free || plan.flowRunsPerMonth !== 0},
     usage: {members: workspace.memberCount},
     overLimit,
-    inGrace: overLimit && !graceOver,
-    graceUntil: overLimit && workspace.graceUntil ? workspace.graceUntil.toISOString() : null,
+    inGrace: overLimit && upgradable && !graceOver,
+    graceUntil: overLimit && upgradable && workspace.graceUntil ? workspace.graceUntil.toISOString() : null,
     readOnly: graceOver,
     upgradeUi: !free,
+    upgradeAvailable: !free && upgradable,
   };
 }
+
+/* ------------------------------------------------------------- upgradable (REQ-8) */
+
+/**
+ * SQL: a plan bigger than `p` (the workspace's plan_limits row, alias `p`) has a price key, so an over-limit workspace
+ * has a way out. Grace starts and read-only apply only then. Bounded: plan_limits holds a handful of rows.
+ */
+export const UPGRADABLE = Prisma.sql`EXISTS (SELECT 1 FROM plan_limits u WHERE u.rank > p.rank AND u.price_key_monthly <> '')`;
+/** The same for the LEFT JOIN reads, where `p` may be missing (a deleted plan): then any priced plan counts. */
+const UPGRADABLE_ANY = Prisma.sql`EXISTS (SELECT 1 FROM plan_limits u WHERE u.rank > COALESCE(p.rank, -1) AND u.price_key_monthly <> '')`;
 
 /* ------------------------------------------------------------- app settings */
 
@@ -173,6 +192,7 @@ type Row = {
   max_file_bytes: bigint | null;
   flow_runs_per_month: number | null;
   audit_log: boolean | null;
+  upgradable: boolean;
 };
 
 const memo = new WeakMap<PrismaClient, Map<number, Promise<Entitlements | null>>>();
@@ -200,6 +220,7 @@ function buildFrom(row: Row, mode: BillingMode, graceUntil: Date | null): Entitl
   return computeEntitlements({
     limits: limitsOf(row),
     mode,
+    upgradable: row.upgradable,
     workspace: {
       id: row.id,
       plan: row.plan,
@@ -213,7 +234,8 @@ async function load(db: PrismaClient, workspaceId: number): Promise<Entitlements
   const [rows, settings] = await Promise.all([
     db.$queryRaw<Row[]>`
       SELECT w.id, w.plan, w.member_count, w.grace_until,
-             p.max_members, p.max_boards, p.max_file_bytes, p.flow_runs_per_month, p.audit_log
+             p.max_members, p.max_boards, p.max_file_bytes, p.flow_runs_per_month, p.audit_log,
+             ${UPGRADABLE_ANY} AS upgradable
       FROM workspaces w LEFT JOIN plan_limits p ON p.plan = w.plan
       WHERE w.id = ${workspaceId} LIMIT 1`,
     getAppSettings(db),
@@ -224,7 +246,7 @@ async function load(db: PrismaClient, workspaceId: number): Promise<Entitlements
   const result = build(row.grace_until);
   // Over a PAID limit with no clock running (a failed sweep, a missed hook): start it now, so the workspace can never
   // stay over its limit forever. One idempotent UPDATE, only in that state; a failure never breaks the read.
-  if (result.overLimit && row.grace_until === null) {
+  if (result.overLimit && row.grace_until === null && row.upgradable) {
     try {
       const started = await startGraceForOverLimit(db, {workspaceId});
       // Nothing started (no settings row, a race): count the default grace in memory, never retry the writes per request.
@@ -240,7 +262,7 @@ async function load(db: PrismaClient, workspaceId: number): Promise<Entitlements
   // reading the expired date as "grace over". One idempotent UPDATE, only in that state; a failure never breaks the read.
   // Only when the plan has a plan_limits row: the UPDATE joins it, so without one it could never clear the clock and
   // would run again on every request (the fallback limits already ignore the old clock).
-  if (!result.overLimit && row.grace_until !== null && row.max_members !== null) {
+  if ((!result.overLimit || !row.upgradable) && row.grace_until !== null && row.max_members !== null) {
     try {
       await startGraceForOverLimit(db, {workspaceId});
     } catch {
@@ -280,7 +302,8 @@ export async function getEntitlementsMany(db: PrismaClient, workspaceIds: readon
   const [rows, settings] = await Promise.all([
     db.$queryRaw<Row[]>`
       SELECT w.id, w.plan, w.member_count, w.grace_until,
-             p.max_members, p.max_boards, p.max_file_bytes, p.flow_runs_per_month, p.audit_log
+             p.max_members, p.max_boards, p.max_file_bytes, p.flow_runs_per_month, p.audit_log,
+             ${UPGRADABLE_ANY} AS upgradable
       FROM workspaces w LEFT JOIN plan_limits p ON p.plan = w.plan
       WHERE w.id = ANY(${ids}::int[])
       LIMIT ${ids.length}`,
@@ -292,7 +315,10 @@ export async function getEntitlementsMany(db: PrismaClient, workspaceIds: readon
   for (const row of rows) {
     const ent = buildFrom(row, settings.billingMode, row.grace_until);
     // Rare states that need a write (start the clock, or drop an old one): through getEntitlements.
-    if ((ent.overLimit && row.grace_until === null) || (!ent.overLimit && row.grace_until !== null && row.max_members !== null)) {
+    if (
+      (ent.overLimit && row.grace_until === null && row.upgradable) ||
+      ((!ent.overLimit || !row.upgradable) && row.grace_until !== null && row.max_members !== null)
+    ) {
       slow.push(row.id);
       continue;
     }
@@ -343,12 +369,13 @@ export async function startGraceForWorkspaces(db: PrismaClient, ids: number[], {
     WHERE p.plan = w.plan AND s.id = 1 AND s.billing_mode = 'PAID'
       AND (w.grace_until IS NULL OR (${restartExpired}::boolean AND w.grace_until <= now()))
       AND w.member_count > p.max_members
+      AND ${UPGRADABLE}
       AND w.id = ANY(${ids}::int[])`;
   await db.$executeRaw`
     UPDATE workspaces w SET grace_until = NULL
     FROM plan_limits p, app_settings s
     WHERE p.plan = w.plan AND s.id = 1 AND w.grace_until IS NOT NULL
-      AND (s.billing_mode = 'FREE_FOR_ALL' OR w.member_count <= p.max_members)
+      AND (s.billing_mode = 'FREE_FOR_ALL' OR w.member_count <= p.max_members OR NOT ${UPGRADABLE})
       AND w.id = ANY(${ids}::int[])`;
 }
 
@@ -364,6 +391,7 @@ export async function startGraceForOverLimit(db: PrismaClient, options: {plan?: 
     WHERE p.plan = w.plan AND s.id = 1 AND s.billing_mode = 'PAID'
       AND (w.grace_until IS NULL OR (${restartExpired}::boolean AND w.grace_until <= now()))
       AND w.member_count > p.max_members
+      AND ${UPGRADABLE}
       AND (${plan}::text IS NULL OR w.plan = ${plan})
       AND (${workspaceId}::int IS NULL OR w.id = ${workspaceId})`;
   // Back under the limits (or FREE_FOR_ALL): drop an old clock so a later overage starts a fresh grace.
@@ -371,7 +399,7 @@ export async function startGraceForOverLimit(db: PrismaClient, options: {plan?: 
     UPDATE workspaces w SET grace_until = NULL
     FROM plan_limits p, app_settings s
     WHERE p.plan = w.plan AND s.id = 1 AND w.grace_until IS NOT NULL
-      AND (s.billing_mode = 'FREE_FOR_ALL' OR w.member_count <= p.max_members)
+      AND (s.billing_mode = 'FREE_FOR_ALL' OR w.member_count <= p.max_members OR NOT ${UPGRADABLE})
       AND (${plan}::text IS NULL OR w.plan = ${plan})
       AND (${workspaceId}::int IS NULL OR w.id = ${workspaceId})`;
   return Number(started);

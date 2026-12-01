@@ -126,17 +126,21 @@ describe('site cache: re-audit fixes', () => {
   it('a miss does not wait for the save', async () => {
     setCacheModeForTests('remote');
     let saved = false;
+    // The save is held until the test lets it go: the answer must come back while it still waits (no clock involved).
+    let letSaveGo: () => void = () => {};
+    const held = new Promise<void>(resolve => {
+      letSaveGo = resolve;
+    });
     vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
       const body = JSON.parse(init.body as string);
       if (body.op === 'get') return json(200, {hit: false, fill: true});
-      await new Promise(resolve => setTimeout(resolve, 300));
+      await held;
       saved = true;
       return json(200, {ok: true});
     }));
-    const started = Date.now();
     expect(await cache.getOrSet('menu', 600, async () => 'fresh')).toBe('fresh');
-    expect(Date.now() - started).toBeLessThan(200);
     expect(saved).toBe(false);
+    letSaveGo();
   });
 
   it('a key another request is filling is waited for, not loaded again', async () => {
@@ -225,13 +229,21 @@ describe('site cache: verifier findings', () => {
 describe('site cache: failover (never wait long on the cache)', () => {
   it('a cache that keeps answering "filling" costs at most ~1 s, then the page loads', async () => {
     setCacheModeForTests('remote');
-    vi.stubGlobal('fetch', vi.fn(async () => {
-      await new Promise(resolve => setTimeout(resolve, 150));
-      return json(200, {hit: false, filling: true});
-    }));
-    const started = Date.now();
-    expect(await cache.getOrSet('menu', 600, async () => 'from db')).toBe('from db');
-    expect(Date.now() - started).toBeLessThan(1_300);
+    // Fake clock: each cache answer "takes" 150 ms, and the waits between checks are fake too.
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']});
+    try {
+      vi.stubGlobal('fetch', vi.fn(async () => {
+        await new Promise(resolve => setTimeout(resolve, 150));
+        return json(200, {hit: false, filling: true});
+      }));
+      const started = Date.now();
+      const out = cache.getOrSet('menu', 600, async () => 'from db');
+      await vi.runAllTimersAsync();
+      expect(await out).toBe('from db');
+      expect(Date.now() - started).toBeLessThan(1_300);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a hung cache costs at most 400 ms, and after 3 failures it is skipped entirely', async () => {

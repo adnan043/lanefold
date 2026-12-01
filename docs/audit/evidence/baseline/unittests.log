@@ -1,0 +1,9 @@
+
+ RUN  v4.1.12 $S/repo
+
+
+ Test Files  142 passed (142)
+      Tests  1600 passed | 1 skipped (1601)
+   Start at  16:27:22
+   Duration  38.51s (transform 2.03s, setup 0ms, import 9.64s, tests 14.24s, environment 13ms)
+

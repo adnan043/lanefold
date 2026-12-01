@@ -40,13 +40,13 @@ datasource db {
 // 20261103100000_search_trigram; search reads it). If a later `--create-only` migration drops it, delete that line before
 // applying (docs/agent/database.md › Indexes).
 model User {
-  id              Int       @id @default(autoincrement())
-  email           String    @unique @db.VarChar(254)
+  id                Int       @id @default(autoincrement())
+  email             String    @unique @db.VarChar(254)
   /// The platform's opaque id, on the site owner's account only (src/platform/auth/owner.ts).
-  platformOwnerId String?   @unique @map("platform_owner_id") @db.VarChar(64)
+  platformOwnerId   String?   @unique @map("platform_owner_id") @db.VarChar(64)
   /// A versioned hash string (src/platform/auth/password.ts).
-  passwordHash    String    @map("password_hash") @db.VarChar(255)
-  name            String    @db.VarChar(80)
+  passwordHash      String    @map("password_hash") @db.VarChar(255)
+  name              String    @db.VarChar(80)
   /// `active` or `suspended`.
   status            String    @default("active") @db.VarChar(16)
   emailVerifiedAt   DateTime? @map("email_verified_at")
@@ -73,7 +73,55 @@ model User {
   recoveryCodes      RecoveryCode[]
   signInCodes        SignInCode[]
 
+  // Lanefold's links to a person (VIRTUAL: no column on `users`; each FK lives on the other table and its migration).
+  // Personal rows CASCADE with the account, authored / "who did it" columns are SET NULL ("Deleted user"); a BEFORE
+  // DELETE trigger on users guards and cleans up the rest (migrations account_deletion_cleanup, account_deletion_solo_workspaces).
+  profile                 UserProfile?
+  orders                  Order[]
+  memberships             Membership[]
+  workspacesCreated       Workspace[]          @relation("WorkspaceCreatedBy")
+  workspacesArchived      Workspace[]          @relation("WorkspaceArchivedBy")
+  workspaceMemberships    WorkspaceMember[]
+  workspaceRemovals       WorkspaceRemoval[]
+  workspaceInvitesMade    WorkspaceInvite[]
+  workspaceJoinLinksMade  WorkspaceJoinLink[]
+  boardsCreated           Board[]              @relation("BoardCreatedBy")
+  boardInviteLinksMade    Board[]              @relation("BoardInviteLinkBy")
+  boardMemberships        BoardMember[]
+  boardRemovals           BoardRemoval[]
+  boardAccessRequests     BoardAccessRequest[] @relation("BoardAccessRequester")
+  boardAccessDecisions    BoardAccessRequest[] @relation("BoardAccessDecider")
+  boardStars              BoardStar[]
+  lanePrefs               LanePref[]
+  cardsCreated            Card[]
+  cardMemberships         CardMember[]
+  cardWatches             CardWatcher[]
+  staleReminders          StaleReminder[]
+  dueReminders            DueReminder[]
+  checklistItemsAssigned  ChecklistItem[]
+  itemDueReminders        ItemDueReminder[]
+  comments                Comment[]
+  commentReactions        CommentReaction[]
+  commentMentions         CommentMention[]
+  attachmentsUploaded     Attachment[]
+  activity                Activity[]
+  notifications           Notification[]       @relation("NotificationRecipient")
+  notificationsCaused     Notification[]       @relation("NotificationActor")
+  digests                 Digest[]
+  savedFilters            SavedFilter[]
+  conversationsCreated    Conversation[]
+  conversationMemberships ConversationMember[]
+  messagesSent            Message[]
+  messageReactions        MessageReaction[]
+  messageMentions         MessageMention[]
+  flowsCreated            Flow[]
+  recurrencesCreated      CardRecurrence[]
+  templatesCreated        CardTemplate[]
+  timeEntries             TimeEntry[]
+  timer                   TimeTimer?
+
   @@index([status, id])
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "users_name_trgm_idx")
   @@map("users")
 }
 
@@ -385,6 +433,7 @@ model Order {
   paidAt      DateTime? @map("paid_at")
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
+  user        User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([userId, id])
   @@index([email, id])
@@ -409,6 +458,7 @@ model Membership {
   lastEventAt      DateTime? @map("last_event_at") @db.Timestamptz(3)
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
+  user             User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([userId, priceKey])
   @@index([email, priceKey])
@@ -426,38 +476,39 @@ model Membership {
 
 /// Per-user preferences (theme, language). One row per user, created on first use.
 model UserProfile {
-  id             Int      @id @default(autoincrement())
-  userId         Int      @unique @map("user_id")
-  locale         String   @default("en") @db.VarChar(8)
-  timezone       String   @default("UTC") @db.VarChar(64)
-  firstDayOfWeek Int      @default(1) @map("first_day_of_week")
+  id                  Int       @id @default(autoincrement())
+  userId              Int       @unique @map("user_id")
+  locale              String    @default("en") @db.VarChar(8)
+  timezone            String    @default("UTC") @db.VarChar(64)
+  firstDayOfWeek      Int       @default(1) @map("first_day_of_week")
   /// `light`, `dark`, `system` or `contrast`.
-  themeMode      String   @default("system") @map("theme_mode") @db.VarChar(10)
-  accentHex      String   @default("#5B5BD6") @map("accent_hex") @db.VarChar(7)
+  themeMode           String    @default("system") @map("theme_mode") @db.VarChar(10)
+  accentHex           String    @default("#5B5BD6") @map("accent_hex") @db.VarChar(7)
   /// `compact`, `comfortable` or `spacious`.
-  density        String   @default("comfortable") @db.VarChar(12)
+  density             String    @default("comfortable") @db.VarChar(12)
   /// Percent, 90 to 130.
-  fontScale      Int      @default(100) @map("font_scale")
+  fontScale           Int       @default(100) @map("font_scale")
   /// `sharp`, `soft` or `round`.
-  radius         String   @default("soft") @db.VarChar(8)
-  reduceMotion   Boolean  @default(false) @map("reduce_motion")
+  radius              String    @default("soft") @db.VarChar(8)
+  reduceMotion        Boolean   @default(false) @map("reduce_motion")
   /// Notification emails (Phase 12): `off` (default), `digest` or `immediate`. CHECK in the migration.
-  emailNotifyMode   String    @default("off") @map("email_notify_mode") @db.VarChar(10)
+  emailNotifyMode     String    @default("off") @map("email_notify_mode") @db.VarChar(10)
   /// Last notification id already mailed (or skipped when switched on).
-  emailNotifyCursor BigInt    @default(0) @map("email_notify_cursor")
+  emailNotifyCursor   BigInt    @default(0) @map("email_notify_cursor")
   /// The newest notification id seen (the bell's list was opened): the red count only counts unread ones above it.
-  notificationsSeenId BigInt  @default(0) @map("notifications_seen_id")
-  emailNotifiedAt   DateTime? @map("email_notified_at") @db.Timestamptz(3)
+  notificationsSeenId BigInt    @default(0) @map("notifications_seen_id")
+  emailNotifiedAt     DateTime? @map("email_notified_at") @db.Timestamptz(3)
   /// Morning digest (opt-in): the local hour (5 to 12) it is made at, null = off. CHECK in the migration.
-  digestHour        Int?      @map("digest_hour") @db.SmallInt
+  digestHour          Int?      @map("digest_hour") @db.SmallInt
   /// The IANA time zone that hour is read in (the browser's, checked when saved); null reads as UTC.
-  digestTz          String?   @map("digest_tz") @db.VarChar(64)
+  digestTz            String?   @map("digest_tz") @db.VarChar(64)
   /// The local day of the last digest made (or skipped as empty): the job's once-a-day claim.
-  digestLastOn      DateTime? @map("digest_last_on") @db.Date
+  digestLastOn        DateTime? @map("digest_last_on") @db.Date
   /// When the last digest was made: the next one counts mentions and assignments newer than this.
-  digestSentAt      DateTime? @map("digest_sent_at") @db.Timestamptz(3)
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  digestSentAt        DateTime? @map("digest_sent_at") @db.Timestamptz(3)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([emailNotifyMode, userId])
   @@index([digestHour, userId])
@@ -487,15 +538,18 @@ model Workspace {
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  members   WorkspaceMember[]
-  removals  WorkspaceRemoval[]
-  invites   WorkspaceInvite[]
-  joinLinks WorkspaceJoinLink[]
-  boards    Board[]
+  members       WorkspaceMember[]
+  removals      WorkspaceRemoval[]
+  invites       WorkspaceInvite[]
+  joinLinks     WorkspaceJoinLink[]
+  boards        Board[]
   flowRunCounts FlowRunCount[]
-  templates CardTemplate[]
+  templates     CardTemplate[]
+  creator       User?               @relation("WorkspaceCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
+  archiver      User?               @relation("WorkspaceArchivedBy", fields: [archivedBy], references: [id], onDelete: SetNull)
 
   @@index([createdBy])
+  @@index([archivedBy])
   @@map("workspaces")
 }
 
@@ -508,6 +562,7 @@ model WorkspaceMember {
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([workspaceId, userId])
   @@index([userId, workspaceId])
@@ -523,6 +578,7 @@ model WorkspaceRemoval {
   removedAt   DateTime @default(now()) @map("removed_at") @db.Timestamptz(3)
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([workspaceId, userId])
   @@index([userId])
@@ -531,18 +587,18 @@ model WorkspaceRemoval {
 
 /// Single-use link bound to an email (the email is only a hash; never copied).
 model WorkspaceInvite {
-  id          Int       @id @default(autoincrement())
-  workspaceId Int       @map("workspace_id")
-  tokenHash   String    @unique @map("token_hash") @db.VarChar(64)
+  id            Int       @id @default(autoincrement())
+  workspaceId   Int       @map("workspace_id")
+  tokenHash     String    @unique @map("token_hash") @db.VarChar(64)
   /// SHA-256 of the lower-cased email the link is bound to; null = anyone who signs in.
-  emailHash   String?   @map("email_hash") @db.VarChar(64)
+  emailHash     String?   @map("email_hash") @db.VarChar(64)
   /// `admin`, `member`, `viewer`, or `guest` (a board invite: only a seat on `boardId`, no workspace membership).
-  role        String    @db.VarChar(10)
-  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(3)
-  usedAt      DateTime? @map("used_at") @db.Timestamptz(3)
-  createdBy   Int?      @map("created_by")
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  role          String    @db.VarChar(10)
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt        DateTime? @map("used_at") @db.Timestamptz(3)
+  createdBy     Int?      @map("created_by")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   /// Phase 11: `queued`, `sent`, `failed`, `not_configured`; null = no email requested. The address is never stored.
   emailStatus   String?   @map("email_status") @db.VarChar(16)
   emailQueuedAt DateTime? @map("email_queued_at") @db.Timestamptz(3)
@@ -554,11 +610,14 @@ model WorkspaceInvite {
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   board     Board?    @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  creator   User?     @relation(fields: [createdBy], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, id])
   @@index([createdBy])
   @@index([workspaceId, emailQueuedAt])
   @@index([createdBy, emailQueuedAt])
+  /// PRIV-3: the per-recipient invite-email cap (src/server/invite-caps.ts) reads by address hash and time.
+  @@index([emailHash, emailQueuedAt])
   @@index([boardId])
   @@map("workspace_invites")
 }
@@ -577,6 +636,7 @@ model WorkspaceJoinLink {
   updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  creator   User?     @relation(fields: [createdBy], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, id])
   @@index([createdBy])
@@ -627,18 +687,20 @@ model Board {
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  workspace    Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  lanes        Lane[]
-  cards        Card[]
-  labels       Label[]
-  customFields CustomField[]
-  flows        Flow[]
-  boardMembers BoardMember[]
-  boardStars   BoardStar[]
-  invites      WorkspaceInvite[]
-  removals     BoardRemoval[]
-  cardExits    CardBoardExit[]
-  accessRequests BoardAccessRequest[]
+  workspace       Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  lanes           Lane[]
+  cards           Card[]
+  labels          Label[]
+  customFields    CustomField[]
+  flows           Flow[]
+  boardMembers    BoardMember[]
+  boardStars      BoardStar[]
+  invites         WorkspaceInvite[]
+  removals        BoardRemoval[]
+  cardExits       CardBoardExit[]
+  accessRequests  BoardAccessRequest[]
+  creator         User?                @relation("BoardCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
+  inviteLinkMaker User?                @relation("BoardInviteLinkBy", fields: [inviteLinkBy], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, archivedAt, id])
   @@index([inboxOf, workspaceId])
@@ -646,6 +708,7 @@ model Board {
   @@index([inviteLinkBy])
   /// "Is this file a board's background?" (chat's unsent files and their daily sweep skip those).
   @@index([bgFileId])
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "boards_name_trgm_idx")
   @@map("boards")
 }
 
@@ -658,6 +721,7 @@ model BoardMember {
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([boardId, userId])
   @@index([userId, workspaceId])
@@ -692,6 +756,7 @@ model BoardRemoval {
   removedAt DateTime @default(now()) @map("removed_at") @db.Timestamptz(3)
 
   board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([boardId, userId])
   @@index([userId])
@@ -714,7 +779,9 @@ model BoardAccessRequest {
   decidedAt   DateTime? @map("decided_at") @db.Timestamptz(3)
   decidedBy   Int?      @map("decided_by")
 
-  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  board   Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  user    User  @relation("BoardAccessRequester", fields: [userId], references: [id], onDelete: Cascade)
+  decider User? @relation("BoardAccessDecider", fields: [decidedBy], references: [id], onDelete: SetNull)
 
   @@unique([boardId, userId])
   /// The pending list of a board, newest first, and its count.
@@ -732,6 +799,7 @@ model BoardStar {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, boardId])
   @@index([boardId])
@@ -776,6 +844,7 @@ model LanePref {
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   lane Lane @relation(fields: [laneId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, laneId])
   @@index([laneId])
@@ -790,62 +859,63 @@ model LanePref {
 //  - `cards_board_id_archived_id_idx` (board_id, id DESC) WHERE archived_at IS NOT NULL (20261103053243_query_plan_indexes),
 //  - `cards_title_trgm_idx`, `cards_description_md_trgm_idx` GIN (gin_trgm_ops) (20261103100000_search_trigram: search).
 model Card {
-  id              Int       @id @default(autoincrement())
-  boardId         Int       @map("board_id")
-  laneId          Int       @map("lane_id")
-  workspaceId     Int       @map("workspace_id")
-  title           String    @db.VarChar(200)
-  descriptionMd   String    @default("") @map("description_md") @db.VarChar(20000)
-  position        String    @db.VarChar(64)
+  id               Int       @id @default(autoincrement())
+  boardId          Int       @map("board_id")
+  laneId           Int       @map("lane_id")
+  workspaceId      Int       @map("workspace_id")
+  title            String    @db.VarChar(200)
+  descriptionMd    String    @default("") @map("description_md") @db.VarChar(20000)
+  position         String    @db.VarChar(64)
   /// `none`, `low`, `medium`, `high` or `urgent`.
-  priority        String    @default("none") @db.VarChar(8)
-  estimateMinutes Int?      @map("estimate_minutes")
-  startDate       DateTime? @map("start_date") @db.Date
-  dueDate         DateTime? @map("due_date") @db.Date
+  priority         String    @default("none") @db.VarChar(8)
+  estimateMinutes  Int?      @map("estimate_minutes")
+  startDate        DateTime? @map("start_date") @db.Date
+  dueDate          DateTime? @map("due_date") @db.Date
   /// The exact due moment when a time was picked (the dates popup); null = a due DAY only. Cleared by the
   /// cards_due_time trigger whenever `due_date` changes without it (bulk, flows, calendar drags).
-  dueAt           DateTime? @map("due_at") @db.Timestamptz(3)
+  dueAt            DateTime? @map("due_at") @db.Timestamptz(3)
   /// Remind this many minutes before `due_at` (0, 5, 10, 15, 60, 120, 1440, 2880); null = no timed reminder.
   /// Cards without `due_at` keep the day-before reminder (jobs/due-reminders.ts).
-  dueRemindMinutes Int?     @map("due_remind_minutes")
-  completedAt     DateTime? @map("completed_at") @db.Timestamptz(3)
+  dueRemindMinutes Int?      @map("due_remind_minutes")
+  completedAt      DateTime? @map("completed_at") @db.Timestamptz(3)
   /// When the card came into its current lane (set by the cards_lane_entered trigger, so every move path is covered).
-  laneEnteredAt   DateTime  @default(now()) @map("lane_entered_at") @db.Timestamptz(3)
+  laneEnteredAt    DateTime  @default(now()) @map("lane_entered_at") @db.Timestamptz(3)
   /// Short number within the board (#42); null only for a card written before the card_number migration.
-  number          Int?
-  coverFileId     String?   @map("cover_file_id") @db.VarChar(32)
-  checklistTotal  Int       @default(0) @map("checklist_total")
-  checklistDone   Int       @default(0) @map("checklist_done")
-  commentCount    Int       @default(0) @map("comment_count")
-  attachmentCount Int       @default(0) @map("attachment_count")
+  number           Int?
+  coverFileId      String?   @map("cover_file_id") @db.VarChar(32)
+  checklistTotal   Int       @default(0) @map("checklist_total")
+  checklistDone    Int       @default(0) @map("checklist_done")
+  commentCount     Int       @default(0) @map("comment_count")
+  attachmentCount  Int       @default(0) @map("attachment_count")
   /// Cards that block this one / cards this one blocks (kept in step with `card_dependencies` by its routes).
-  blockedByCount  Int       @default(0) @map("blocked_by_count")
-  blockingCount   Int       @default(0) @map("blocking_count")
-  archivedAt      DateTime? @map("archived_at") @db.Timestamptz(3)
-  updatedRev      BigInt    @default(0) @map("updated_rev")
+  blockedByCount   Int       @default(0) @map("blocked_by_count")
+  blockingCount    Int       @default(0) @map("blocking_count")
+  archivedAt       DateTime? @map("archived_at") @db.Timestamptz(3)
+  updatedRev       BigInt    @default(0) @map("updated_rev")
   /// Import key: a re-run of an import skips cards it already made.
-  importId        String?   @map("import_id") @db.VarChar(40)
-  externalId      String?   @map("external_id") @db.VarChar(64)
-  createdBy       Int?      @map("created_by")
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  importId         String?   @map("import_id") @db.VarChar(40)
+  externalId       String?   @map("external_id") @db.VarChar(64)
+  createdBy        Int?      @map("created_by")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  board       Board         @relation(fields: [boardId], references: [id], onDelete: Cascade)
-  lane        Lane          @relation(fields: [laneId], references: [id], onDelete: Cascade)
-  members     CardMember[]
-  watchers    CardWatcher[]
-  dueReminders DueReminder[]
+  board          Board            @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  lane           Lane             @relation(fields: [laneId], references: [id], onDelete: Cascade)
+  members        CardMember[]
+  watchers       CardWatcher[]
+  dueReminders   DueReminder[]
   staleReminders StaleReminder[]
-  labels      CardLabel[]
-  checklists  Checklist[]
-  comments    Comment[]
-  attachments Attachment[]
-  fieldValues CardFieldValue[]
-  blockers    CardDependency[] @relation("blocked")
-  blocks      CardDependency[] @relation("blocker")
-  recurrence  CardRecurrence?
-  timeEntries TimeEntry[]
-  timers      TimeTimer[]
+  labels         CardLabel[]
+  checklists     Checklist[]
+  comments       Comment[]
+  attachments    Attachment[]
+  fieldValues    CardFieldValue[]
+  blockers       CardDependency[] @relation("blocked")
+  blocks         CardDependency[] @relation("blocker")
+  recurrence     CardRecurrence?
+  timeEntries    TimeEntry[]
+  timers         TimeTimer[]
+  creator        User?            @relation(fields: [createdBy], references: [id], onDelete: SetNull)
 
   @@unique([boardId, importId, externalId])
   @@unique([boardId, number])
@@ -857,6 +927,8 @@ model Card {
   @@index([dueDate, id])
   @@index([boardId, laneEnteredAt])
   @@index([createdBy])
+  @@index([title(ops: raw("gin_trgm_ops"))], type: Gin, map: "cards_title_trgm_idx")
+  @@index([descriptionMd(ops: raw("gin_trgm_ops"))], type: Gin, map: "cards_description_md_trgm_idx")
   @@map("cards")
 }
 
@@ -867,6 +939,7 @@ model CardMember {
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   card Card @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([cardId, userId])
   @@index([userId, workspaceId, cardId])
@@ -879,6 +952,7 @@ model CardWatcher {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   card Card @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([cardId, userId])
   @@index([userId, cardId])
@@ -894,6 +968,7 @@ model StaleReminder {
   sentAt    DateTime @default(now()) @map("sent_at") @db.Timestamptz(3)
 
   card Card @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([cardId, userId, enteredAt])
   @@index([userId])
@@ -907,6 +982,7 @@ model DueReminder {
   sentAt DateTime @default(now()) @map("sent_at") @db.Timestamptz(3)
 
   card Card @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([cardId, userId, dueOn])
   @@index([dueOn])
@@ -959,25 +1035,26 @@ model Checklist {
 }
 
 model ChecklistItem {
-  id          Int       @id @default(autoincrement())
-  checklistId Int       @map("checklist_id")
-  workspaceId Int       @map("workspace_id")
-  text        String    @db.VarChar(300)
-  position    String    @db.VarChar(64)
-  doneAt      DateTime? @map("done_at") @db.Timestamptz(3)
+  id               Int       @id @default(autoincrement())
+  checklistId      Int       @map("checklist_id")
+  workspaceId      Int       @map("workspace_id")
+  text             String    @db.VarChar(300)
+  position         String    @db.VarChar(64)
+  doneAt           DateTime? @map("done_at") @db.Timestamptz(3)
   /// One person the item is for (`users.id`, foreign key ON DELETE SET NULL in migration checklist_item_meta). No email here.
-  assigneeId  Int?      @map("assignee_id")
-  dueDate     DateTime? @map("due_date") @db.Date
+  assigneeId       Int?      @map("assignee_id")
+  dueDate          DateTime? @map("due_date") @db.Date
   /// The exact due moment when a time was picked (the item's due date popover); null = a due DAY only. Cleared by the
   /// checklist_items_due_time trigger whenever `due_date` changes without it, like cards.due_at.
-  dueAt       DateTime? @map("due_at") @db.Timestamptz(3)
+  dueAt            DateTime? @map("due_at") @db.Timestamptz(3)
   /// Remind this many minutes before `due_at` (the cards' REMIND_MINUTES list); null = no reminder.
-  dueRemindMinutes Int? @map("due_remind_minutes")
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  dueRemindMinutes Int?      @map("due_remind_minutes")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  checklist Checklist           @relation(fields: [checklistId], references: [id], onDelete: Cascade)
+  checklist Checklist         @relation(fields: [checklistId], references: [id], onDelete: Cascade)
   reminders ItemDueReminder[]
+  assignee  User?             @relation(fields: [assigneeId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, checklistId, position, id])
   // The ON DELETE CASCADE from a deleted checklist (checklist_id is not the leading column above) (20261120100100).
@@ -997,6 +1074,7 @@ model ItemDueReminder {
   sentAt DateTime @default(now()) @map("sent_at") @db.Timestamptz(3)
 
   item ChecklistItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  user User          @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([itemId, userId, dueAt])
   @@index([dueAt])
@@ -1014,13 +1092,17 @@ model Comment {
   editedAt    DateTime? @map("edited_at") @db.Timestamptz(3)
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// API-7: the sender's own id for one comment, so a repeated POST (retry, double click) returns the same row.
+  clientId    String?   @map("client_id") @db.VarChar(64)
 
   card      Card              @relation(fields: [cardId], references: [id], onDelete: Cascade)
   mentions  CommentMention[]
   reactions CommentReaction[]
+  author    User?             @relation(fields: [authorId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, cardId, id])
   @@index([authorId, createdAt])
+  @@unique([cardId, clientId])
   @@map("comments")
 }
 
@@ -1033,6 +1115,7 @@ model CommentReaction {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   comment Comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([commentId, userId, emoji])
   @@index([userId])
@@ -1044,6 +1127,7 @@ model CommentMention {
   userId    Int @map("user_id")
 
   comment Comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([commentId, userId])
   @@index([userId, commentId])
@@ -1067,9 +1151,10 @@ model Attachment {
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  card    Card?    @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  card     Card?    @relation(fields: [cardId], references: [id], onDelete: Cascade)
   /// A chat attachment: the message it was sent with (null while it waits in the composer).
-  message Message? @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  message  Message? @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  uploader User?    @relation(fields: [uploadedBy], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, cardId, id])
   @@index([messageId, id])
@@ -1105,6 +1190,7 @@ model Activity {
   kind        String   @db.VarChar(40)
   meta        Json?    @db.JsonB
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  actor       User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, boardId, id(sort: Desc)])
   @@index([workspaceId, cardId, id(sort: Desc)])
@@ -1126,6 +1212,8 @@ model Notification {
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   digest Digest?
+  user   User    @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  actor  User?   @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
 
   @@index([userId, id(sort: Desc)])
   @@index([userId, readAt, id])
@@ -1147,9 +1235,13 @@ model Digest {
   dueCount       Int      @map("due_count")
   overdueCount   Int      @map("overdue_count")
   mentionCount   Int      @map("mention_count")
-  cardIds        Int[]    @map("card_ids")
+  /// Up to 15 card ids as a JSON array (DATA-9: no Prisma scalar lists on the platform driver).
+  cardIds        Json     @map("card_ids") @db.JsonB
+  /// OPS-6: when the digest email was sent, or settled that none goes out; null = still to send (retried for 6 h).
+  emailedAt      DateTime? @map("emailed_at") @db.Timestamptz(3)
 
   notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, day])
   @@map("digests")
@@ -1167,6 +1259,7 @@ model SavedFilter {
   scope       String   @default("private") @db.VarChar(8)
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, boardId, id])
   @@index([boardId, id])
@@ -1175,26 +1268,27 @@ model SavedFilter {
 }
 
 model Conversation {
-  id          Int      @id @default(autoincrement())
-  workspaceId Int      @map("workspace_id")
-  boardId     Int?     @unique @map("board_id")
+  id          Int       @id @default(autoincrement())
+  workspaceId Int       @map("workspace_id")
+  boardId     Int?      @unique @map("board_id")
   /// `dm`, `group`, `channel` or `board`.
-  kind        String   @db.VarChar(8)
-  name        String?  @db.VarChar(80)
+  kind        String    @db.VarChar(8)
+  name        String?   @db.VarChar(80)
   /// `<smaller user id>:<larger user id>` for a DM, so a pair has one conversation.
-  dmKey       String?  @map("dm_key") @db.VarChar(24)
-  lastSeq     BigInt   @default(0) @map("last_seq")
+  dmKey       String?   @map("dm_key") @db.VarChar(24)
+  lastSeq     BigInt    @default(0) @map("last_seq")
   /// Moves on every change the `after` poll cannot see (edit, delete, reaction, pin, linked card, new reply): the pulse
   /// carries it so an open chat re-reads its window only when something changed. Bumped with raw SQL (never `updatedAt`).
-  editRev     BigInt   @default(0) @map("edit_rev")
-  createdBy   Int?     @map("created_by")
+  editRev     BigInt    @default(0) @map("edit_rev")
+  createdBy   Int?      @map("created_by")
   /// A channel archived by a workspace owner or admin: hidden from the list, read-only. Only channels are archived.
   archivedAt  DateTime? @map("archived_at") @db.Timestamptz(3)
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   members  ConversationMember[]
   messages Message[]
+  creator  User?                @relation(fields: [createdBy], references: [id], onDelete: SetNull)
 
   @@unique([workspaceId, dmKey])
   @@index([workspaceId, kind, id])
@@ -1211,6 +1305,7 @@ model ConversationMember {
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([conversationId, userId])
   @@index([userId, workspaceId, conversationId])
@@ -1240,6 +1335,7 @@ model Message {
   reactions    MessageReaction[]
   mentions     MessageMention[]
   cardRefs     MessageCardRef[]
+  sender       User?             @relation(fields: [senderId], references: [id], onDelete: SetNull)
 
   @@unique([conversationId, clientId])
   @@unique([conversationId, seq])
@@ -1257,6 +1353,8 @@ model MessageReaction {
   message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
 
   /// One reaction per person per message: reacting with another emoji replaces it.
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
   @@id([messageId, userId])
   @@index([userId])
   @@map("message_reactions")
@@ -1267,6 +1365,7 @@ model MessageMention {
   userId    Int    @map("user_id")
 
   message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([messageId, userId])
   @@index([userId, messageId])
@@ -1344,7 +1443,7 @@ model CustomField {
   position    Int      @default(0)
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  board   Board              @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  board   Board               @relation(fields: [boardId], references: [id], onDelete: Cascade)
   options CustomFieldOption[]
   values  CardFieldValue[]
 
@@ -1359,7 +1458,7 @@ model CustomFieldOption {
   name        String @db.VarChar(40)
   colorHex    String @map("color_hex") @db.VarChar(7)
 
-  field  CustomField       @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+  field  CustomField      @relation(fields: [fieldId], references: [id], onDelete: Cascade)
   values CardFieldValue[]
 
   @@index([workspaceId, fieldId, id])
@@ -1436,36 +1535,40 @@ model Flow {
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  board   Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  creator User? @relation(fields: [createdBy], references: [id], onDelete: SetNull)
 
   @@index([boardId, triggerKind, enabled])
   @@index([workspaceId, id])
   @@index([triggerKind, enabled, id])
+  @@index([createdBy])
   @@map("flows")
 }
 
 /// A repeat rule on a card: a scheduled job makes a fresh copy on each due day (`next_run_on`), then moves it on.
 /// `frequency`: daily, weekly or monthly (CHECK). One rule per card; the copies carry no rule.
 model CardRecurrence {
-  cardId      Int       @id @map("card_id")
-  workspaceId Int       @map("workspace_id")
-  boardId     Int       @map("board_id")
-  frequency   String    @db.VarChar(8)
+  cardId        Int       @id @map("card_id")
+  workspaceId   Int       @map("workspace_id")
+  boardId       Int       @map("board_id")
+  frequency     String    @db.VarChar(8)
   /// Every `intervalCount` days, weeks or months (1 to 99, CHECK); `endsOn` is the last day a copy may be made.
-  intervalCount Int     @default(1) @map("interval_count")
-  endsOn      DateTime? @map("ends_on") @db.Date
-  anchorOn    DateTime  @map("anchor_on") @db.Date
-  nextRunOn   DateTime  @map("next_run_on") @db.Date
-  lastRunOn   DateTime? @map("last_run_on") @db.Date
-  enabled     Boolean   @default(true)
-  createdBy   Int?      @map("created_by")
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  intervalCount Int       @default(1) @map("interval_count")
+  endsOn        DateTime? @map("ends_on") @db.Date
+  anchorOn      DateTime  @map("anchor_on") @db.Date
+  nextRunOn     DateTime  @map("next_run_on") @db.Date
+  lastRunOn     DateTime? @map("last_run_on") @db.Date
+  enabled       Boolean   @default(true)
+  createdBy     Int?      @map("created_by")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  card Card @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  card    Card  @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  creator User? @relation(fields: [createdBy], references: [id], onDelete: SetNull)
 
   @@index([enabled, nextRunOn, cardId])
   @@index([workspaceId])
+  @@index([createdBy])
   @@map("card_recurrences")
 }
 
@@ -1481,8 +1584,10 @@ model CardTemplate {
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  creator   User?     @relation(fields: [createdBy], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, kind, id])
+  @@index([createdBy])
   @@map("card_templates")
 }
 
@@ -1498,7 +1603,8 @@ model TimeEntry {
   note        String   @default("") @db.VarChar(200)
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  card Card @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  card Card  @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([cardId, spentOn(sort: Desc), id(sort: Desc)])
   @@index([boardId, spentOn])
@@ -1516,7 +1622,20 @@ model TimeTimer {
   startedAt   DateTime @default(now()) @map("started_at") @db.Timestamptz(3)
 
   card Card @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([cardId])
   @@map("time_timers")
+}
+
+/// PRIV-3: addresses that asked never to get an email from this site again ("Don't email me again" in an invite
+/// email; later bounces and complaints). Only a keyed hash of the address is kept (src/server/email-suppression.ts).
+/// Every sender (invites, notification emails, the morning digest) checks it before sending.
+model EmailSuppression {
+  emailHash String   @id @map("email_hash") @db.VarChar(64)
+  /// `unsubscribed`, `bounced` or `complained`.
+  reason    String   @db.VarChar(16)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("email_suppressions")
 }

@@ -1,14 +1,14 @@
 # Lanefold: owner publish guide
 
 For the site owner. No technical knowledge needed. Read it top to bottom once, then follow the checklists.
-Facts come from `RUNBOOK.md`, `owner-actions.md`, `review-migrations.md`, `review-hygiene.md` and `QA-CHECKLIST.md` (re-checked 2026-11-04 against the repo, `prisma/migrations`, `public/_headers`, `background.json` and the registered job handlers). Words in `code style` are names you can copy and search for.
+Facts come from `RUNBOOK.md`, `owner-actions.md`, `review-migrations.md`, `review-hygiene.md` and `QA-CHECKLIST.md` (re-checked 2026-11-04 against the repo, `prisma/migrations`, `public/_headers`, `background.json` and the registered job handlers; sections 1, 2, 4, 4c, 6 and 7 corrected on 2026-11-30 after the audit). Words in `code style` are names you can copy and search for.
 
 ## 1. What is ready
 
-- The Lanefold app at `/app`: boards, lanes, cards, chat, members, invites, search, My Day, Inbox, settings, billing screens in test mode.
+- The Lanefold app at `/app`: boards, lanes, cards, chat, members, invites, search, My Day, settings, billing screens in test mode. (The personal Inbox was removed on 2026-11-22.)
 - The admin area at `/dashboard`: users, roles, workspaces, plan limits, billing settings, activity.
 - Public pages: home, about, pricing, blog, sign-in pages.
-- Database changes ("migrations"): 7 from the template are already live. Every other folder in `prisma/migrations/` (16 on 2026-11-04, the newest `20261104120000_custom_fields`; more may have been added since) is waiting and Publish applies them in order. The exact list on your live database is what `npx prisma migrate status` prints (ask the developer to run it against live before you press Publish). The code is written, builds and has tests.
+- Database changes ("migrations"): 7 from the template are already live. Every other folder in `prisma/migrations/` (64 at the audit on 2026-11-30; more may have been added since) is waiting and Publish applies them in order. The exact list on your live database is what `npx prisma migrate status` prints (ask the developer to run it against live before you press Publish). The code is written, builds and has tests.
 - Security, speed and clean-up reviews are done. The migration review says: safe to apply in order. No migration needed a fix.
 
 ## 2. What is NOT ready (known limits)
@@ -18,7 +18,7 @@ Facts come from `RUNBOOK.md`, `owner-actions.md`, `review-migrations.md`, `revie
 - **No file uploads yet.** Uploads need the Storage pack, which only you can switch on. Until then the app says "File uploads are not switched on yet". That is correct, not a bug.
 - **No real payments.** Checkout is a sandbox: no real money moves.
 - **Invite emails are optional.** Invites always give a link to share. Emails need two secrets (`RESEND_API_KEY`, `MAIL_FROM`), see `owner-actions.md` "Phase 11".
-- Built since the first version of this guide: a public read-only board page (`/b/<token>/`) with share links, table, calendar, timeline, dashboard and swimlane board views, notification emails (off for everyone until each person switches it on), a PWA manifest. Custom fields, dependencies, recurring cards, card templates, flows, saved-filter polish and share-link expiry are being added now: see section 4b. Not built: hard delete of a workspace (archive and restore exist), a service worker.
+- Built since the first version of this guide: a public read-only board page (`/b/<token>/`) with share links, calendar, dashboard and workload board views (table, timeline and swimlane views were started but are not in the app; their unused code was deleted on 2026-11-30), notification emails (off for everyone until each person switches it on), a PWA manifest. Custom fields, dependencies, recurring cards, card templates, flows, saved-filter polish and share-link expiry are being added now: see section 4b. Not built: hard delete of a workspace (archive and restore exist), a service worker.
 
 ## 3. Decisions only you can make
 
@@ -47,16 +47,17 @@ Do these in order. Tick each one.
 1. **Take a snapshot (backup) of the live database.** There is no undo script for the database changes. The snapshot is your undo.
 2. **Count the rows in the live `jobs` table** (for example in Prisma Studio). Publish deletes this table for good (`20261103083657_drop_job_board`, the old template job board). If it holds real jobs, export them first. If it is empty or only template samples, nothing is lost.
 3. **Count workspaces with no members at all**, and leftover rows of deleted users. One migration (`20261103130000_account_deletion_cleanup`) deletes every workspace with zero members, archived ones too, with everything in them. Their files are deleted later and cannot be brought back. Expect 0 or a few. If the number surprises you, stop and ask.
-4. **Commit the work.** Nothing of Lanefold is committed yet (only 2 commits exist). Commit everything, and include the **untracked migration folders** in `prisma/migrations/` together with `prisma/schema.prisma`. If you forget the new folders, the build will not ship them. This commit is also what you roll back to.
+4. **Check the work is committed.** Lanefold is committed (166 commits on 2026-11-30). Make sure `git status` is clean and that every folder in `prisma/migrations/` is committed together with `prisma/schema.prisma`: an uncommitted migration folder does not ship. Note the commit you publish: it is what you roll back to.
 5. **Create the two sandbox prices.** Run both (the developer cannot do it for you):
    - `npm run platform -- prices add --key pro-monthly ...`
    - `npm run platform -- prices add --key team-monthly ...`
    Details are in `docs/agent/payments.md`. The names must be exactly `pro-monthly` and `team-monthly`. Until both exist, billing says "Payments are not set up yet" and checkout fails with `e_price_not_found`.
-6. **Check `SITE_OWNER_EMAILS`.** It must hold your email. The admin account is made from it. You sign in at `/dashboard` with a 6-digit code sent to that address.
+6. **Know how you open the admin.** You open `/dashboard` with **"View as admin"** on the app's page in the platform dashboard. That is the only way in: there is no owner email, code or password to set. (Older notes mention `SITE_OWNER_EMAILS`: nothing reads it, so setting it does nothing.)
 7. **Pick a quiet time.** Some migrations briefly pause saving on users, cards, messages and the activity log (seconds on a small site). Avoid a sign-up campaign or busy hour.
 8. **Optional now, needed later:** switch on Storage and a pack (uploads). Add `RESEND_API_KEY` and `MAIL_FROM` as owner secrets in the dashboard (names only, never paste the values into a chat or a file): they switch on BOTH invite emails and notification emails. Without them nothing breaks: invites still give a link and nobody is emailed.
-9. **Check the site address and owner address.** `SITE_URL` (the site's own address, set by the platform) and `SITE_OWNER_EMAILS` must both be set on the live site; `DATABASE_URL`, `JWT_SECRET` and `SITE_KEY` are set by the platform (you cannot and must not add them). Nothing else is required. Full list: `RUNBOOK.md` section 3b.
-10. **Developer note (not for you):** after Publish, new database changes must have 26 lines about foreign keys and the 4 search indexes removed by hand. See `owner-actions.md` item 18.7.
+9. **Check the site address.** `SITE_URL` (the site's own address), `DATABASE_URL`, `JWT_SECRET` and `SITE_KEY` are set by the platform (you cannot and must not add them). Nothing else is required. Full list: `RUNBOOK.md` section 3b.
+10. **Ask the developer for a green `npm run check`** on the commit you publish (typecheck, tests and build; `RUNBOOK.md` section 4). The Publish build alone does not check types.
+11. **Developer note (not for you):** after Publish, new database changes must have 26 lines about foreign keys and the 4 search indexes removed by hand. See `owner-actions.md` item 18.7.
 
 ## 4b. What the new features need from you
 
@@ -67,7 +68,7 @@ Each of these arrives with its own database change (a plain `CREATE TABLE`, noth
 | Lane pin and watch (per person) | `20261104100000_lane_prefs` (new table) | No |
 | Custom fields on boards (text, number, date, checkbox, dropdown) | `20261104120000_custom_fields` (3 new tables) | No |
 | Card dependencies ("blocked by") | `20261104130000_card_dependencies` (new table, two counters on cards) | No |
-| Recurring cards | `20261104140000_recurring_templates` (new table) | No. A scheduled list makes the copies: ask the developer to confirm it is in the Jobs tab list of 4c before Publish (it was not registered on 2026-11-04) |
+| Recurring cards | `20261104140000_recurring_templates` (new table) | No. The scheduled `recurring-cards` list makes the copies (section 4c) |
 | Card and board templates | same migration (`card_templates`) | No |
 | Flows (simple automations) | `20261104150000_flows` (new table) | No for the screens. Flows that email people use `RESEND_API_KEY` and `MAIL_FROM` (section 4, step 8) |
 | Saved filters | table already exists (since the first Lanefold migration) | No |
@@ -77,18 +78,26 @@ New features may also bring new plan limits (for example how many flows a plan a
 
 ## 4c. Background jobs you should see after Publish
 
-Open the platform's Jobs tab (or ask the developer to run `npm run platform -- jobs`). You should see exactly these lists, all with retries and concurrency set:
+Open the platform's Jobs tab (or ask the developer to run `npm run platform -- jobs`, which must say "ok"). There are 14 lists; 10 run on a schedule (times UTC):
 
 | List | When (UTC) | What |
 |---|---|---|
 | `notification-emails` | every 15 minutes | Emails mentions and assignments, only to people who switched it on |
+| `due-reminders` | every 5 minutes | Reminds people of cards due soon |
+| `flows-daily` | hourly | Runs today's due-date Flows |
+| `recurring-cards` | hourly | Makes the next copy of repeating cards |
+| `morning-digest` | hourly | The morning digest of people who turned it on |
+| `file-cleanup` | hourly | Deletes stored files whose card, board or workspace is gone |
 | `plan-sweep` | daily 04:00 | Paid plans that ended go back to Free |
 | `grace-sweep` | daily 04:20 | Starts or clears over-limit grace periods |
 | `old-data-cleanup` | daily 04:40 | Deletes old invites, join links and read notifications |
-| `file-cleanup` | hourly | Deletes stored files whose card, board or workspace is gone |
+| `stale-cards` | daily 05:00 | Reminds people of cards that sat too long in one lane |
 | `invite-emails` | no schedule | Sends invite emails when an admin asks |
+| `access-request-emails` | no schedule | Tells someone their board access request was approved |
+| `due-reminder-at` | no schedule | One reminder at a card's or checklist item's due time |
+| `flow-events` | no schedule | Runs Flows after a bulk move of many cards |
 
-Recurring cards and flows with a daily trigger need one more scheduled list; it was not registered on 2026-11-04 (`RUNBOOK.md` section 3d). Once the developer adds it, it appears here too, and you should see it. A list that is in the Jobs tab but never runs, or runs and fails every time, is the one thing to report.
+A list with no schedule appears once something has been sent to it. A scheduled list that never runs, or runs and fails every time, is the one thing to report. (The list in `RUNBOOK.md` section 8 is the developer's copy of this table.)
 
 ## 5. What Publish does
 
@@ -106,7 +115,7 @@ Do not edit database changes after they have run anywhere.
 Open the live site and go through these. The full script is `QA-CHECKLIST.md`; read its first page, then at least:
 
 - [ ] **Home page loads** and `/app` loads (no blank or error page).
-- [ ] **Sign in at `/dashboard`** with your owner email and the emailed code (or the one-click "Open admin"). A normal (non-owner) account must not see admin screens.
+- [ ] **Open `/dashboard`** with "View as admin" in the platform dashboard. A normal (non-owner) account must not see admin screens.
 - [ ] **Sign up a second account** in another browser and sign in at `/app`.
 - [ ] **Create a board, add a card, move it** to another lane (drag, or "Move to..."). Reload: it stays there.
 - [ ] **Send an invite** from Members: copy the link, open it as the second account, and join. Without the mail secrets you will see "Email not set up": that is fine.
@@ -143,7 +152,7 @@ Not a test script, just a first look so you know it opened. Do it in a scratch b
 | Nobody receives invite or notification emails | `RESEND_API_KEY` or `MAIL_FROM` is missing, or the sending domain is not verified (mail goes to spam) | Section 4 step 8; in the editor Preview mail is never sent by design. |
 | A new feature screen answers "not found" or fails right after Publish | Its database change did not run | Ask the developer for `npx prisma migrate status` against live. Do not Publish again until it is resolved. |
 
-**Rolling back.** Redeploying an earlier version puts the old code back. **The database changes stay applied.** They were written so older code can still run, but this has not been tried. Deleted data does not come back this way: only your snapshot from section 4 step 1 can restore it, and restoring it also removes anything people did after Publish. Decide with the developer before restoring.
+**Rolling back.** Redeploying an earlier version puts the old code back. **The database changes stay applied.** They were written so older code can still run, but **this has never been tried**: nobody has run the old (template) version against a database with Lanefold's changes in it. Treat the first Publish as one-way. Deleted data does not come back this way: only your snapshot from section 4 step 1 can restore it, and restoring it also removes anything people did after Publish. Decide with the developer before restoring.
 
 ## 8. After launch
 

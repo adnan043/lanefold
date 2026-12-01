@@ -1,3 +1,4 @@
+import {withStyles} from './styles';
 import {Component, createElement, useEffect, useState, type ComponentType, type ErrorInfo, type ReactNode} from 'react';
 
 /**
@@ -15,13 +16,15 @@ export type Loader<T> = {
 export function createLoader<T>(importer: () => Promise<T>, retryDelayMs = 400): Loader<T> {
   let value: T | null = null;
   let pending: Promise<T | null> | null = null;
+  // The widget's CSS (styles.ts) is in before it renders.
+  const load = withStyles(importer);
   const attempt = async (): Promise<T | null> => {
     try {
-      return await importer();
+      return await load();
     } catch {
       await new Promise(resolve => setTimeout(resolve, retryDelayMs));
       try {
-        return await importer();
+        return await load();
       } catch {
         return null;
       }

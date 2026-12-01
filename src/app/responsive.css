@@ -106,6 +106,28 @@
   :root .lane-menu .lm-section {
     min-inline-size: 0;
   }
+  /* The board toolbar (Filter, Share, Select, the view switcher): 44px boxes. */
+  :root .app-shell .lf-board-head :is(.button, .button-sm, .btn, .lf-view-btn) {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
+  /* Inside a card the tick and the pencil keep their look; their TAP area grows to 44px around them. */
+  :root .app-shell .lf-card :is(.lf-done-toggle, .lf-card-tools .menu-trigger) {
+    position: relative;
+    overflow: visible;
+  }
+  :root .app-shell .lf-card :is(.lf-done-toggle, .lf-card-tools .menu-trigger)::after {
+    content: '';
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-start: 50%;
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    translate: -50% -50%;
+  }
+  [dir='rtl'] .app-shell .lf-card :is(.lf-done-toggle, .lf-card-tools .menu-trigger)::after {
+    translate: 50% -50%;
+  }
 }
 
 /* ---------- Phones and tablets, browser-checked at 360, 390, 768 and 1024 px wide ---------- */

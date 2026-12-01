@@ -105,6 +105,22 @@ function visibleSql(userId: number): Prisma.Sql {
             AND EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.conversation_id = cv.id AND cm.user_id = ${userId})))))`;
 }
 
+/**
+ * The rows of `alias` (a notifications row) in my scope: a live workspace I am a member of, OR (MAP-2) a board in it I
+ * hold a seat on as a guest (not a personal Inbox). A guest's row without a board (a channel mention) is out of scope.
+ * The per-row `visibleSql` check still runs on top. Removing a guest's seat takes these rows out at once.
+ */
+function scopeSql(userId: number, alias: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`(EXISTS (
+      SELECT 1 FROM workspace_members wm JOIN workspaces w ON w.id = wm.workspace_id AND w.archived_at IS NULL
+      WHERE wm.workspace_id = ${alias}.workspace_id AND wm.user_id = ${userId})
+    OR (${alias}.board_id IS NOT NULL AND EXISTS (
+      SELECT 1 FROM board_members bm
+      JOIN boards b ON b.id = bm.board_id AND b.workspace_id = ${alias}.workspace_id AND b.inbox_of IS NULL
+      JOIN workspaces w ON w.id = b.workspace_id AND w.archived_at IS NULL
+      WHERE bm.board_id = ${alias}.board_id AND bm.user_id = ${userId})))`;
+}
+
 type Row = {
   id: bigint;
   workspace_id: number;
@@ -148,9 +164,7 @@ export const notificationRoutes = new Hono()
           SELECT * FROM notifications x
           WHERE x.user_id = ${viewer.id!}
             ${workspaceId ? Prisma.sql`AND x.workspace_id = ${workspaceId}` : Prisma.empty}
-            AND EXISTS (
-              SELECT 1 FROM workspace_members wm JOIN workspaces w ON w.id = wm.workspace_id AND w.archived_at IS NULL
-              WHERE wm.workspace_id = x.workspace_id AND wm.user_id = ${viewer.id!})
+            AND ${scopeSql(viewer.id!, Prisma.sql`x`)}
             ${unread ? Prisma.sql`AND x.read_at IS NULL` : Prisma.empty}
             ${before ? Prisma.sql`AND x.id < ${before}` : Prisma.empty}
           ORDER BY x.id DESC
@@ -222,9 +236,7 @@ export const notificationRoutes = new Hono()
             AND n.id > COALESCE((SELECT p.notifications_seen_id FROM user_profiles p WHERE p.user_id = ${viewer.id!}), 0)
           ORDER BY n.id DESC LIMIT ${SCAN_CAP}
         ) n
-        JOIN workspace_members wm ON wm.workspace_id = n.workspace_id AND wm.user_id = ${viewer.id!}
-        JOIN workspaces w ON w.id = wm.workspace_id AND w.archived_at IS NULL
-        WHERE ${visibleSql(viewer.id!)}
+        WHERE ${scopeSql(viewer.id!, Prisma.sql`n`)} AND ${visibleSql(viewer.id!)}
         LIMIT ${COUNT_CAP + 1}
       ) t`;
       const n = row?.n ?? 0;

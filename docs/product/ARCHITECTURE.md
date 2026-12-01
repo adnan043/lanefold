@@ -79,15 +79,22 @@ Every route has a row in the authz matrix (section 11).
 
 ## 7. Background jobs (`background.json`, handlers `src/server/jobs/`, wiring `src/server/background.ts`)
 
-Four scheduled lists (UTC, retries 3, concurrency 1, keyset paged and bounded: `MAX_PAGES`, `DELETE_BATCH` in `jobs/logic.ts`, safe to repeat) plus the unscheduled `invite-emails` list:
+14 lists, 10 scheduled (corrected 2026-11-30; the full table with times is `RUNBOOK.md` section 8). Every handler in `background.ts` is keyed by its LITERAL list name, because `npm run platform -- jobs` (and Publish) find handlers by name in that file; `tests/background-handlers.test.ts` checks handlers, `background.json` and the `*_LIST` constants agree. Scheduled lists have `concurrency: 1` and are claim-based and safe to repeat; each run is bounded (keyset pages, and a time budget well inside the platform's 60 s).
 
-| Job | At | What |
+| Job | At (UTC) | What |
 | --- | --- | --- |
 | `plan-sweep` | 04:00 | `sweepEndedMemberships`: workspaces whose paid membership (matched by `memberships.workspace_id` + the plan's price key) no longer grants access go back to `free`, grace started, audited with `by: 'sweep'`. Rows with NULL `workspace_id` never downgrade anything. |
 | `grace-sweep` | 04:20 | `sweepGrace`: start the grace clock for newly over-limit PAID workspaces, drop it for those back under or in FREE_FOR_ALL. |
-| `old-data-cleanup` | 04:40 | `cleanupOld`: deletes invites and join links older than `inviteDays` (30), read notifications older than `notificationDays` (90), and abandoned uploads, in bounded batches. |
-| `file-cleanup` | hourly | `cleanupDeletedFiles` (`jobs/files.ts`): deletes the stored bytes listed in the `file_deletions` outbox (filled by database triggers); a missing file counts as done, transient errors retry, a file is given up after 20 failed attempts. |
-| `invite-emails` | on demand | `runInviteEmails` (`jobs/invite-email.ts`), retries 4, concurrency 2. See 7b. |
+| `old-data-cleanup` | 04:40 | `cleanupOld`: invites and join links older than `inviteDays` (30), read notifications older than `notificationDays` (90), abandoned uploads, expired sign-in rows, in bounded batches. |
+| `stale-cards` | 05:00 | `runStaleCards`: remind people of cards that sat too long in one lane. |
+| `file-cleanup` | hourly | `cleanupDeletedFiles` (`jobs/files.ts`): deletes the stored bytes listed in the `file_deletions` outbox; a missing file counts as done, 5xx/unreachable retry uncounted, a file is given up after 20 failed attempts; stops starting calls after `RUN_BUDGET_MS` (35 s); skips when `SITE_URL` is empty. |
+| `flows-daily`, `recurring-cards`, `morning-digest` | hourly | Due-date Flows, the next copy of repeating cards, the morning digest. |
+| `due-reminders` | every 5 min | Cards and checklist items due soon. |
+| `notification-emails` | every 15 min | Opt-in mention and assignment emails. |
+| `invite-emails`, `access-request-emails`, `due-reminder-at` | on demand | Sent by routes (invites, approved access requests, a due time). |
+| `flow-events` | on demand | `flowsAfterResponse` (`src/server/after-response.ts`): a bulk move of more than 20 cards on a board with a matching Flow runs its Flows here instead of after the answer (live site only; locally they run inline). |
+
+Work after the answer (`afterResponse`, `waitUntil`) never fails the request; a failure logs `E_AFTER_RESPONSE_FAILED <label>`, and a caller that passes a retry job gets it sent to the platform (logged `E_AFTER_RESPONSE_LOST` if even that is refused).
 
 Check with `npm run platform -- jobs`.
 
@@ -119,7 +126,7 @@ Check with `npm run platform -- jobs`.
 
 **CSS**: tokens (colour, type, shape, `--accent`, light/dark via `prefers-color-scheme` and `data-theme`) only in `src/styles/global.css`; `src/styles/app.css` (kit classes), `a11y.css`, `forced-colors.css` come with `layouts/App.astro`. Eager for `/app`: `app/app.css`, `app/responsive.css`, `app/tables.css` (imported by the host page). Lazy, imported by the component that needs them so they land in that screen's chunk: `cards/cards.css`, `cards/a11y.css`, `cards/markdown.css`, `chat/chat.css`, `notifications/bell.css`, `members/members.css`, `boards/polish.css`, `boards/a11y.css`, `boards/settings.css`, `settings/settings.css` + `accents.css` (via `settings/prefs.ts`), `phase3.css` (my-day, inbox). **Convention in `responsive.css`:** every override is prefixed with `:root` (one extra specificity step) so it wins over the lazy sheets whatever order the bundler loads them; logical properties only (RTL), no hex, no inline `style` (dnd-kit transforms are the known exception). Follow the z-index order comment at the top of that file.
 
-## 10. Data model summary (`prisma/schema.prisma`, 19 migrations: 7 template, 12 Lanefold)
+## 10. Data model summary (`prisma/schema.prisma`; 7 template migrations, the rest Lanefold: `ls prisma/migrations`)
 
 - Managed by the platform: `users`, `roles`, `permissions`, auth tables, `audit_events`, `job_deliveries`, `payment_events`, `orders`, `memberships`. Do not change the managed ones. (The template's `jobs` table is dropped.)
 - Lanefold: `user_profiles`; `workspaces` (+ `workspace_members`, `workspace_invites`, `workspace_join_links`, `workspace_removals`); `boards` (+ `board_members`, `board_stars`), `lanes`, `cards`, `card_members`, `card_watchers`, `labels`, `card_labels`, `checklists`, `checklist_items`, `comments`, `comment_mentions`, `attachments`, `card_links`, `activity`, `notifications`, `saved_filters`; chat `conversations`, `conversation_members`, `messages`, `message_reactions|mentions|card_refs`; settings `app_settings` (one row, id 1), `plan_limits`; cleanup outbox `file_deletions`.
@@ -131,7 +138,7 @@ Check with `npm run platform -- jobs`.
 
 ## 11. Testing
 
-- **Unit** (`tests/*.test.ts`, no database): pure logic (`board-state`, `entitlements` via `computeEntitlements`, `payments-hooks` parts, `members-rules`, i18n parity, errors coverage, contrast, markdown, lazy, jwt/password...). Run `npm test` (does `prisma generate && vitest run`).
+- **Unit** (`tests/*.test.ts`, no database): pure logic (`board-state`, `entitlements` via `computeEntitlements`, `payments-hooks` parts, `members-rules`, i18n parity, errors coverage, contrast, markdown, lazy, jwt/password...). Run `npm test` (does `prisma generate && vitest run`). The release gate is `npm run check`: typecheck, then tests, then build (`tests/release-gate.test.ts`). Tests assert bounded work or use fake timers, never wall-clock time (a loaded machine must not turn the gate red).
 - **Integration** (`tests/integration/*.test.ts`): real Postgres, skipped unless `TEST_DATABASE_URL` is set (use the throwaway `lanefold_test` database, NEVER `lanefold`; the harness empties tables). They import the Hono `app` and call it through `support/harness.ts` (`Browser`, `signedIn`, `resetDatabase`). `vitest.config.ts` sets `fileParallelism: false` because the files share one database; 30 s timeout. Tests run against the Node Prisma build (`src/generated/prisma-node`), not the workerd one.
 - **Authz matrix** (`tests/integration/authz-matrix.test.ts`): two workspaces (A: owner, admin, member, viewer, member-not-on-private-board; B: another owner), a private board, and a TABLE with one row per route (method + path as `app.routes` lists it, who may call, what others get). Checks signed-out 401, other workspace 404, below-minimum role 403, private board 404, site-permission 403, no email or `passwordHash` in any body, and workspace B ids in workspace A routes. The **meta-test** compares `app.routes` (non-`ALL`) with the TABLE both ways and FAILS when a route is not listed or a row has no route. The meta-test itself needs no database; the rest does.
 
@@ -152,12 +159,12 @@ Check with `npm run platform -- jobs`.
 
 From `docs/product/review-*.md`, `STATUS.md` and `owner-actions.md`. Findings those documents list that the code already fixes (private-board creator, chat in read-only workspaces, stale-move rev bump, cancel by a removed admin, lane-page cursor bound, `/jobs/` noindex) are not repeated.
 - **Search is `ILIKE`** (`routes/search.ts`): the trigram GIN indexes are created by a guarded migration and exist only if the database allowed `pg_trgm`; without them a rare term in a very large workspace reads many rows (`review-query-plans.md` #12). My Day for a user with tens of thousands of assignments is slow (#16).
-- **Masked emails keep the domain** (`maskEmail`, `m•••@domain`): the domain can leak a company; decision pending (`owner-actions.md`, `review-privacy.md`).
+- **Masked emails**: Lanefold's `maskEmail` (`routes/members.ts`, `m•••@•••.com`) hides the domain in the member list and in the dashboard's Users list (`routes/user-search.ts`). The template's managed `/admin/users` (`src/platform/auth/admin.ts`) still keeps the domain (`m•••@domain`); reported upstream, never edited here.
 - **Viewer board override**: a `board_members` override currently beats a workspace `viewer` (`resolveBoardRole`); decision pending.
 - **Notifications are filtered by workspace, not by board**: after losing access to a board, old notifications still carry its ids (`review-security.md`).
 - **Account deletion** is blocked in three cases (see the preflight route) until the person fixes them; a workspace can be archived and restored but never hard-deleted (`delete-account-design.md`).
 - **Soft rate limits** (`soft-limit.ts`) are fail-open and can undercount in a burst; they are cost guards only.
 - **Polling cost**: a user with a board and chat open is about 40-45 queries/minute (`review-performance.md`); a push channel would replace only `use-board-sync.ts`.
-- **Typecheck**: `npm run typecheck` exists (`typescript` is a devDependency) but a clean result is not recorded; `npm run build` and tests are the checks. Browser verification of `/app` (drag, touch, RTL, uploads) is not recorded; uploads need the platform Storage pack.
+- **Typecheck**: `npm run typecheck` is part of `npm run check` since 2026-11-30 (it was red, unnoticed, before that: `npm run build` never typechecks). There is no CI (the platform refuses `.github/workflows`) and no ESLint config, so `eslint-disable` comments are inert. Browser verification of `/app` (drag, touch, RTL, uploads) is not recorded; uploads need the platform Storage pack.
 - **i18n**: 19 non-English catalogs are machine-assisted and unreviewed (`NEEDS_REVIEW`).
 - Older client findings (`review-correctness-client*.md`: chat `known` seq after own send, drawer drafts across cards) were not re-verified here; re-check before relying on them.

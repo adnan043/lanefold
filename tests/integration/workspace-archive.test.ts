@@ -116,14 +116,19 @@ describe.skipIf(!DATABASE_URL)('workspace archive (integration, real Postgres)',
     expect((await ann.post('/site-api/workspaces', {name: 'Fits now'})).status).toBe(201);
   });
 
-  it('only the owner may cancel the subscription of an archived workspace', async () => {
+  it('a workspace whose plan still renews cannot be archived (MAP-5); on an archived one the owner and the buyer may cancel', async () => {
     const [annId] = [await userId('ann@example.test')];
     await db.membership.create({data: {subscriptionId: 'sub_arch_1', priceKey: 'team', status: 'active', userId: annId, workspaceId: wsA}});
-    await ann.post(`/site-api/workspaces/${wsA}/archive`, {confirmName: 'Alpha'});
-    // Not the buyer: not theirs. Admin buyer of the archived workspace: still 404.
+    const refused = await ann.post(`/site-api/workspaces/${wsA}/archive`, {confirmName: 'Alpha'});
+    expect(refused.status).toBe(409);
+    expect(refused.json.error).toBe('plan_active');
+    // Cancelled (ends at the period end): it no longer renews, so the workspace archives.
+    await db.membership.update({where: {subscriptionId: 'sub_arch_1'}, data: {accessEndsAt: new Date(Date.now() + 86_400_000)}});
+    expect((await ann.post(`/site-api/workspaces/${wsA}/archive`, {confirmName: 'Alpha'})).status).toBe(200);
+    // MAP-1: the buyer may cancel their own (cy, admin buyer); someone else's is not theirs (bob: 404).
     const cyId = await userId('cy@example.test');
     await db.membership.create({data: {subscriptionId: 'sub_arch_2', priceKey: 'team', status: 'active', userId: cyId, workspaceId: wsA}});
-    expect((await cy.post('/site-api/memberships/sub_arch_2/cancel', {})).status).toBe(404);
+    expect((await cy.post('/site-api/memberships/sub_arch_2/cancel', {})).json.error).not.toBe('not_found');
     expect((await bob.post('/site-api/memberships/sub_arch_1/cancel', {})).status).toBe(404);
     // The owner passes the guard (the outside call then answers whatever the test platform does, never the 404).
     const res = await ann.post('/site-api/memberships/sub_arch_1/cancel', {});

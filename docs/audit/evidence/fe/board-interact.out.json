@@ -1,0 +1,129 @@
+{
+ "cardFocusRing": {
+  "outline": "auto 1px rgb(16, 16, 16)",
+  "shadow": "color(srgb 0 0 0 / 0.18) 0px 1px 2px 0px"
+ },
+ "cardDescribedBy": "Press space to pick up, arrow keys to move, space to drop, Escape to cancel.",
+ "kbPick": "Card Accessibility pass on forms is now in Backlog, position 3 of 4.",
+ "kbMove": "Card Accessibility pass on forms is now in Backlog, position 3 of 4.",
+ "kbDrop": "Dropped card Accessibility pass on forms in Backlog, position 3 of 4. | Card moved.Undo",
+ "kbLaneAfter": "Backlog",
+ "kbFocusAfter": "LI lf-card #4Accessibility pass on forms",
+ "kbDown": "Dropped card Write release notes in Backlog, position 1 of 4. | Card moved.Undo",
+ "backlogOrder": [
+  "Accessibility pass on forms",
+  "Fix login redirect on Safari",
+  "Write release notes",
+  "Pricing page copy"
+ ],
+ "kbCancel": "Move cancelled. | Card moved.Undo",
+ "kbCancelLane": "Review",
+ "mouseLane": "Review",
+ "laneMenu": "no role=menu",
+ "laneMenuArrow": "",
+ "laneMenuEscFocus": "Actions for lane Doing",
+ "panel": {
+  "tag": "DIALOG",
+  "modal": true,
+  "label": "Write release notes",
+  "focused": "DIALOG Write release notesBacklog#1Ti",
+  "url": "/app/b/6/c/24"
+ },
+ "panelAxe": [
+  {
+   "id": "color-contrast",
+   "impact": "serious",
+   "n": 1,
+   "help": "Elements must meet minimum color contrast ratio thresholds",
+   "nodes": [
+    ".chip-md.cd-summary-label.chip:nth-child(1) > .chip-label ::   Element has insufficient color contrast of 4.37 (foreground color: #ffffff, background color: #d64545, font size: 10.5pt (14px), font weight: normal). Expecte"
+   ]
+  }
+ ],
+ "panelTabEscapes": 1,
+ "panelEsc": {
+  "url": "/app/b/6",
+  "focused": "BUTTON #1Write release notes"
+ },
+ "filter": "none",
+ "filterAxe": [
+  {
+   "id": "button-name",
+   "impact": "critical",
+   "n": 3,
+   "help": "Buttons must have discernible text",
+   "nodes": [
+    ".app-nav-link:nth-child(6) ::   Element does not have inner text that is visible to screen readers",
+    ".app-nav-link:nth-child(7) ::   Element does not have inner text that is visible to screen readers",
+    ".app-nav-link:nth-child(8) ::   Element does not have inner text that is visible to screen readers"
+   ]
+  },
+  {
+   "id": "link-name",
+   "impact": "serious",
+   "n": 5,
+   "help": "Links must have discernible text",
+   "nodes": [
+    ".app-brand ::   Element is in tab order and does not have accessible text",
+    ".app-nav-link[href$=\"my-day\"] ::   Element is in tab order and does not have accessible text",
+    ".app-nav-link[href$=\"boards\"] ::   Element is in tab order and does not have accessible text",
+    ".app-nav-link[href$=\"chat\"] ::   Element is in tab order and does not have accessible text"
+   ]
+  }
+ ],
+ "filterEscFocus": "Filter",
+ "bulk": {
+  "role": "toolbar",
+  "text": "2 cards selectedMove to…LabelsAssignDue datePriorityArchiveClear selectionDone",
+  "buttons": [
+   "Move to…",
+   "Labels",
+   "Assign",
+   "Due date",
+   "Priority",
+   "Archive",
+   "Clear selection",
+   "Done"
+  ]
+ },
+ "bulkAxe": [
+  {
+   "id": "button-name",
+   "impact": "critical",
+   "n": 3,
+   "help": "Buttons must have discernible text",
+   "nodes": [
+    ".app-nav-link:nth-child(6) ::   Element does not have inner text that is visible to screen readers",
+    ".app-nav-link:nth-child(7) ::   Element does not have inner text that is visible to screen readers",
+    ".app-nav-link:nth-child(8) ::   Element does not have inner text that is visible to screen readers"
+   ]
+  },
+  {
+   "id": "link-name",
+   "impact": "serious",
+   "n": 5,
+   "help": "Links must have discernible text",
+   "nodes": [
+    ".app-brand ::   Element is in tab order and does not have accessible text",
+    ".app-nav-link[href$=\"my-day\"] ::   Element is in tab order and does not have accessible text",
+    ".app-nav-link[href$=\"boards\"] ::   Element is in tab order and does not have accessible text",
+    ".app-nav-link[href$=\"chat\"] ::   Element is in tab order and does not have accessible text"
+   ]
+  },
+  {
+   "id": "target-size",
+   "impact": "serious",
+   "n": 1,
+   "help": "All touch targets must be 24px large, or leave sufficient space",
+   "nodes": [
+    "li[data-card-id=\"26\"] > .lf-card-tools > .menu-trigger[aria-haspopup=\"menu\"] ::   Target has insufficient size (22px by 22px, should be at least 24px by 24px)"
+   ]
+  }
+ ],
+ "log": {
+  "console": [],
+  "pageErrors": [],
+  "csp": [],
+  "failed": []
+ }
+}

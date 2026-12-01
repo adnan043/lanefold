@@ -1,0 +1,31 @@
+OK   admin joins :: 201  {"workspaceId":28,"role":"admin","alreadyMember":false}
+OK   first use 201 :: 201  {"workspaceId":28,"role":"member","alreadyMember":false}
+OK   same person again: alreadyMember, no use consumed :: 200  {"workspaceId":28,"role":"member","alreadyMember":true}
+OK   uses == 1 after double use by same person :: 1
+OK   second distinct use 201 :: 201  {"workspaceId":28,"role":"member","alreadyMember":false}
+OK   third use over maxUses=2 -> 404 :: 404 invalid_invite {"error":"invalid_invite","message":"This invite link is not valid any more."}
+OK   expired link -> 404 :: 404 invalid_invite {"error":"invalid_invite","message":"This invite link is not valid any more."}
+OK   owner revokes :: 200  {"revoked":true}
+OK   revoked link -> 404 :: 404 invalid_invite {"error":"invalid_invite","message":"This invite link is not valid any more."}
+OK   admin cannot revoke an owner-made link (404) :: 404 not_found {"error":"not_found","message":"No such link."}
+OK   owner removes p2 :: 200  {"removed":true}
+OK   removed member + link made before removal -> 404 :: 404 invalid_invite {"error":"invalid_invite","message":"This invite link is not valid any more."}
+OK   link made after removal works (re-invite) :: 201  {"workspaceId":28,"role":"member","alreadyMember":false}
+OK   link of a since-demoted admin -> 404 :: 404 invalid_invite {"error":"invalid_invite","message":"This invite link is not valid any more."}
+OK   workspace member_count is 10 :: 10
+OK   11th member refused 409 member_limit_reached :: 409 member_limit_reached {"error":"member_limit_reached","message":"This workspace has reached its member limit. Ask an admin to upgrade the plan."}
+OK   the refused join did not consume a use :: 6
+OK   creating a link when full -> 409 :: 409 member_limit_reached {"error":"member_limit_reached","message":"This workspace has reached its member limit."}
+OK   creating an invite when full -> 409 (same rule as links) :: 409 member_limit_reached {"error":"member_limit_reached","message":"This workspace has reached its member limit."}
+OK   bound invite created :: 201  {"id":1,"role":"member","expiresAt":"2026-12-01T10:41:11.302Z","boundToEmail":true,"token":"iv_8ID8xz0FXEeovVMVrLE3mjJ9gypmomanMQAKrvuLKXs","emailStatus":null}
+OK   bound invite, wrong account -> 404 :: 404 invalid_invite {"error":"invalid_invite","message":"This invite link is not valid any more."}
+OK   bound invite, right account -> 201 :: 201  {"workspaceId":30,"role":"member","alreadyMember":false}
+OK   unbound invite used once :: 201  {"workspaceId":30,"role":"member","alreadyMember":false}
+OK   unbound invite used twice (other person) -> 404 :: 404 invalid_invite {"error":"invalid_invite","message":"This invite link is not valid any more."}
+OK   expired invite -> 404 :: 404 invalid_invite {"error":"invalid_invite","message":"This invite link is not valid any more."}
+OK   revoke invite :: 200  {"revoked":true}
+OK   accept after revoke -> 404 :: 404 invalid_invite {"error":"invalid_invite","message":"This invite link is not valid any more."}
+OK   invite with sendEmail and no mail config: link still returned, status says not configured :: 201  {"id":5,"role":"member","expiresAt":"2026-12-01T10:41:13.575Z","boundToEmail":true,"token":"iv_YxU2ILiFoBorfyBH3MXi4sYhZJXG7miAUPCSRM_oIio","emailStatus":"not_c
+OK   invalid invite email -> 422 :: 422 invalid_input {"error":"invalid_input","message":"Enter a valid email address, or leave it empty.","fields":{"email":"Enter a valid email address, or leave it empty."},"field
+
+== 29/29 as specified; 0 deviations

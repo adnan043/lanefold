@@ -88,9 +88,10 @@ describe.skipIf(!DATABASE_URL)('board people (integration, real Postgres)', () =
     const picker = (who: Browser) => who.get(`/site-api/cards/${card}/people`);
     const asGuest = await picker(bob);
     expect(asGuest.status).toBe(200);
-    // Workspace members only (the guest is not one): ann (owner) and ben (seated); never cy (no seat).
-    expect(asGuest.json.items.map((p: J) => p.id).sort()).toEqual([annId, benId].sort());
-    expect((await picker(ben)).json.items.map((p: J) => p.id).sort()).toEqual([annId, benId, cyId].sort());
+    // MAP-2: a guest seated on THIS board can be assigned, so the picker lists ann (owner), ben (seated) and the guest
+    // bob himself; never cy (a viewer of A with no seat).
+    expect(asGuest.json.items.map((p: J) => p.id).sort()).toEqual([annId, benId, bobId].sort());
+    expect((await picker(ben)).json.items.map((p: J) => p.id).sort()).toEqual([annId, benId, bobId, cyId].sort());
   });
 
   it('a guest cannot probe the workspace by assigning: an unseated member is 404 to them, a seated one works', async () => {

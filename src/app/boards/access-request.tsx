@@ -9,7 +9,12 @@ import {siteFetch} from '../../platform/browser';
 import {type ApiError, type BoardT, call} from '../api';
 import {Link} from '../nav';
 import {boardMembersQuery} from './share-board-header';
-import './access-request.css';
+import {boardToken} from './board-token';
+import accessRequestCss from './access-request.css?url';
+import {loadStyles} from '../styles';
+
+// This module's CSS loads with its chunk, not in the /app host page (styles.ts).
+void loadStyles(accessRequestCss);
 
 /**
  * Asking to join a board you cannot open, and answering those requests (server: routes/board-access-requests.ts).
@@ -47,11 +52,14 @@ export function RequestAccess({boardId, onGranted}: {boardId: number; onGranted:
   const {errorMessage} = useI18n();
   const me = useMe().data?.viewer;
   const queryClient = useQueryClient();
+  // Sent from this screen (202): stays "sent" here even when GET answers `none` (SEC-1: a request without a way in is
+  // not stored, and the answer never says so).
+  const [sent, setSent] = useState(false);
   // While a request waits, look again now and then: the board opens here once someone approves it.
-  const mine = useQuery({...myRequestQuery(boardId), refetchInterval: q => (q.state.data?.status === 'pending' ? 60_000 : false)});
+  const mine = useQuery({...myRequestQuery(boardId), refetchInterval: q => (sent || q.state.data?.status === 'pending' ? 60_000 : false)});
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
-  const status = mine.data?.status;
+  const status = mine.data?.status === 'none' && sent ? 'pending' : mine.data?.status;
   // Let in meanwhile (approved, or added another way): load the board.
   useEffect(() => {
     if (status === 'member') onGranted();
@@ -60,9 +68,12 @@ export function RequestAccess({boardId, onGranted}: {boardId: number; onGranted:
     setSending(true);
     setError('');
     try {
-      const out = await call<MyRequest>('POST', `/boards/${boardId}/access-request`, {});
+      // The invite link or invite this tab was opened with, if any (the server checks it against this board).
+      const token = boardToken();
+      const out = await call<MyRequest>('POST', `/boards/${boardId}/access-request`, token ? {token} : {});
       queryClient.setQueryData(myRequestQuery(boardId).queryKey, out);
       if (out.status === 'member') onGranted();
+      else setSent(true);
     } catch (e) {
       setError(errorMessage(e as ApiError));
     } finally {

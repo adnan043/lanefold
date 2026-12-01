@@ -79,28 +79,7 @@
   margin-block-start: 0.375rem;
 }
 
-/* ---- skeletons ---- */
-.lf-skel-lanes {
-  padding-inline: 0.75rem;
-}
-.lf-skel-lane {
-  gap: 0.5rem;
-  padding: 0.75rem 0.5rem;
-}
-.lf-skel-title {
-  height: 14px;
-  margin-block-end: 0.25rem;
-}
-.lf-skel-card {
-  display: block;
-  height: 56px;
-  border-radius: 10px;
-}
-.lf-skel-cards {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
+/* ---- skeletons: in design.css (the board route's pending skeleton paints before this file loads) ---- */
 
 /* ---- failure bar (stays until dismissed or retried) ---- */
 .lf-failure-region {

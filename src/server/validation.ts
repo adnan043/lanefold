@@ -40,9 +40,22 @@ export function idOf(value: unknown): number | undefined {
   return Number.isSafeInteger(n) && n > 0 && n <= 2_147_483_647 ? n : undefined;
 }
 
+/**
+ * A NUL character or a lone UTF-16 surrogate (half of an emoji): Postgres refuses both (`text` refuses NUL, `jsonb`
+ * refuses either), so they would surface as a 500. Refused as a field error instead (API-2).
+ */
+// eslint-disable-next-line no-control-regex
+const UNSTORABLE = /\u0000|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+/** True when the text holds a character the database cannot store (see UNSTORABLE). */
+export const hasUnstorableChars = (text: string): boolean => UNSTORABLE.test(text);
+
+const UNSTORABLE_ERROR: FieldError = {code: 'invalid', message: 'Remove the invisible or broken characters and try again.'};
+
 /** A trimmed string within [min, max] characters, or an error. */
 export function textField(value: unknown, min: number, max: number): {ok: true; value: string} | {ok: false; error: FieldError} {
   if (typeof value !== 'string') return {ok: false, error: {code: 'required', message: `Enter ${min === 0 ? 'text' : 'a value'}.`}};
+  if (hasUnstorableChars(value)) return {ok: false, error: UNSTORABLE_ERROR};
   const text = value.trim();
   if (text.length < min) return {ok: false, error: {code: 'required', message: `Use at least ${min} character${min === 1 ? '' : 's'}.`}};
   if (text.length > max) return {ok: false, error: {code: 'too_long', message: `Use at most ${max} characters.`}};
@@ -59,3 +72,15 @@ export function intField(value: unknown, min: number, max: number): {ok: true; v
 
 /** Escapes `%`, `_` and `\` so user text is a literal in ILIKE. */
 export const likeEscape = (text: string) => text.replace(/[\\%_]/g, ch => `\\${ch}`);
+
+/**
+ * Whether the file storage confirmed a DIFFERENT file than the upload row announced (SEC-3): the real size or type
+ * (`completeUpload()`'s answer) is not what was declared, checked and granted. The caller then refuses the completion
+ * (409), so the declared size that counters and plan checks used stays the true one. A storage answer that leaves a
+ * field out (an older API) is not a mismatch for that field. Types compare without parameters, in lower case.
+ */
+export function storedDiffers(stored: {size?: unknown; contentType?: unknown}, row: {size: number; contentType: string}): boolean {
+  if (typeof stored.size === 'number' && stored.size !== row.size) return true;
+  const base = (type: string) => type.split(';')[0]!.trim().toLowerCase();
+  return typeof stored.contentType === 'string' && stored.contentType !== '' && base(stored.contentType) !== base(row.contentType);
+}

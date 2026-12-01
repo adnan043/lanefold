@@ -90,13 +90,13 @@ Test facts: the unit suite (`tests/*.test.ts`) and the integration suite (`tests
 - 86 test files: 56 unit in `tests/`, 30 integration in `tests/integration/` (the integration ones need `TEST_DATABASE_URL`). For results, see the test-facts line at the top.
 - Verified how: automated only; there is no browser or end-to-end test.
 
-## Not built (decided or deferred)
-- Public board links: no expiry, no plan limit, private boards cannot be shared (revoke could not restore the old visibility).
+## Not built (decided or deferred; corrected 2026-11-30)
 - Workspace hard delete: archive and restore exist, nothing is purged.
-- Flows (automation builder, phase 7) and add-ons.
-- Invite emails (phase 11) and notification emails (phase 12, opt-in, mentions and assignments only; see 2026-11-04) are built; nothing else is mailed.
+- Add-ons.
 - Real-time sockets: sync and chat use polling.
-- Not confirmed built: a timeline view (the code has table and calendar views, `src/app/boards/views/`), custom fields, dependencies, recurring cards, PWA and virtualization. Phase 8 import/export is partly in code (see the 2026-11-03 update). The blog post "Moving from Trello to Lanefold" still says import is not available; the code now has it, so the post (not edited here) is out of date.
+- Table, timeline and swimlane board views (files existed but were never reachable; deleted 2026-11-30). The app's views are board, calendar, dashboard and workload.
+- Removed by the owner, do not rebuild: time tracking and card dependencies (2026-11-05), the personal Inbox (2026-11-22); `HANDOFF.md` section 9.
+- (Flows, custom fields, recurring cards, share links with expiry, invite and notification emails, Trello import, export and the PWA manifest were listed here before; all are built, see the dated entries below.)
 
 ## Known limitations (still open in code on this date)
 - Account deletion now cleans up in the database (see 2026-11-03 entry); orders and memberships keep rows with the buyer email wiped. The in-app preflight screen exists at `/app/settings/account`; nobody has opened it in a browser.
@@ -357,3 +357,14 @@ Dashboard view, swimlanes, live-limit pricing page, empty-state actions, CSS con
 - Kit: `Calendar` extracted from `DatePicker` (`src/portal/ui/popover.tsx`); a Popover no longer closes when an option of a `Select` inside it is picked (also fixes the Move popover); icons `circle`, `tag`, `check-square`, `select-box`.
 - Not like Trello, by design or for now: no due **time** and no per-card reminder choice (dates are whole days and reminders follow one fixed rule, both would need a migration); no "Focus time" and no AI "Generate checklist"; "Copy items from" lists only this card's checklists.
 - 36 new strings in all 20 catalogs (19 machine-written). Verified how: `tsc`, `npm run build`, `npm test` (1421 passed, integration skipped without `TEST_DATABASE_URL`); not yet opened in a browser.
+
+## Audit fixes 2026-11-30
+To be completed by the lead when every fix agent has finished (one line per change, with its finding id). Ops and hygiene part, done:
+- Release gate: `npm run check` = typecheck + tests + build; the stale `@ts-expect-error` that kept typecheck red is gone (OPS-1, CODE-1). `allowScripts` pins `workerd@1.20261101.1`, the lockfile's version (OPS-10).
+- Background jobs: handlers keyed by literal list names, so `npm run platform -- jobs` reports ok (OPS-7). New list `flow-events`: a bulk move of more than 20 cards runs its Flows on the job runner on the live site (OPS-8). Work after the answer logs `E_AFTER_RESPONSE_FAILED` and can hand itself to a retry job. `file-cleanup` stops after 35 s and skips without `SITE_URL` (OPS-11).
+- Dashboard Users list masks the domain for admins who are not the owner (CODE-6).
+- Dead code removed: swimlanes, table and timeline views, the export menu, the setup checklist, the job-board list helper; the template's page-loading bar is installed (CODE-7).
+- Store check: `.claude/` untracked and ignored; the load-test runners are Node scripts (`tests/load/run-level.mjs`, `run-ladder.mjs`) (OPS-14).
+- Tests: every shipped permission codename pinned (CODE-11); no wall-clock assertions in markdown, cache and owner-removal tests (CODE-14).
+- Docs corrected: owner publish guide, RUNBOOK, HANDOFF, STATUS, ARCHITECTURE, SPEC `/pricing/` (OPS-9, REQ-11, REQ-12, CODE-13).
+- (other agents' changes: lead to add)

@@ -29,7 +29,8 @@ const MISS_LIMIT = 20;
 const MISS_WINDOW_S = 600;
 const VIEW_LIMIT = 120;
 const VIEW_WINDOW_S = 60;
-// Short: label, member-name and workspace-name edits do not bump the board's rev, so they show within 5 minutes.
+// Short: the content key carries the board's rev, which card, lane and label writes bump; a person's or the workspace's
+// rename does not, so those show within 5 minutes.
 const CONTENT_TTL_S = 300;
 
 const NOT_FOUND = problem('not_found', 'This board is not available.');
@@ -160,7 +161,8 @@ export const publicBoardRoutes = new Hono().get('/public/boards/:token', withDb,
   });
   if (!board) return miss();
 
-  // Query 2: the content, keyed by the board's rev (every write bumps it, so no invalidation is needed). ONE statement:
+  // Query 2: the content, keyed by the board's rev (card, lane and label writes bump it, so they need no invalidation;
+  // a rename of a person or the workspace waits out CONTENT_TTL_S). ONE statement:
   // the open lanes, the first cards of each (walking the partial open index on (board_id, lane_id, position, id)),
   // descriptions trimmed by the database, and each card's labels and people (names only) beside it.
   const payload = await cache.getOrSet<PublicBoard>(`pubboard:${board.id}:${board.rev}`, CONTENT_TTL_S, async () => {

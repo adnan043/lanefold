@@ -19,7 +19,6 @@ import {
 import { config } from "../../platform/config";
 import { PERMISSIONS } from "../permissions";
 import { forgetEntitlements, getEntitlements } from "../entitlements";
-import { softCount, softHit } from "../soft-limit";
 import {
   enqueueInviteEmails,
   sealInviteItem,
@@ -37,6 +36,7 @@ import {
   type WorkspaceRole,
 } from "../workspaces";
 import { linkOrigin } from "../site-origin";
+import { INVITE_CAP_MESSAGE, inviteEmailCapped, type InviteCap } from "../invite-caps";
 
 /**
  * Phase 4: members, join links, invites, roles (docs/product/SPEC.md §7, HANDOFF.md §4: links only, no emails).
@@ -44,7 +44,8 @@ import { linkOrigin } from "../site-origin";
  * Workspace members (any other visitor gets 404, exactly like a missing workspace):
  *   GET    /workspaces/:id/members?after=             directory, keyset on user id (50 a page); names only
  *                                                     (a MASKED email, m•••@domain, only for admins and owners)
- *   PATCH  /workspaces/:id/members/:userId            {role} change a role (admin+; see canChangeRole)
+ *   PATCH  /workspaces/:id/members/:userId            {role} change a role (admin+; see canManageMember), or LOWER
+ *                                                     your own (any member; the last owner cannot: canLowerOwnRole)
  *   DELETE /workspaces/:id/members/:userId            remove a member (admin+; see canManageMember)
  *   POST   /workspaces/:id/leave                      leave (the last owner cannot)
  * Admins and owners:
@@ -90,6 +91,14 @@ export function canManageMember(
   if (target === "owner") return false;
   if (actor === "owner") return true;
   return actor === "admin" && ROLE_RANK[target] < ROLE_RANK.admin;
+}
+
+/**
+ * SPEC §7 "nobody changes their own role except to lower it": a step down to a grantable role (viewer, member, admin),
+ * never a raise and never `owner`. Whether an owner may step down (another owner must remain) is decided under the lock.
+ */
+export function canLowerOwnRole(current: WorkspaceRole, role: WorkspaceRole): boolean {
+  return role !== "owner" && ROLE_RANK[role] < ROLE_RANK[current];
 }
 
 /** Nobody grants `owner` (use the owner-only transfer), nor more than they hold; an admin may grant admin. See canManageMember. */
@@ -236,12 +245,22 @@ async function notOwnerMade(
   };
 }
 
-// NOTE (review 5, low 3): createdRecently / emailLimited below are read-then-write soft caps, on purpose. The
-// platform's atomic limiter (src/platform/auth/rate-limit.ts, advisory lock + insert-then-count) is keyed by hashed
-// email/IP and writes `login_attempts`; it cannot count workspace-scoped rows. A burst can overshoot a cap by a few
-// invites; hard bounds remain (MAX_BATCH, EMAIL_ATTEMPTS_MAX per invite, member seat limit).
+/** First key of the per-workspace advisory lock that serializes invite/link creation and invite emails (second: the workspace). */
+const INVITE_CAP_LOCK = 7201;
+/** First key of the per-user advisory lock around invite-token attempts (second: the user). */
+const TOKEN_TRY_LOCK = 7202;
+
+/**
+ * Takes the workspace's invite lock for the rest of the transaction. createdRecently / emailLimited are then decided
+ * under it, in the SAME transaction as the insert or update they guard: a parallel burst queues here and each request
+ * sees the rows the earlier ones wrote, so a cap holds exactly (MAP-12 / API-3), counted on our own tables.
+ */
+export const lockInviteCap = (tx: Prisma.TransactionClient, workspaceId: number) =>
+  tx.$executeRaw`SELECT pg_advisory_xact_lock(${INVITE_CAP_LOCK}::int, ${workspaceId}::int)`;
+
+/** True when the workspace already made CREATE_PER_HOUR links + invites in the last hour (call under lockInviteCap). */
 export async function createdRecently(
-  db: PrismaClient,
+  db: Pick<PrismaClient, "workspaceJoinLink" | "workspaceInvite">,
   workspaceId: number,
 ): Promise<boolean> {
   const since = new Date(Date.now() - 3600_000);
@@ -257,7 +276,50 @@ export async function createdRecently(
       take: CREATE_PER_HOUR + 1,
     }),
   ]);
-  return links.length + invites.length > CREATE_PER_HOUR;
+  // `>=`: the 30th is the last one allowed in the hour (API-8).
+  return links.length + invites.length >= CREATE_PER_HOUR;
+}
+
+/** Bad invite tokens one person may send in TOKEN_TRY_WINDOW_MS before 429 (SPEC §7: on our own tables). */
+export const TOKEN_TRY_MAX = 10;
+const TOKEN_TRY_WINDOW_MS = 600_000;
+const TOKEN_TRY_ACTION = "workspace.invite.miss";
+
+/**
+ * Reserves one invite-token attempt for this person, or answers null when TOKEN_TRY_MAX misses already happened in the
+ * window. Counted in `audit_events` (their own rows: actor + action, index (actor_user_id, action, id DESC), reading at
+ * most TOKEN_TRY_MAX rows) under a per-user advisory lock, and the attempt's row is written BEFORE the token is checked
+ * (insert-then-count, like the platform's limiter): a parallel burst of bad tokens queues on the lock and at most
+ * TOKEN_TRY_MAX get through. A token that turns out good gives its row back (`releaseTokenTry`); a miss keeps it.
+ */
+export async function reserveTokenTry(
+  db: PrismaClient,
+  userId: number,
+): Promise<bigint | null> {
+  // Two statements in one transaction: the lock first, then the conditional insert, whose own snapshot (taken after
+  // the lock was won) sees every attempt committed before it.
+  const windowSec = TOKEN_TRY_WINDOW_MS / 1000;
+  const [, rows] = await db.$transaction([
+    db.$executeRaw`SELECT pg_advisory_xact_lock(${TOKEN_TRY_LOCK}::int, ${userId}::int)`,
+    db.$queryRaw<{ id: bigint }[]>`
+      INSERT INTO audit_events (actor_user_id, action, target_type, created_at)
+      SELECT ${userId}::int, ${TOKEN_TRY_ACTION}, 'invite_token', now()
+      WHERE (
+        SELECT count(*) FROM (
+          SELECT created_at FROM audit_events
+          WHERE actor_user_id = ${userId}::int AND action = ${TOKEN_TRY_ACTION}
+          ORDER BY id DESC LIMIT ${TOKEN_TRY_MAX}::int
+        ) recent
+        WHERE recent.created_at > now() - make_interval(secs => ${windowSec}::int)
+      ) < ${TOKEN_TRY_MAX}::int
+      RETURNING id`,
+  ]);
+  return rows[0]?.id ?? null;
+}
+
+/** The attempt was not a miss (a good token, a full workspace, already a member): it does not count. */
+export async function releaseTokenTry(db: PrismaClient, userId: number, id: bigint): Promise<void> {
+  await db.auditEvent.deleteMany({ where: { id, actorUserId: userId, action: TOKEN_TRY_ACTION } });
 }
 
 /* ------------------------------------------------------------------ validators */
@@ -385,8 +447,32 @@ const resendableWhere = (now = Date.now()): Prisma.WorkspaceInviteWhereInput => 
   ],
 });
 
+/**
+ * PRIV-3: the per-recipient (3 in 7 days, every workspace and board) and per-inviter daily caps on invite EMAILS,
+ * after `emailLimited`. Matches both the keyed hash and the legacy plain one. Never says whether the address has an account.
+ */
+export async function inviteCapFor(
+  db: Pick<PrismaClient, "workspaceInvite" | "user">,
+  email: string,
+  inviterId: number,
+): Promise<InviteCap | null> {
+  const [keyed, legacy, inviter] = await Promise.all([
+    inviteEmailHash(email),
+    sha256Hex(email),
+    db.user.findUnique({ where: { id: inviterId }, select: { createdAt: true } }),
+  ]);
+  return inviteEmailCapped(db, {
+    emailHashes: [keyed, legacy],
+    inviterId,
+    inviterCreatedAt: inviter?.createdAt ?? null,
+  });
+}
+
+/** The 429 body for a reached invite-email cap. */
+export const inviteCapProblem = (cap: InviteCap) => problem("rate_limited", INVITE_CAP_MESSAGE[cap]);
+
 export async function emailLimited(
-  db: PrismaClient,
+  db: Pick<PrismaClient, "workspaceInvite">,
   workspaceId: number,
   userId: number,
 ): Promise<boolean> {
@@ -533,40 +619,53 @@ export const memberRoutes = new Hono()
     withViewer,
     requireAuth,
     withDb,
-    requireWorkspaceRole("admin"),
+    // Members reach it only to LOWER their own role (to viewer); changing anyone else's still needs an admin (canManageMember).
+    requireWorkspaceRole("member"),
     async (c) => {
       const { db, workspaceId, member, viewer } = c.var;
       const targetId = idOf(c.req.param("userId"));
       if (!targetId) return notFound(c, "member");
       const { role } = c.req.valid("json");
-      const target = await membership(db, workspaceId, targetId);
+      const self = targetId === viewer.id;
+      const target = self ? member : await membership(db, workspaceId, targetId);
       if (!target) return notFound(c, "member");
-      if (targetId === viewer.id)
-        return c.json(
-          problem("cannot_change_own_role", "You cannot change your own role."),
-          409,
-        );
-      if (
-        !canManageMember(member.role, target.role) ||
-        !canGrant(member.role, role)
-      )
+      // SPEC §7: nobody changes their own role except to lower it (REQ-7); the last owner cannot (checked under the lock).
+      if (self ? !canLowerOwnRole(member.role, role) : !canManageMember(member.role, target.role) || !canGrant(member.role, role))
         return c.json(FORBIDDEN_BODY, 403);
       if (target.role !== role) {
         // Conditional on the role we read: a concurrent change makes this a 409, never a silent overwrite.
-        const changed = await db.$transaction(async (tx) => {
-          const done = await tx.workspaceMember.updateMany({
-            where: { workspaceId, userId: targetId, role: target.role },
-            data: { role },
-          });
-          if (done.count === 0) return false;
-          // A viewer never keeps a write seat on a board (resolveBoardRole clamps too; this keeps the rows honest).
-          if (role === "viewer")
-            await tx.boardMember.updateMany({
-              where: { workspaceId, userId: targetId, role: { not: "viewer" } },
-              data: { role: "viewer" },
+        let changed: boolean;
+        try {
+          changed = await db.$transaction(async (tx) => {
+            if (self && target.role === "owner") {
+              // Stepping down as owner: only while another owner stays (the workspace lock serializes leaves and transfers).
+              await lockWorkspace(tx, workspaceId);
+              const others = await tx.workspaceMember.count({
+                where: { workspaceId, role: "owner", userId: { not: targetId } },
+              });
+              if (others === 0)
+                throw new Refuse(
+                  409,
+                  "last_owner",
+                  "You are the only owner. Make someone else an owner first.",
+                );
+            }
+            const done = await tx.workspaceMember.updateMany({
+              where: { workspaceId, userId: targetId, role: target.role },
+              data: { role },
             });
-          return true;
-        });
+            if (done.count === 0) return false;
+            // A viewer never keeps a write seat on a board (resolveBoardRole clamps too; this keeps the rows honest).
+            if (role === "viewer")
+              await tx.boardMember.updateMany({
+                where: { workspaceId, userId: targetId, role: { not: "viewer" } },
+                data: { role: "viewer" },
+              });
+            return true;
+          });
+        } catch (err) {
+          return refusal(c, err);
+        }
         if (!changed)
           return c.json(
             problem(
@@ -742,23 +841,29 @@ export const memberRoutes = new Hono()
           ),
           409,
         );
-      if (await createdRecently(db, workspaceId))
+      const token = newToken("lj");
+      const tokenHash = await sha256Hex(token);
+      // Count and insert under the workspace's invite lock, in one transaction: a burst cannot pass the cap.
+      const row = await db.$transaction(async (tx) => {
+        await lockInviteCap(tx, workspaceId);
+        if (await createdRecently(tx, workspaceId)) return null;
+        return tx.workspaceJoinLink.create({
+          data: {
+            workspaceId,
+            tokenHash,
+            role,
+            expiresAt: expiry(expiresInDays),
+            maxUses,
+            createdBy: viewer.id!,
+          },
+          select: { id: true, role: true, expiresAt: true, maxUses: true },
+        });
+      });
+      if (!row)
         return c.json(
           problem("rate_limited", "Too many invites. Try again in an hour."),
           429,
         );
-      const token = newToken("lj");
-      const row = await db.workspaceJoinLink.create({
-        data: {
-          workspaceId,
-          tokenHash: await sha256Hex(token),
-          role,
-          expiresAt: expiry(expiresInDays),
-          maxUses,
-          createdBy: viewer.id!,
-        },
-        select: { id: true, role: true, expiresAt: true, maxUses: true },
-      });
       await audit(db, {
         actorUserId: viewer.id,
         action: "workspace.joinlink.created",
@@ -883,12 +988,42 @@ export const memberRoutes = new Hono()
           ),
           409,
         );
-      if (await createdRecently(db, workspaceId))
+      const token = newToken("iv");
+      const configured = mailConfigured();
+      const [tokenHash, emailHash] = await Promise.all([
+        sha256Hex(token),
+        email ? inviteEmailHash(email) : Promise.resolve(null),
+      ]);
+      // Both caps are decided under the workspace's invite lock, in the same transaction as the insert.
+      const made = await db.$transaction(async (tx) => {
+        await lockInviteCap(tx, workspaceId);
+        if (await createdRecently(tx, workspaceId)) return "invites" as const;
+        if (sendEmail && (await emailLimited(tx, workspaceId, viewer.id!))) return "emails" as const;
+        if (sendEmail && email) {
+          const cap = await inviteCapFor(tx, email, viewer.id!);
+          if (cap) return { cap };
+        }
+        return tx.workspaceInvite.create({
+          data: {
+            workspaceId,
+            tokenHash,
+            emailHash,
+            role,
+            expiresAt: expiry(expiresInDays),
+            createdBy: viewer.id!,
+            ...(sendEmail
+              ? { emailStatus: "queued", emailQueuedAt: new Date() }
+              : {}),
+          },
+          select: { id: true, role: true, expiresAt: true },
+        });
+      });
+      if (made === "invites")
         return c.json(
           problem("rate_limited", "Too many invites. Try again in an hour."),
           429,
         );
-      if (sendEmail && (await emailLimited(db, workspaceId, viewer.id!)))
+      if (made === "emails")
         return c.json(
           problem(
             "rate_limited",
@@ -896,22 +1031,8 @@ export const memberRoutes = new Hono()
           ),
           429,
         );
-      const token = newToken("iv");
-      const configured = mailConfigured();
-      const row = await db.workspaceInvite.create({
-        data: {
-          workspaceId,
-          tokenHash: await sha256Hex(token),
-          emailHash: email ? await inviteEmailHash(email) : null,
-          role,
-          expiresAt: expiry(expiresInDays),
-          createdBy: viewer.id!,
-          ...(sendEmail
-            ? { emailStatus: "queued", emailQueuedAt: new Date() }
-            : {}),
-        },
-        select: { id: true, role: true, expiresAt: true },
-      });
+      if ("cap" in made) return c.json(inviteCapProblem(made.cap), 429);
+      const row = made;
       await audit(db, {
         actorUserId: viewer.id,
         action: "workspace.invite.created",
@@ -971,6 +1092,8 @@ export const memberRoutes = new Hono()
         where: {
           id: inviteId,
           workspaceId,
+          // A board's invite belongs to its board's Share panel: never reachable here (MAP-6).
+          boardId: null,
           usedAt: null,
           ...(await notOwnerMade(db, workspaceId, member.role)),
         },
@@ -1005,6 +1128,7 @@ export const memberRoutes = new Hono()
         where: {
           id: inviteId,
           workspaceId,
+          boardId: null, // MAP-6: board invites are never resent from the workspace's list
           usedAt: null,
           expiresAt: { gt: new Date() },
           ...(await notOwnerMade(db, workspaceId, member.role)),
@@ -1049,7 +1173,31 @@ export const memberRoutes = new Hono()
           ),
           409,
         );
-      if (await emailLimited(db, workspaceId, viewer.id!))
+      const token = newToken("iv");
+      const tokenHash = await sha256Hex(token);
+      const configured = mailConfigured();
+      // The email cap and the claim of the resend in one transaction, under the workspace's invite lock.
+      const rotated = await db.$transaction(async (tx) => {
+        await lockInviteCap(tx, workspaceId);
+        if (await emailLimited(tx, workspaceId, viewer.id!)) return null;
+        const cap = await inviteCapFor(tx, email, viewer.id!);
+        if (cap) return { cap };
+        return tx.workspaceInvite.updateMany({
+          where: {
+            id: invite.id,
+            workspaceId,
+            boardId: null,
+            usedAt: null,
+            ...resendableWhere(),
+          },
+          data: {
+            tokenHash,
+            emailStatus: "queued",
+            emailQueuedAt: new Date(),
+          },
+        });
+      });
+      if (!rotated)
         return c.json(
           problem(
             "rate_limited",
@@ -1057,22 +1205,7 @@ export const memberRoutes = new Hono()
           ),
           429,
         );
-      const token = newToken("iv");
-      const tokenHash = await sha256Hex(token);
-      const configured = mailConfigured();
-      const rotated = await db.workspaceInvite.updateMany({
-        where: {
-          id: invite.id,
-          workspaceId,
-          usedAt: null,
-          ...resendableWhere(),
-        },
-        data: {
-          tokenHash,
-          emailStatus: "queued",
-          emailQueuedAt: new Date(),
-        },
-      });
+      if ("cap" in rotated) return c.json(inviteCapProblem(rotated.cap), 429);
       if (rotated.count === 0)
         return c.json(
           problem("not_resendable", "Only a failed invite email can be sent again."),
@@ -1131,8 +1264,10 @@ export const memberRoutes = new Hono()
       const { token } = c.req.valid("json");
       const kind = tokenKind(token)!;
       const tokenHash = await sha256Hex(token);
-      // Guessing tokens: after 10 misses in 10 minutes this user is slowed down (per user; the IP is not available here).
-      if ((await softCount(viewer.id!, "invite-miss", 600)) >= 10) {
+      // Guessing tokens (SPEC §7): at most TOKEN_TRY_MAX misses per person in 10 minutes, counted on our own rows under a
+      // lock, the attempt reserved BEFORE the token is checked, so a parallel burst cannot pass it (MAP-12 / API-3).
+      const reserved = await reserveTokenTry(db, viewer.id!);
+      if (reserved === null) {
         c.header("Retry-After", "60");
         return c.json(
           problem(
@@ -1142,265 +1277,274 @@ export const memberRoutes = new Hono()
           429,
         );
       }
-      const invalidInvite = async () => {
-        await softHit(viewer.id!, "invite-miss", 600);
+      let missed = false;
+      const invalidInvite = () => {
+        missed = true;
         return c.json(problem("invalid_invite", INVALID_INVITE), 404);
       };
-      const seated = (res: SeatResult) =>
-        res.ok
-          ? c.json(
-              { workspaceId: res.workspaceId, boardId: res.boardId, role: res.role, guest: res.guest, alreadyMember: res.alreadyMember },
-              res.alreadyMember ? 200 : 201,
-            )
-          : res.status === 404
-            ? invalidInvite()
-            : c.json(problem(res.code, res.message), res.status);
+      const run = async () => {
+        const seated = (res: SeatResult) =>
+          res.ok
+            ? c.json(
+                { workspaceId: res.workspaceId, boardId: res.boardId, role: res.role, guest: res.guest, alreadyMember: res.alreadyMember },
+                res.alreadyMember ? 200 : 201,
+              )
+            : res.status === 404
+              ? invalidInvite()
+              : c.json(problem(res.code, res.message), res.status);
 
-      // A board's invite link (`bl_`): a seat on that board only (a guest when not a workspace member).
-      if (kind === "board") {
-        const link = await boardForLink(db, tokenHash);
-        if (!link) return invalidInvite();
-        return seated(await acceptSeat(db, { ...link, userId: viewer.id!, via: "link", madeAt: null }, async () => true));
-      }
-
-      // 1. The link or invite, only if usable right now. One generic answer for every reason it is not.
-      const now = new Date();
-      let workspaceId: number;
-      let role: WorkspaceRole;
-      let rowId: number;
-      let maxUses = 0;
-      let createdAt: Date;
-      let createdBy: number | null = null;
-      if (kind === "join") {
-        const link = await db.workspaceJoinLink.findUnique({
-          where: { tokenHash },
-          select: {
-            id: true,
-            workspaceId: true,
-            role: true,
-            expiresAt: true,
-            maxUses: true,
-            uses: true,
-            revokedAt: true,
-            createdAt: true,
-            createdBy: true,
-          },
-        });
-        if (
-          !link ||
-          link.revokedAt ||
-          link.expiresAt <= now ||
-          link.uses >= link.maxUses ||
-          !isWorkspaceRole(link.role) ||
-          link.role === "owner"
-        )
-          return invalidInvite();
-        createdBy = link.createdBy;
-        ({
-          workspaceId,
-          role,
-          id: rowId,
-          maxUses,
-          createdAt,
-        } = {
-          workspaceId: link.workspaceId,
-          role: link.role,
-          id: link.id,
-          maxUses: link.maxUses,
-          createdAt: link.createdAt,
-        });
-      } else {
-        const invite = await db.workspaceInvite.findUnique({
-          where: { tokenHash },
-          select: {
-            id: true,
-            workspaceId: true,
-            role: true,
-            emailHash: true,
-            expiresAt: true,
-            usedAt: true,
-            createdAt: true,
-            createdBy: true,
-            boardId: true,
-            boardRole: true,
-          },
-        });
-        const boardInvite = invite?.boardId != null;
-        if (
-          !invite ||
-          invite.usedAt ||
-          invite.expiresAt <= now ||
-          !(boardInvite ? invite.role === "guest" : isWorkspaceRole(invite.role)) ||
-          invite.role === "owner"
-        )
-          return invalidInvite();
-        if (invite.emailHash) {
-          const address =
-            viewer.email && viewer.emailVerified
-              ? normalizeEmail(viewer.email)
-              : null;
-          // New invites carry the keyed hash; invites made before it (they expire within 30 days) the plain SHA-256.
-          const ok =
-            address !== null &&
-            ((await inviteEmailHash(address)) === invite.emailHash ||
-              (await sha256Hex(address)) === invite.emailHash);
-          if (!ok) return invalidInvite();
+        // A board's invite link (`bl_`): a seat on that board only (a guest when not a workspace member).
+        if (kind === "board") {
+          const link = await boardForLink(db, tokenHash);
+          if (!link) return invalidInvite();
+          return seated(await acceptSeat(db, { ...link, userId: viewer.id!, via: "link", madeAt: null }, async () => true));
         }
-        // A board invite (Share by email): a seat on that board, a guest when not a workspace member. It works only
-        // while its inviter may still add people to that board, and is used once.
-        if (invite.boardId !== null) {
-          const boardRole = invite.boardRole === "admin" || invite.boardRole === "viewer" ? invite.boardRole : "member";
-          if (!invite.createdBy || !(await inviterMayInviteToBoard(db, invite.boardId, invite.createdBy))) return invalidInvite();
-          const inviteId = invite.id;
-          const inviteWs = invite.workspaceId;
-          return seated(
-            await acceptSeat(
-              db,
-              { boardId: invite.boardId, workspaceId: inviteWs, userId: viewer.id!, role: boardRole, via: "invite", madeAt: invite.createdAt },
-              async (tx) =>
-                (await tx.workspaceInvite.updateMany({
-                  where: { id: inviteId, workspaceId: inviteWs, usedAt: null, expiresAt: { gt: now } },
-                  data: { usedAt: now },
-                })).count > 0,
-            ),
-          );
-        }
-        createdBy = invite.createdBy;
-        ({
-          workspaceId,
-          role,
-          id: rowId,
-          createdAt,
-        } = {
-          workspaceId: invite.workspaceId,
-          role: invite.role as WorkspaceRole,
-          id: invite.id,
-          createdAt: invite.createdAt,
-        });
-      }
 
-      // The reads below don't depend on each other: one round trip, then the checks in the same order as before.
-      const [live, maker, existing, removal, ent] = await Promise.all([
-        db.workspace.findFirst({
-          where: { id: workspaceId, archivedAt: null },
-          select: { id: true },
-        }),
-        createdBy ? membership(db, workspaceId, createdBy) : Promise.resolve(null),
-        membership(db, workspaceId, viewer.id!),
-        db.workspaceRemoval.findUnique({
-          where: { workspaceId_userId: { workspaceId, userId: viewer.id! } },
-          select: { removedAt: true },
-        }),
-        getEntitlements(db, workspaceId),
-      ]);
-
-      // An archived workspace is closed to everyone: the same generic answer as any other dead link.
-      if (!live) return invalidInvite();
-
-      // 1b. A link or invite works only while its maker may still invite people here (an admin or the owner) NOW,
-      // whatever role it grants: one made by someone since demoted or removed is dead. Otherwise a removed admin
-      // could keep letting people in (themselves too, under a second address) with a link they kept.
-      if (!maker || maker.rank < ROLE_RANK.admin) return invalidInvite();
-
-      // 2. Already in: nothing is consumed, nobody is demoted or promoted by a link.
-      if (existing)
-        return c.json({
-          workspaceId,
-          role: existing.role,
-          alreadyMember: true,
-        });
-
-      // 2b. Removed (or left) after this link or invite was made: it cannot bring them back. The same generic answer;
-      // a link made after the removal (a deliberate re-invite) works.
-      if (removal && removal.removedAt > createdAt) return invalidInvite();
-
-      // 3. Plan rules.
-      if (!ent) return invalidInvite();
-      if (ent.readOnly)
-        return c.json(
-          problem(
-            "workspace_read_only",
-            "This workspace is read-only until its plan limits are fixed.",
-          ),
-          409,
-        );
-      const maxMembers = ent.limits.maxMembers;
-
-      // 4. One transaction: consume the link, take a seat (conditional), add the member.
-      try {
-        await db.$transaction(async (tx) => {
-          const used =
-            kind === "join"
-              ? await tx.workspaceJoinLink.updateMany({
-                  where: {
-                    id: rowId,
-                    workspaceId,
-                    revokedAt: null,
-                    expiresAt: { gt: now },
-                    uses: { lt: maxUses },
-                  },
-                  data: { uses: { increment: 1 } },
-                })
-              : await tx.workspaceInvite.updateMany({
-                  where: {
-                    id: rowId,
-                    workspaceId,
-                    usedAt: null,
-                    expiresAt: { gt: now },
-                  },
-                  data: { usedAt: now },
-                });
-          if (used.count === 0)
-            throw new Refuse(404, "invalid_invite", INVALID_INVITE);
-          const seat = await tx.workspace.updateMany({
-            where: {
-              id: workspaceId,
-              archivedAt: null,
-              memberCount: { lt: maxMembers },
+        // 1. The link or invite, only if usable right now. One generic answer for every reason it is not.
+        const now = new Date();
+        let workspaceId: number;
+        let role: WorkspaceRole;
+        let rowId: number;
+        let maxUses = 0;
+        let createdAt: Date;
+        let createdBy: number | null = null;
+        if (kind === "join") {
+          const link = await db.workspaceJoinLink.findUnique({
+            where: { tokenHash },
+            select: {
+              id: true,
+              workspaceId: true,
+              role: true,
+              expiresAt: true,
+              maxUses: true,
+              uses: true,
+              revokedAt: true,
+              createdAt: true,
+              createdBy: true,
             },
-            data: { memberCount: { increment: 1 } },
           });
-          if (seat.count === 0) {
-            // Archived between the check and here, or full: re-read to tell which.
-            const gone = await tx.workspace.findFirst({
-              where: { id: workspaceId, archivedAt: null },
-              select: { id: true },
-            });
-            if (!gone) throw new Refuse(404, "invalid_invite", INVALID_INVITE);
+          if (
+            !link ||
+            link.revokedAt ||
+            link.expiresAt <= now ||
+            link.uses >= link.maxUses ||
+            !isWorkspaceRole(link.role) ||
+            link.role === "owner"
+          )
+            return invalidInvite();
+          createdBy = link.createdBy;
+          ({
+            workspaceId,
+            role,
+            id: rowId,
+            maxUses,
+            createdAt,
+          } = {
+            workspaceId: link.workspaceId,
+            role: link.role,
+            id: link.id,
+            maxUses: link.maxUses,
+            createdAt: link.createdAt,
+          });
+        } else {
+          const invite = await db.workspaceInvite.findUnique({
+            where: { tokenHash },
+            select: {
+              id: true,
+              workspaceId: true,
+              role: true,
+              emailHash: true,
+              expiresAt: true,
+              usedAt: true,
+              createdAt: true,
+              createdBy: true,
+              boardId: true,
+              boardRole: true,
+            },
+          });
+          const boardInvite = invite?.boardId != null;
+          if (
+            !invite ||
+            invite.usedAt ||
+            invite.expiresAt <= now ||
+            !(boardInvite ? invite.role === "guest" : isWorkspaceRole(invite.role)) ||
+            invite.role === "owner"
+          )
+            return invalidInvite();
+          if (invite.emailHash) {
+            const address =
+              viewer.email && viewer.emailVerified
+                ? normalizeEmail(viewer.email)
+                : null;
+            // New invites carry the keyed hash; invites made before it (they expire within 30 days) the plain SHA-256.
+            const ok =
+              address !== null &&
+              ((await inviteEmailHash(address)) === invite.emailHash ||
+                (await sha256Hex(address)) === invite.emailHash);
+            if (!ok) return invalidInvite();
           }
-          if (seat.count === 0)
-            throw new Refuse(
-              409,
-              "member_limit_reached",
-              "This workspace has reached its member limit. Ask an admin to upgrade the plan.",
+          // A board invite (Share by email): a seat on that board, a guest when not a workspace member. It works only
+          // while its inviter may still add people to that board, and is used once.
+          if (invite.boardId !== null) {
+            const boardRole = invite.boardRole === "admin" || invite.boardRole === "viewer" ? invite.boardRole : "member";
+            if (!invite.createdBy || !(await inviterMayInviteToBoard(db, invite.boardId, invite.createdBy))) return invalidInvite();
+            const inviteId = invite.id;
+            const inviteWs = invite.workspaceId;
+            return seated(
+              await acceptSeat(
+                db,
+                { boardId: invite.boardId, workspaceId: inviteWs, userId: viewer.id!, role: boardRole, via: "invite", madeAt: invite.createdAt },
+                async (tx) =>
+                  (await tx.workspaceInvite.updateMany({
+                    where: { id: inviteId, workspaceId: inviteWs, usedAt: null, expiresAt: { gt: now } },
+                    data: { usedAt: now },
+                  })).count > 0,
+              ),
             );
-          await tx.workspaceMember.create({
-            data: { workspaceId, userId: viewer.id!, role },
-            select: { userId: true },
+          }
+          createdBy = invite.createdBy;
+          ({
+            workspaceId,
+            role,
+            id: rowId,
+            createdAt,
+          } = {
+            workspaceId: invite.workspaceId,
+            role: invite.role as WorkspaceRole,
+            id: invite.id,
+            createdAt: invite.createdAt,
           });
-          // Back in: the marker has done its job.
-          await tx.workspaceRemoval.deleteMany({
-            where: { workspaceId, userId: viewer.id! },
-          });
-        });
-      } catch (err) {
-        forgetEntitlements(db, workspaceId);
-        // Two clicks at once: the second finds the first's membership.
-        if (
-          err instanceof Prisma.PrismaClientKnownRequestError &&
-          err.code === "P2002"
-        ) {
-          return c.json({ workspaceId, role, alreadyMember: true });
         }
-        return refusal(c, err);
+
+        // The reads below don't depend on each other: one round trip, then the checks in the same order as before.
+        const [live, maker, existing, removal, ent] = await Promise.all([
+          db.workspace.findFirst({
+            where: { id: workspaceId, archivedAt: null },
+            select: { id: true },
+          }),
+          createdBy ? membership(db, workspaceId, createdBy) : Promise.resolve(null),
+          membership(db, workspaceId, viewer.id!),
+          db.workspaceRemoval.findUnique({
+            where: { workspaceId_userId: { workspaceId, userId: viewer.id! } },
+            select: { removedAt: true },
+          }),
+          getEntitlements(db, workspaceId),
+        ]);
+
+        // An archived workspace is closed to everyone: the same generic answer as any other dead link.
+        if (!live) return invalidInvite();
+
+        // 1b. A link or invite works only while its maker may still invite people here (an admin or the owner) NOW,
+        // whatever role it grants: one made by someone since demoted or removed is dead. Otherwise a removed admin
+        // could keep letting people in (themselves too, under a second address) with a link they kept.
+        if (!maker || maker.rank < ROLE_RANK.admin) return invalidInvite();
+
+        // 2. Already in: nothing is consumed, nobody is demoted or promoted by a link.
+        if (existing)
+          return c.json({
+            workspaceId,
+            role: existing.role,
+            alreadyMember: true,
+          });
+
+        // 2b. Removed (or left) after this link or invite was made: it cannot bring them back. The same generic answer;
+        // a link made after the removal (a deliberate re-invite) works.
+        if (removal && removal.removedAt > createdAt) return invalidInvite();
+
+        // 3. Plan rules.
+        if (!ent) return invalidInvite();
+        if (ent.readOnly)
+          return c.json(
+            problem(
+              "workspace_read_only",
+              "This workspace is read-only until its plan limits are fixed.",
+            ),
+            409,
+          );
+        const maxMembers = ent.limits.maxMembers;
+
+        // 4. One transaction: consume the link, take a seat (conditional), add the member.
+        try {
+          await db.$transaction(async (tx) => {
+            const used =
+              kind === "join"
+                ? await tx.workspaceJoinLink.updateMany({
+                    where: {
+                      id: rowId,
+                      workspaceId,
+                      revokedAt: null,
+                      expiresAt: { gt: now },
+                      uses: { lt: maxUses },
+                    },
+                    data: { uses: { increment: 1 } },
+                  })
+                : await tx.workspaceInvite.updateMany({
+                    where: {
+                      id: rowId,
+                      workspaceId,
+                      usedAt: null,
+                      expiresAt: { gt: now },
+                    },
+                    data: { usedAt: now },
+                  });
+            if (used.count === 0)
+              throw new Refuse(404, "invalid_invite", INVALID_INVITE);
+            const seat = await tx.workspace.updateMany({
+              where: {
+                id: workspaceId,
+                archivedAt: null,
+                memberCount: { lt: maxMembers },
+              },
+              data: { memberCount: { increment: 1 } },
+            });
+            if (seat.count === 0) {
+              // Archived between the check and here, or full: re-read to tell which.
+              const gone = await tx.workspace.findFirst({
+                where: { id: workspaceId, archivedAt: null },
+                select: { id: true },
+              });
+              if (!gone) throw new Refuse(404, "invalid_invite", INVALID_INVITE);
+            }
+            if (seat.count === 0)
+              throw new Refuse(
+                409,
+                "member_limit_reached",
+                "This workspace has reached its member limit. Ask an admin to upgrade the plan.",
+              );
+            await tx.workspaceMember.create({
+              data: { workspaceId, userId: viewer.id!, role },
+              select: { userId: true },
+            });
+            // Back in: the marker has done its job.
+            await tx.workspaceRemoval.deleteMany({
+              where: { workspaceId, userId: viewer.id! },
+            });
+          });
+        } catch (err) {
+          forgetEntitlements(db, workspaceId);
+          // Two clicks at once: the second finds the first's membership.
+          if (
+            err instanceof Prisma.PrismaClientKnownRequestError &&
+            err.code === "P2002"
+          ) {
+            return c.json({ workspaceId, role, alreadyMember: true });
+          }
+          return refusal(c, err);
+        }
+        forgetEntitlements(db, workspaceId);
+        await audit(db, {
+          actorUserId: viewer.id,
+          action: "workspace.member.joined",
+          target: ["workspace", workspaceId],
+          meta: { via: kind, role },
+        });
+        return c.json({ workspaceId, role, alreadyMember: false }, 201);
+      };
+      try {
+        return await run();
+      } finally {
+        // Not a miss (joined, already a member, a full or read-only workspace, an error): the attempt does not count.
+        if (!missed) await releaseTokenTry(db, viewer.id!, reserved).catch(() => undefined);
       }
-      forgetEntitlements(db, workspaceId);
-      await audit(db, {
-        actorUserId: viewer.id,
-        action: "workspace.member.joined",
-        target: ["workspace", workspaceId],
-        meta: { via: kind, role },
-      });
-      return c.json({ workspaceId, role, alreadyMember: false }, 201);
     },
   );

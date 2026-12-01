@@ -1,8 +1,10 @@
 import type {PrismaClient} from '../../generated/prisma/client';
 import {config} from '../../platform/config';
 import {frozenWorkspaces} from '../entitlements';
-import {escapeHtml} from '../mail/templates';
-import {mailCredentials, sendMail} from '../mail/send';
+import {renderLocalizedDigestEmail} from '../mail/digest-templates';
+import {mailCredentials, sendMail, type MailCredentials, type MailResult} from '../mail/send';
+import {unsubscribeFor} from '../mail/unsubscribe';
+import {suppressedAddresses} from '../email-suppression';
 
 /**
  * MORNING DIGEST: the job behind the hourly schedule `morning-digest` (background.json). One message per person
@@ -29,12 +31,23 @@ import {mailCredentials, sendMail} from '../mail/send';
  *    The notification carries counts and up to 15 card ids (oldest overdue first, then due today). NEVER a title, a
  *    name or an address: the bell and My Day show the details to the person who may see them.
  *  - The notification sits in the workspace where most of the items are (ties: the lowest id).
- *  - EMAIL: only for someone who also turned notification emails on (`email_notify_mode` digest or immediate), is
- *    active and verified, and only when the owner set up mail (no secrets: in-app only, no error). One email per
- *    person per day with COUNTS only (no names, titles or addresses), idempotency key `digest-<user>-<day>`. A send
- *    that fails is logged and not retried: the in-app digest is the record.
- *  - BOUNDED: people are read by keyset on the user id (200 a page, at most `MAX_PEOPLE_SCAN` per run), the due ones
- *    are handled `BATCH` at a time (one statement per batch, no query per person), 40 s budget, at most 5 mails at once.
+ *  - EMAIL: only for someone who also turned notification emails on (`email_notify_mode` digest or immediate), still
+ *    has the digest on (both re-read right before the batch is mailed), is active and verified, and only when the owner
+ *    set up mail (no secrets: in-app only, no error). One email per person per day with COUNTS only (no names, titles or
+ *    addresses), in the person's language, with a settings link, a one-click unsubscribe link and the RFC 8058
+ *    `List-Unsubscribe` headers; idempotency key `digest-<user>-<day>`. Sent ONE at a time right after each batch is
+ *    made; a 429/5xx/timeout is tried again in the same run after a short bounded wait (`RETRY_WAITS_MS`). No new batch
+ *    is started after `MAKE_BUDGET_MS` and no send after `SEND_DEADLINE_MS`, so the run ends inside the 60 s job limit.
+ *    People not reached stay unclaimed and are picked up by the next hourly run.
+ *    DURABLE (OPS-6): `digests.emailed_at` is set when the email is sent, or when it is settled that none goes out
+ *    (not opted in, unverified, or the address chose "Don't email me again"). Each send CLAIMS the row first
+ *    (`emailed_at IS NULL` -> now), so no digest is ever mailed twice; a send that fails gives the claim back. Each run
+ *    first re-sends up to `RETRY_MAX` digests made in the last `RETRY_HOURS` hours whose email did not go out.
+ *  - BOUNDED: only people who are DUE now are read: the time zones in use are read once (at most `MAX_ZONES`), their
+ *    local hour and day worked out here, and the people query keeps those whose hour has come and whose day is not yet
+ *    claimed (keyset on the user id, 200 a page, at most `MAX_PEOPLE_SCAN` per run). People already handled today
+ *    are never read again, so the run never restarts from the same low ids (OPS-12): whoever it did not reach is the
+ *    first read of the next run. Due people are handled `BATCH` at a time (one statement per batch).
  */
 export const MORNING_DIGEST_LIST = 'morning-digest';
 export const MIN_HOUR = 5;
@@ -45,13 +58,35 @@ export const PEOPLE_PAGE = 200;
 export const MAX_PEOPLE_SCAN = 5000;
 export const BATCH = 50;
 export const RUN_BUDGET_MS = 40_000;
+/** No new batch of digests is made after this: the time left goes to their emails. */
+export const MAKE_BUDGET_MS = 25_000;
+/** No email send starts after this (a send can take up to 8 s; the job limit is 60 s). */
+export const SEND_DEADLINE_MS = 48_000;
+/** Waits before trying a send again that the provider answered 429/5xx (or that timed out). */
+export const RETRY_WAITS_MS = [1_000, 3_000] as const;
+/** A digest whose email failed is tried again by later runs for this long after it was made. */
+export const RETRY_HOURS = 6;
+/** The most failed digest emails one run tries again (before making new digests). */
+export const RETRY_MAX = 100;
+/** The most distinct time zones read in one run (IANA has about 600). */
+export const MAX_ZONES = 1000;
 /** Overdue cards older than this many days are not "stuck", they are forgotten: not counted. */
 export const OVERDUE_DAYS = 90;
 /** Mentions older than this are never counted, even for a first digest. */
 export const MENTION_DAYS = 7;
 const DAY = 86_400_000;
 
-export type DigestResult = {scanned: number; due: number; made: number; emailed: number};
+export type DigestResult = {scanned: number; due: number; made: number; emailed: number; unsent: number};
+
+export interface DigestDeps {
+  send?: typeof sendMail;
+  sleep?: (ms: number) => Promise<void>;
+  /** The clock the run budget is measured on (tests). */
+  clock?: () => number;
+  /** Smaller scan bounds (tests). */
+  maxScan?: number;
+  page?: number;
+}
 
 /** Pure: is `tz` a time zone Intl knows? */
 export function validTimeZone(tz: unknown): tz is string {
@@ -82,23 +117,57 @@ export function digestDue(opts: {hour: number | null; tz: string | null; lastOn:
 }
 
 type Person = {user_id: number; digest_hour: number | null; digest_tz: string | null; last_on: string | null; sent_at: Date | null};
-type Made = {user_id: number; due: number; overdue: number; mentions: number; day: string};
+export type Made = {user_id: number; due: number; overdue: number; mentions: number; day: string};
 
-export async function runMorningDigest(db: PrismaClient, now: Date = new Date()): Promise<DigestResult> {
-  const started = Date.now();
-  const result: DigestResult = {scanned: 0, due: 0, made: 0, emailed: 0};
+export async function runMorningDigest(db: PrismaClient, now: Date = new Date(), deps: DigestDeps = {}): Promise<DigestResult> {
+  const clock = deps.clock ?? (() => Date.now());
+  const started = clock();
+  const result: DigestResult = {scanned: 0, due: 0, made: 0, emailed: 0, unsent: 0};
   const frozenMemo = new Map<number, boolean>();
   const mentionFloor = now.getTime() - MENTION_DAYS * DAY;
-  const made: Made[] = [];
+  const mailer = digestMailer(db, deps, started, clock);
+
+  // OPS-6: the emails earlier runs could not send, first (bounded; partial index digests_unsent_idx).
+  if (mailCredentials()) {
+    const unsent = await db.$queryRaw<Made[]>`
+      SELECT d.user_id, d.due_count AS due, d.overdue_count AS overdue, d.mention_count AS mentions, d.day::text AS day
+      FROM digests d JOIN notifications n ON n.id = d.notification_id
+      WHERE d.emailed_at IS NULL AND n.created_at > ${new Date(now.getTime() - RETRY_HOURS * 3600_000)}
+      ORDER BY d.notification_id
+      LIMIT ${RETRY_MAX}`;
+    if (unsent.length > 0) {
+      const mailed = await mailer(unsent);
+      result.emailed += mailed.sent;
+      result.unsent += mailed.unsent;
+    }
+  }
+
+  // The zones in use, and which of them are inside the morning window now (an unknown zone reads as UTC, as before).
+  const zoneRows = await db.$queryRaw<{tz: string}[]>`
+    SELECT DISTINCT COALESCE(p.digest_tz, '') AS tz FROM user_profiles p WHERE p.digest_hour IS NOT NULL LIMIT ${MAX_ZONES}`;
+  const zones = zoneRows
+    .map(({tz}) => ({tz, ...localParts(now, tz || null)}))
+    .filter(z => z.hour >= MIN_HOUR && z.hour <= LATEST_HOUR);
+  if (zones.length === 0) return result;
+  const tzs = zones.map(z => z.tz);
+  const hours = zones.map(z => z.hour);
+  const days = zones.map(z => z.day);
+
+  const maxScan = deps.maxScan ?? MAX_PEOPLE_SCAN;
+  const pageSize = deps.page ?? PEOPLE_PAGE;
   let cursor = 0;
-  while (result.scanned < MAX_PEOPLE_SCAN && Date.now() - started < RUN_BUDGET_MS) {
-    // One query per page: opted-in people only (indexed by digest_hour), keyset on the user id.
+  while (result.scanned < maxScan && clock() - started < MAKE_BUDGET_MS) {
+    // One query per page: opted-in people whose hour has come in their zone and whose local day is not claimed yet.
     const people = await db.$queryRaw<Person[]>`
       SELECT p.user_id, p.digest_hour::int AS digest_hour, p.digest_tz, p.digest_last_on::text AS last_on, p.digest_sent_at AS sent_at
       FROM user_profiles p
-      WHERE p.digest_hour IS NOT NULL AND p.user_id > ${cursor}::int
+      JOIN unnest(${tzs}::text[], ${hours}::int[], ${days}::date[]) AS z(tz, local_hour, local_day) ON COALESCE(p.digest_tz, '') = z.tz
+      JOIN users u ON u.id = p.user_id AND u.status = 'active'
+      WHERE p.digest_hour IS NOT NULL AND p.digest_hour <= z.local_hour
+        AND (p.digest_last_on IS NULL OR p.digest_last_on < z.local_day)
+        AND p.user_id > ${cursor}::int
       ORDER BY p.user_id
-      LIMIT ${PEOPLE_PAGE}`;
+      LIMIT ${pageSize}`;
     if (people.length === 0) break;
     result.scanned += people.length;
     cursor = people[people.length - 1]!.user_id;
@@ -106,19 +175,24 @@ export async function runMorningDigest(db: PrismaClient, now: Date = new Date())
       .map(p => ({p, d: digestDue({hour: p.digest_hour, tz: p.digest_tz, lastOn: p.last_on}, now)}))
       .filter(x => x.d.due);
     result.due += due.length;
-    for (let i = 0; i < due.length && Date.now() - started < RUN_BUDGET_MS; i += BATCH) {
+    for (let i = 0; i < due.length && clock() - started < MAKE_BUDGET_MS; i += BATCH) {
       const batch = due.slice(i, i + BATCH);
+      let made: Made[] = [];
       try {
-        made.push(...(await makePage(db, batch, now, mentionFloor, frozenMemo)));
+        made = await makePage(db, batch, now, mentionFloor, frozenMemo);
       } catch (error) {
         // The message only. The statement is atomic, so nothing of this batch was claimed: the next run tries again.
         console.error(`morning-digest batch after user ${cursor}: ${(error as Error).message}`);
       }
+      result.made += made.length;
+      // Mail this batch now, before making the next one, so every digest made gets its send attempt inside the run.
+      const mailed = await mailer(made);
+      result.emailed += mailed.sent;
+      result.unsent += mailed.unsent;
     }
-    if (people.length < PEOPLE_PAGE) break;
+    if (people.length < pageSize) break;
   }
-  result.made = made.length;
-  result.emailed = await emailDigests(db, made, started);
+  if (result.unsent > 0) console.warn(`[morning-digest] ${result.unsent} digest email(s) not accepted by the mail provider this run`);
   return result;
 }
 
@@ -242,7 +316,7 @@ async function makePage(db: PrismaClient, batch: {p: Person; d: {day: string}}[]
     ),
     made AS (
       INSERT INTO digests (notification_id, user_id, day, due_count, overdue_count, mention_count, card_ids)
-      SELECT nf.id, s.user_id, s.local_day, s.due, s.overdue, s.mentions, s.cards
+      SELECT nf.id, s.user_id, s.local_day, s.due, s.overdue, s.mentions, to_jsonb(s.cards)
       FROM notif nf JOIN summary s ON s.user_id = nf.user_id
       ON CONFLICT (user_id, day) DO NOTHING
       RETURNING user_id
@@ -251,47 +325,99 @@ async function makePage(db: PrismaClient, batch: {p: Person; d: {day: string}}[]
     FROM summary s JOIN made ON made.user_id = s.user_id`;
 }
 
-/** Pure: the email for one digest. Counts only: no names, titles or addresses go in. */
-export function renderDigestEmail(counts: {due: number; overdue: number; mentions: number}, link: string): {subject: string; text: string; html: string} {
-  const part = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
-  const bits: string[] = [];
-  if (counts.due > 0) bits.push(part(counts.due, 'card due today', 'cards due today'));
-  if (counts.overdue > 0) bits.push(part(counts.overdue, 'overdue card', 'overdue cards'));
-  if (counts.mentions > 0) bits.push(part(counts.mentions, 'unread mention or assignment', 'unread mentions and assignments'));
-  const summary = bits.join(', ');
-  const subject = `Your Lanefold morning: ${summary}`;
-  const text = [`Good morning. In Lanefold you have ${summary}.`, '', `Open My Day: ${link}`, '', 'You get this because you turned on the morning digest. Switch it off in Settings > Notifications.', 'This is an automated message. Replies are not read.'].join('\n');
-  const html = `<p>Good morning. In Lanefold you have ${escapeHtml(summary)}.</p><p><a href="${escapeHtml(link)}">Open My Day</a></p><p style="color:#666;font-size:13px">You get this because you turned on the morning digest. Switch it off in Settings &gt; Notifications.<br>This is an automated message. Replies are not read.</p>`;
-  return {subject, text, html};
+/**
+ * Pure: the email for one digest, in the person's language (PRIV-7). Counts only: no names, titles or addresses go in.
+ * `link` is My Day in the app; the settings link is worked out from it. `unsubscribe` is the person's one-click page.
+ */
+export function renderDigestEmail(
+  counts: {due: number; overdue: number; mentions: number},
+  link: string,
+  locale?: string | null,
+  unsubscribe?: string | null,
+): {subject: string; text: string; html: string} {
+  return renderLocalizedDigestEmail(counts, {myDay: link, settings: settingsLink(link), unsubscribe}, locale);
 }
 
-/** One email per person who made a digest AND has notification emails on. In-app only when mail is not set up. */
-async function emailDigests(db: PrismaClient, made: Made[], started: number): Promise<number> {
-  const creds = mailCredentials();
-  const origin = config.siteUrl;
-  if (!creds || !origin || made.length === 0) return 0;
-  const ids = made.map(m => m.user_id);
-  const recipients = await db.$queryRaw<{id: number; email: string}[]>`
-    SELECT u.id, u.email
-    FROM users u JOIN user_profiles p ON p.user_id = u.id
-    WHERE u.id = ANY(${ids}::int[]) AND u.status = 'active' AND u.email_verified_at IS NOT NULL
-      AND p.email_notify_mode IN ('digest', 'immediate')`;
-  const byId = new Map(made.map(m => [m.user_id, m]));
-  const link = `${origin.replace(/\/+$/, '')}/app/my-day`;
-  let sent = 0;
-  for (let i = 0; i < recipients.length && Date.now() - started < RUN_BUDGET_MS + 15_000; i += 5) {
-    const chunk = recipients.slice(i, i + 5);
-    const results = await Promise.all(
-      chunk.map(async r => {
-        const m = byId.get(r.id);
-        if (!m) return false;
-        const mail = renderDigestEmail(m, link);
-        const out = await sendMail({to: r.email, subject: mail.subject, text: mail.text, html: mail.html, idempotencyKey: `digest-${r.id}-${m.day}`}, creds);
-        if (out.kind !== 'sent') console.warn('[morning-digest] mail not delivered', r.id, out.kind);
-        return out.kind === 'sent';
-      }),
-    );
-    sent += results.filter(Boolean).length;
+/** `https://site/app/settings/notifications` from the My Day link. */
+function settingsLink(link: string): string {
+  try {
+    return `${new URL(link).origin}/app/settings/notifications`;
+  } catch {
+    return link;
   }
-  return sent;
+}
+
+/** Pure: the outcome of a send that may be tried again. */
+const retryable = (r: MailResult) => r.kind === 'retry';
+
+/**
+ * The mailer of one run: mails the people of one batch, ONE at a time, each with up to `RETRY_WAITS_MS.length` more
+ * tries after a 429/5xx/timeout. Who gets one is read at send time (still active and verified, notification emails on,
+ * digest still on). In-app only when the owner has not set up mail.
+ */
+export function digestMailer(db: PrismaClient, deps: DigestDeps, started: number, clock: () => number) {
+  const send = deps.send ?? sendMail;
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
+  const creds: MailCredentials | null = mailCredentials();
+  const origin = config.siteUrl?.replace(/\/+$/, '') ?? null;
+  return async (made: Made[]): Promise<{sent: number; unsent: number}> => {
+    if (!creds || !origin || made.length === 0) return {sent: 0, unsent: 0};
+    const ids = made.map(m => m.user_id);
+    const recipients = await db.$queryRaw<{id: number; email: string; locale: string | null}[]>`
+      SELECT u.id, u.email, p.locale
+      FROM users u JOIN user_profiles p ON p.user_id = u.id
+      WHERE u.id = ANY(${ids}::int[]) AND u.status = 'active' AND u.email_verified_at IS NOT NULL
+        AND p.email_notify_mode IN ('digest', 'immediate') AND p.digest_hour IS NOT NULL
+      ORDER BY u.id`;
+    // PRIV-3: an address that chose "Don't email me again" gets none.
+    const blocked = await suppressedAddresses(db, recipients.map(r => r.email));
+    const to = recipients.filter(r => !blocked.has(r.email));
+    const toIds = new Set(to.map(r => r.id));
+    // Settled: everyone else in this batch gets no email for this digest (never retried).
+    const settled = made.filter(m => !toIds.has(m.user_id));
+    if (settled.length > 0) {
+      await db.$executeRaw`
+        UPDATE digests d SET emailed_at = now()
+        FROM unnest(${settled.map(m => m.user_id)}::int[], ${settled.map(m => m.day)}::date[]) AS x(user_id, day)
+        WHERE d.user_id = x.user_id AND d.day = x.day AND d.emailed_at IS NULL`;
+    }
+    const byId = new Map(made.map(m => [m.user_id, m]));
+    const link = `${origin}/app/my-day`;
+    let sent = 0;
+    let unsent = 0;
+    for (const r of to) {
+      const m = byId.get(r.id);
+      if (!m) continue;
+      if (clock() - started >= SEND_DEADLINE_MS) {
+        unsent++;
+        continue;
+      }
+      // Claim the row: a digest whose email went out (or is going out in another run) is never sent again.
+      const claimed = await db.$queryRaw<{at: Date}[]>`
+        UPDATE digests SET emailed_at = now() WHERE user_id = ${r.id}::int AND day = ${m.day}::date AND emailed_at IS NULL
+        RETURNING emailed_at AS at`;
+      if (claimed.length === 0) continue;
+      const unsub = await unsubscribeFor(origin, r.id, 'digest');
+      const mail = renderDigestEmail(m, link, r.locale, unsub?.page);
+      const message = {to: r.email, subject: mail.subject, text: mail.text, html: mail.html, idempotencyKey: `digest-${r.id}-${m.day}`, ...(unsub ? {headers: unsub.headers} : {})};
+      let out = await send(message, creds);
+      for (const wait of RETRY_WAITS_MS) {
+        if (!retryable(out) || clock() - started + wait >= SEND_DEADLINE_MS) break;
+        await sleep(wait);
+        out = await send(message, creds);
+      }
+      if (out.kind === 'sent') sent++;
+      else {
+        unsent++;
+        // Give the claim back: the next run tries again (within RETRY_HOURS). A provider that refused it for good
+        // (4xx) is not tried again.
+        if (out.kind !== 'failed') {
+          await db.$executeRaw`
+            UPDATE digests SET emailed_at = NULL WHERE user_id = ${r.id}::int AND day = ${m.day}::date AND emailed_at = ${claimed[0]!.at}`;
+        }
+        console.warn('[morning-digest] mail not delivered', r.id, out.kind);
+      }
+    }
+    return {sent, unsent};
+  };
 }

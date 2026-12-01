@@ -172,15 +172,18 @@ describe.skipIf(!DATABASE_URL)('members and invites (integration, real Postgres)
     await add(wsA, ids.bob!, 'admin');
     await add(wsA, ids.cy!, 'member');
     const patch = (who: Browser, target: number, role: string) => who.request('PATCH', `/site-api/workspaces/${wsA}/members/${target}`, {role});
+    // REQ-7: nobody RAISES their own role (lowering it is allowed: the end of this test).
+    expect((await patch(cy, ids.cy!, 'admin')).status).toBe(403);
     expect((await patch(bob, ids.cy!, 'admin')).status).toBe(200);
     expect((await patch(bob, ids.ann!, 'viewer')).status).toBe(403);
-    expect((await patch(bob, ids.bob!, 'viewer')).status).toBe(409);
     expect((await patch(ann, ids.cy!, 'owner')).status).toBe(422);
     // Cy is now an admin: bob (admin) cannot demote Cy, the owner can.
     expect((await patch(bob, ids.cy!, 'viewer')).status).toBe(403);
     expect((await patch(ann, ids.cy!, 'viewer')).status).toBe(200);
     expect((await patch(ann, ids.dee!, 'viewer')).status).toBe(404);
     expect((await db.auditEvent.findMany({where: {action: 'workspace.member.role_changed'}})).length).toBe(2);
+    // REQ-7: an admin may step down to a lower role themselves.
+    expect((await patch(bob, ids.bob!, 'viewer')).status).toBe(200);
   });
 
   it('removing a member frees the seat and clears board seats; leaving works, the last owner cannot leave', async () => {

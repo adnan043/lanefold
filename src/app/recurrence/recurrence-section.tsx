@@ -7,7 +7,11 @@ import {todayISO} from '../../portal/ui/date';
 import {DatePicker} from '../../portal/ui/popover';
 import {Section, useAction} from '../cards/parts';
 import {useRecurrence, useRecurrenceActions, type RecurrenceInput, type RecurrenceT} from './api';
-import './recurrence.css';
+import recurrenceCss from './recurrence.css?url';
+import {loadStyles} from '../styles';
+
+// This module's CSS loads with its chunk, not in the /app host page (styles.ts).
+void loadStyles(recurrenceCss);
 
 type Errors = Partial<Record<'frequency' | 'interval' | 'startOn' | 'endsOn', string>>;
 

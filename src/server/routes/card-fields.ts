@@ -1,4 +1,4 @@
-import {type Context, Hono} from 'hono';
+import {Hono} from 'hono';
 import {generateKeyBetween} from 'fractional-indexing';
 
 import type {PrismaClient} from '../../generated/prisma/client';
@@ -10,7 +10,7 @@ import {getEntitlements, MAX_CARDS_PER_LANE} from '../entitlements';
 import {FIELD_LIMITS, FIELD_ORDER, FIELD_TYPES, type FieldType, type FieldValue, fieldCols, fieldShape, valueCols, valueMap} from '../field-shapes';
 import {boardAccess, notFound, boardReachable} from '../workspaces';
 import {idOf, invalid, textField, type FieldError} from '../validation';
-import {atomically, body, bumpRev, cardCtx, dateOnly, errAt, finish, Gone, hexOf, badHex, noStore, refused, send, type Parsed} from './card-detail';
+import {atomically, body, bumpRev, cardCtx, dateOnly, eligible, errAt, finish, Gone, hexOf, badHex, noStore, refused, send, type Parsed} from './card-detail';
 
 /**
  * Custom fields (Trello's "Custom Fields"): a board defines them, every card on it can hold a value.
@@ -284,7 +284,7 @@ export const cardFieldRoutes = new Hono()
     return out ? c.json(out, 201) : notFound(c, 'field');
   })
 
-  .patch('/field-options/:id', optionPatchBody, withViewer, requireAuth, withDb, noStore, async c => optionWrite(c, 'update'))
+  .patch('/field-options/:id', optionPatchBody, withViewer, requireAuth, withDb, noStore, async c => optionWrite(c, {update: c.req.valid('json')}))
   .delete('/field-options/:id', withViewer, requireAuth, withDb, noStore, async c => optionWrite(c, 'delete'))
 
   /* ---- copy: the same card, last in its lane. Comments, attachments and the done mark stay behind. ---- */
@@ -304,6 +304,10 @@ export const cardFieldRoutes = new Hono()
       },
     });
     if (!src) return notFound(c, 'card');
+    // Only assignees who can still see this board come along (MAP-10): someone deactivated or without a seat any more
+    // stays on the original card but is never put on a new one (the same rule as assigning, `eligible`).
+    const keep = new Set(await eligible(db, ctx, src.members.map(m => m.userId), src.members.length));
+    const parts = {...src, members: src.members.filter(m => keep.has(m.userId))};
     const out = await atomically(db, async tx => {
       const rev = await bumpRev(tx, ctx.boardId, ctx.workspaceId);
       const last = await tx.card.findFirst({where: {workspaceId: ctx.workspaceId, laneId: src.laneId, archivedAt: null}, orderBy: [{position: 'desc'}, {id: 'desc'}], select: {position: true}});
@@ -330,7 +334,7 @@ export const cardFieldRoutes = new Hono()
         },
         select: {id: true},
       });
-      await copyCardParts(tx, ctx.workspaceId, copy.id, src);
+      await copyCardParts(tx, ctx.workspaceId, copy.id, parts);
       await tx.activity.create({data: {workspaceId: ctx.workspaceId, boardId: ctx.boardId, cardId: copy.id, actorId: userId, kind: 'card.created', meta: {title: `${src.title} (copy)`, copiedFrom: ctx.cardId}}});
       return {cardId: copy.id, rev: String(rev)};
     });
@@ -388,8 +392,18 @@ export const cardFieldRoutes = new Hono()
     return out ? c.json(out) : notFound(c, 'card');
   });
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the two option routes share this body; Hono's context type is per route
-async function optionWrite(c: Context<any>, mode: 'update' | 'delete') {
+/** What the two option routes' handlers need from Hono's context (each route's own context type satisfies it). */
+type OptionReq = {
+  var: {db: PrismaClient; viewer: {id?: number | null}};
+  req: {param: (name: string) => string};
+  json: (body: unknown, status?: 403 | 404 | 409) => Response;
+};
+
+/**
+ * Rename/recolour or delete a dropdown option. An edit carries the body its route's validator returned (typed): this
+ * helper never reads an unvalidated body (CODE-8).
+ */
+async function optionWrite(c: OptionReq, change: {update: {name?: string; colorHex?: string}} | 'delete') {
   const db = c.var.db;
   const userId = c.var.viewer.id!;
   const optionId = idOf(c.req.param('id'));
@@ -398,7 +412,7 @@ async function optionWrite(c: Context<any>, mode: 'update' | 'delete') {
   const ctx = await boardWrite(db, userId, option.field.boardId);
   if (failed(ctx)) return c.json(ctx.body, ctx.status);
   if (ctx.workspaceId !== option.workspaceId) return notFound(c, 'option');
-  const patch = mode === 'update' ? ((c.req as unknown as {valid: (t: 'json') => unknown}).valid('json') as {name?: string; colorHex?: string}) : null;
+  const patch = change === 'delete' ? null : change.update;
   const out = await atomically(db, async tx => {
     const rev = await bumpRev(tx, ctx.boardId, ctx.workspaceId);
     const where = {id: option.id, fieldId: option.fieldId, workspaceId: ctx.workspaceId};

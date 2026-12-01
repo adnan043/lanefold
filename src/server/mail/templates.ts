@@ -1,4 +1,5 @@
 import {LOCALES} from '../validation';
+import {mailFooter, privacyUrlFrom} from './footer';
 
 /**
  * Invite email templates: subject + plain text + a simple HTML version, in all 20 launch languages.
@@ -14,11 +15,11 @@ import {LOCALES} from '../validation';
 export type MailLocale = (typeof LOCALES)[number];
 
 interface Strings {
-  /** {inviter}, {workspace} */
+  /** FIXED text: no inviter, workspace or board name ever goes in a subject (SEC-2: phishing from the owner's sender). */
   subject: string;
   /** {inviter}, {workspace}, {role} */
   intro: string;
-  /** A board invite (Share by email): {inviter}, {board} */
+  /** A board invite (Share by email): FIXED text, like `subject`. */
   boardSubject: string;
   /** {inviter}, {board}, {role} */
   boardIntro: string;
@@ -32,9 +33,9 @@ interface Strings {
 
 const T: Record<MailLocale, Strings> = {
   en: {
-    subject: '{inviter} invited you to {workspace} on Lanefold',
+    subject: 'You\'re invited to a workspace on Lanefold',
     intro: '{inviter} invited you to join the workspace "{workspace}" on Lanefold as {role}.',
-    boardSubject: '{inviter} invited you to the board {board} on Lanefold',
+    boardSubject: 'You\'re invited to a board on Lanefold',
     boardIntro: '{inviter} invited you to the board "{board}" on Lanefold as {role}.',
     open: 'Open this link to accept the invitation:',
     expires: 'The link works once and expires on {date}.',
@@ -44,9 +45,9 @@ const T: Record<MailLocale, Strings> = {
   },
   // needs-review: every locale below.
   bn: {
-    subject: '{inviter} আপনাকে Lanefold-এ "{workspace}" ওয়ার্কস্পেসে আমন্ত্রণ জানিয়েছেন',
+    subject: 'Lanefold-এ একটি ওয়ার্কস্পেসে আপনাকে আমন্ত্রণ জানানো হয়েছে',
     intro: '{inviter} আপনাকে Lanefold-এ "{workspace}" ওয়ার্কস্পেসে {role} হিসেবে যোগ দিতে আমন্ত্রণ জানিয়েছেন।',
-    boardSubject: '{inviter} আপনাকে Lanefold-এ "{board}" বোর্ডে আমন্ত্রণ জানিয়েছেন',
+    boardSubject: 'Lanefold-এ একটি বোর্ডে আপনাকে আমন্ত্রণ জানানো হয়েছে',
     boardIntro: '{inviter} আপনাকে Lanefold-এ "{board}" বোর্ডে {role} হিসেবে আমন্ত্রণ জানিয়েছেন।',
     open: 'আমন্ত্রণ গ্রহণ করতে এই লিংকটি খুলুন:',
     expires: 'লিংকটি একবারই কাজ করবে এবং {date} তারিখে মেয়াদ শেষ হবে।',
@@ -55,9 +56,9 @@ const T: Record<MailLocale, Strings> = {
     roles: {viewer: 'দর্শক', member: 'সদস্য', admin: 'অ্যাডমিন'},
   },
   hi: {
-    subject: '{inviter} ने आपको Lanefold पर "{workspace}" में आमंत्रित किया है',
+    subject: 'आपको Lanefold पर एक वर्कस्पेस में आमंत्रित किया गया है',
     intro: '{inviter} ने आपको Lanefold पर "{workspace}" वर्कस्पेस में {role} के रूप में जुड़ने के लिए आमंत्रित किया है।',
-    boardSubject: '{inviter} ने आपको Lanefold पर "{board}" बोर्ड में आमंत्रित किया',
+    boardSubject: 'आपको Lanefold पर एक बोर्ड में आमंत्रित किया गया है',
     boardIntro: '{inviter} ने आपको Lanefold पर "{board}" बोर्ड में {role} के रूप में आमंत्रित किया है।',
     open: 'आमंत्रण स्वीकार करने के लिए यह लिंक खोलें:',
     expires: 'यह लिंक केवल एक बार काम करता है और {date} को समाप्त हो जाएगा।',
@@ -66,9 +67,9 @@ const T: Record<MailLocale, Strings> = {
     roles: {viewer: 'दर्शक', member: 'सदस्य', admin: 'एडमिन'},
   },
   ur: {
-    subject: '{inviter} نے آپ کو Lanefold پر "{workspace}" میں مدعو کیا ہے',
+    subject: 'آپ کو Lanefold پر ایک ورک اسپیس میں مدعو کیا گیا ہے',
     intro: '{inviter} نے آپ کو Lanefold پر "{workspace}" ورک اسپیس میں بطور {role} شامل ہونے کی دعوت دی ہے۔',
-    boardSubject: '{inviter} نے آپ کو Lanefold پر "{board}" بورڈ میں مدعو کیا',
+    boardSubject: 'آپ کو Lanefold پر ایک بورڈ میں مدعو کیا گیا ہے',
     boardIntro: '{inviter} نے آپ کو Lanefold پر "{board}" بورڈ میں {role} کے طور پر مدعو کیا ہے۔',
     open: 'دعوت قبول کرنے کے لیے یہ لنک کھولیں:',
     expires: 'یہ لنک صرف ایک بار کام کرتا ہے اور {date} کو ختم ہو جائے گا۔',
@@ -77,9 +78,9 @@ const T: Record<MailLocale, Strings> = {
     roles: {viewer: 'ناظر', member: 'رکن', admin: 'ایڈمن'},
   },
   ar: {
-    subject: 'دعاك {inviter} إلى "{workspace}" على Lanefold',
+    subject: 'تمت دعوتك إلى مساحة عمل على Lanefold',
     intro: 'دعاك {inviter} للانضمام إلى مساحة العمل "{workspace}" على Lanefold بصفة {role}.',
-    boardSubject: 'دعاك {inviter} إلى اللوحة "{board}" على Lanefold',
+    boardSubject: 'تمت دعوتك إلى لوحة على Lanefold',
     boardIntro: 'دعاك {inviter} إلى اللوحة "{board}" على Lanefold بصفة {role}.',
     open: 'افتح هذا الرابط لقبول الدعوة:',
     expires: 'يعمل الرابط مرة واحدة وتنتهي صلاحيته في {date}.',
@@ -88,9 +89,9 @@ const T: Record<MailLocale, Strings> = {
     roles: {viewer: 'مشاهد', member: 'عضو', admin: 'مسؤول'},
   },
   fa: {
-    subject: '{inviter} شما را به «{workspace}» در Lanefold دعوت کرده است',
+    subject: 'شما به یک فضای کاری در Lanefold دعوت شدید',
     intro: '{inviter} شما را به عنوان {role} به فضای کاری «{workspace}» در Lanefold دعوت کرده است.',
-    boardSubject: '{inviter} شما را به برد "{board}" در Lanefold دعوت کرد',
+    boardSubject: 'شما به یک برد در Lanefold دعوت شدید',
     boardIntro: '{inviter} شما را به برد "{board}" در Lanefold با نقش {role} دعوت کرده است.',
     open: 'برای پذیرفتن دعوت، این پیوند را باز کنید:',
     expires: 'این پیوند فقط یک بار کار می‌کند و در تاریخ {date} منقضی می‌شود.',
@@ -99,9 +100,9 @@ const T: Record<MailLocale, Strings> = {
     roles: {viewer: 'بیننده', member: 'عضو', admin: 'مدیر'},
   },
   es: {
-    subject: '{inviter} te invitó a {workspace} en Lanefold',
+    subject: 'Te invitaron a un espacio de trabajo en Lanefold',
     intro: '{inviter} te invitó a unirte al espacio de trabajo "{workspace}" en Lanefold como {role}.',
-    boardSubject: '{inviter} te invitó al tablero {board} en Lanefold',
+    boardSubject: 'Te invitaron a un tablero en Lanefold',
     boardIntro: '{inviter} te invitó al tablero "{board}" en Lanefold como {role}.',
     open: 'Abre este enlace para aceptar la invitación:',
     expires: 'El enlace funciona una sola vez y caduca el {date}.',
@@ -110,9 +111,9 @@ const T: Record<MailLocale, Strings> = {
     roles: {viewer: 'lector', member: 'miembro', admin: 'administrador'},
   },
   fr: {
-    subject: '{inviter} vous a invité à {workspace} sur Lanefold',
+    subject: 'Vous êtes invité à un espace de travail sur Lanefold',
     intro: '{inviter} vous a invité à rejoindre l’espace de travail "{workspace}" sur Lanefold en tant que {role}.',
-    boardSubject: '{inviter} vous a invité au tableau {board} sur Lanefold',
+    boardSubject: 'Vous êtes invité à un tableau sur Lanefold',
     boardIntro: '{inviter} vous a invité au tableau « {board} » sur Lanefold en tant que {role}.',
     open: 'Ouvrez ce lien pour accepter l’invitation :',
     expires: 'Le lien ne fonctionne qu’une fois et expire le {date}.',
@@ -121,9 +122,9 @@ const T: Record<MailLocale, Strings> = {
     roles: {viewer: 'lecteur', member: 'membre', admin: 'administrateur'},
   },
   pt: {
-    subject: '{inviter} convidou você para {workspace} no Lanefold',
+    subject: 'Você foi convidado para um espaço de trabalho no Lanefold',
     intro: '{inviter} convidou você para participar do espaço de trabalho "{workspace}" no Lanefold como {role}.',
-    boardSubject: '{inviter} convidou você para o quadro {board} no Lanefold',
+    boardSubject: 'Você foi convidado para um quadro no Lanefold',
     boardIntro: '{inviter} convidou você para o quadro "{board}" no Lanefold como {role}.',
     open: 'Abra este link para aceitar o convite:',
     expires: 'O link funciona uma única vez e expira em {date}.',
@@ -132,9 +133,9 @@ const T: Record<MailLocale, Strings> = {
     roles: {viewer: 'leitor', member: 'membro', admin: 'administrador'},
   },
   de: {
-    subject: '{inviter} hat dich zu {workspace} auf Lanefold eingeladen',
+    subject: 'Du wurdest zu einem Arbeitsbereich auf Lanefold eingeladen',
     intro: '{inviter} hat dich eingeladen, dem Arbeitsbereich "{workspace}" auf Lanefold als {role} beizutreten.',
-    boardSubject: '{inviter} hat dich zum Board {board} auf Lanefold eingeladen',
+    boardSubject: 'Du wurdest zu einem Board auf Lanefold eingeladen',
     boardIntro: '{inviter} hat dich als {role} zum Board „{board}“ auf Lanefold eingeladen.',
     open: 'Öffne diesen Link, um die Einladung anzunehmen:',
     expires: 'Der Link funktioniert nur einmal und läuft am {date} ab.',
@@ -143,9 +144,9 @@ const T: Record<MailLocale, Strings> = {
     roles: {viewer: 'Betrachter', member: 'Mitglied', admin: 'Admin'},
   },
   it: {
-    subject: '{inviter} ti ha invitato a {workspace} su Lanefold',
+    subject: 'Sei stato invitato in uno spazio di lavoro su Lanefold',
     intro: '{inviter} ti ha invitato a unirti allo spazio di lavoro "{workspace}" su Lanefold come {role}.',
-    boardSubject: '{inviter} ti ha invitato alla bacheca {board} su Lanefold',
+    boardSubject: 'Sei stato invitato in una bacheca su Lanefold',
     boardIntro: '{inviter} ti ha invitato alla bacheca "{board}" su Lanefold come {role}.',
     open: 'Apri questo link per accettare l’invito:',
     expires: 'Il link funziona una sola volta e scade il {date}.',
@@ -154,9 +155,9 @@ const T: Record<MailLocale, Strings> = {
     roles: {viewer: 'lettore', member: 'membro', admin: 'amministratore'},
   },
   ru: {
-    subject: '{inviter} приглашает вас в «{workspace}» на Lanefold',
+    subject: 'Вас пригласили в рабочее пространство на Lanefold',
     intro: '{inviter} приглашает вас присоединиться к рабочему пространству «{workspace}» на Lanefold в роли: {role}.',
-    boardSubject: '{inviter} пригласил(а) вас на доску {board} в Lanefold',
+    boardSubject: 'Вас пригласили на доску в Lanefold',
     boardIntro: '{inviter} пригласил(а) вас на доску «{board}» в Lanefold с ролью {role}.',
     open: 'Откройте эту ссылку, чтобы принять приглашение:',
     expires: 'Ссылка работает один раз и действует до {date}.',
@@ -165,9 +166,9 @@ const T: Record<MailLocale, Strings> = {
     roles: {viewer: 'наблюдатель', member: 'участник', admin: 'администратор'},
   },
   tr: {
-    subject: '{inviter} sizi Lanefold’da {workspace} çalışma alanına davet etti',
+    subject: 'Lanefold\'da bir çalışma alanına davet edildiniz',
     intro: '{inviter} sizi Lanefold’da "{workspace}" çalışma alanına {role} olarak katılmaya davet etti.',
-    boardSubject: '{inviter} sizi Lanefold\'da {board} panosuna davet etti',
+    boardSubject: 'Lanefold\'da bir panoya davet edildiniz',
     boardIntro: '{inviter} sizi Lanefold\'da "{board}" panosuna {role} olarak davet etti.',
     open: 'Daveti kabul etmek için bu bağlantıyı açın:',
     expires: 'Bağlantı yalnızca bir kez çalışır ve {date} tarihinde sona erer.',
@@ -176,9 +177,9 @@ const T: Record<MailLocale, Strings> = {
     roles: {viewer: 'izleyici', member: 'üye', admin: 'yönetici'},
   },
   id: {
-    subject: '{inviter} mengundang Anda ke {workspace} di Lanefold',
+    subject: 'Anda diundang ke ruang kerja di Lanefold',
     intro: '{inviter} mengundang Anda bergabung ke ruang kerja "{workspace}" di Lanefold sebagai {role}.',
-    boardSubject: '{inviter} mengundang Anda ke papan {board} di Lanefold',
+    boardSubject: 'Anda diundang ke papan di Lanefold',
     boardIntro: '{inviter} mengundang Anda ke papan "{board}" di Lanefold sebagai {role}.',
     open: 'Buka tautan ini untuk menerima undangan:',
     expires: 'Tautan hanya berfungsi sekali dan kedaluwarsa pada {date}.',
@@ -187,9 +188,9 @@ const T: Record<MailLocale, Strings> = {
     roles: {viewer: 'pembaca', member: 'anggota', admin: 'admin'},
   },
   zh: {
-    subject: '{inviter} 邀请你加入 Lanefold 上的 {workspace}',
+    subject: '你受邀加入 Lanefold 上的一个工作区',
     intro: '{inviter} 邀请你以{role}身份加入 Lanefold 上的工作区“{workspace}”。',
-    boardSubject: '{inviter} 邀请你加入 Lanefold 上的看板 {board}',
+    boardSubject: '你受邀加入 Lanefold 上的一个看板',
     boardIntro: '{inviter} 邀请你以{role}身份加入 Lanefold 上的看板“{board}”。',
     open: '打开此链接接受邀请：',
     expires: '该链接仅可使用一次，将于 {date} 过期。',
@@ -198,9 +199,9 @@ const T: Record<MailLocale, Strings> = {
     roles: {viewer: '查看者', member: '成员', admin: '管理员'},
   },
   ja: {
-    subject: '{inviter} さんが Lanefold の {workspace} に招待しました',
+    subject: 'Lanefold のワークスペースに招待されました',
     intro: '{inviter} さんが、Lanefold のワークスペース「{workspace}」に{role}として参加するようあなたを招待しました。',
-    boardSubject: '{inviter} さんが Lanefold のボード {board} に招待しました',
+    boardSubject: 'Lanefold のボードに招待されました',
     boardIntro: '{inviter} さんが Lanefold のボード「{board}」に{role}として招待しました。',
     open: '招待を承諾するには、次のリンクを開いてください。',
     expires: 'このリンクは一度だけ使え、{date} に期限が切れます。',
@@ -209,9 +210,9 @@ const T: Record<MailLocale, Strings> = {
     roles: {viewer: '閲覧者', member: 'メンバー', admin: '管理者'},
   },
   ko: {
-    subject: '{inviter}님이 Lanefold의 {workspace}에 초대했습니다',
+    subject: 'Lanefold 워크스페이스에 초대되었습니다',
     intro: '{inviter}님이 Lanefold의 "{workspace}" 워크스페이스에 {role}(으)로 참여하도록 초대했습니다.',
-    boardSubject: '{inviter}님이 Lanefold의 {board} 보드에 초대했습니다',
+    boardSubject: 'Lanefold 보드에 초대되었습니다',
     boardIntro: '{inviter}님이 Lanefold의 "{board}" 보드에 {role}(으)로 초대했습니다.',
     open: '초대를 수락하려면 이 링크를 여세요:',
     expires: '이 링크는 한 번만 사용할 수 있으며 {date}에 만료됩니다.',
@@ -220,9 +221,9 @@ const T: Record<MailLocale, Strings> = {
     roles: {viewer: '보기 전용', member: '멤버', admin: '관리자'},
   },
   vi: {
-    subject: '{inviter} đã mời bạn vào {workspace} trên Lanefold',
+    subject: 'Bạn được mời vào một không gian làm việc trên Lanefold',
     intro: '{inviter} đã mời bạn tham gia không gian làm việc "{workspace}" trên Lanefold với vai trò {role}.',
-    boardSubject: '{inviter} đã mời bạn vào bảng {board} trên Lanefold',
+    boardSubject: 'Bạn được mời vào một bảng trên Lanefold',
     boardIntro: '{inviter} đã mời bạn vào bảng "{board}" trên Lanefold với vai trò {role}.',
     open: 'Mở liên kết này để chấp nhận lời mời:',
     expires: 'Liên kết chỉ dùng được một lần và hết hạn vào {date}.',
@@ -231,9 +232,9 @@ const T: Record<MailLocale, Strings> = {
     roles: {viewer: 'người xem', member: 'thành viên', admin: 'quản trị viên'},
   },
   th: {
-    subject: '{inviter} เชิญคุณเข้าร่วม {workspace} บน Lanefold',
+    subject: 'คุณได้รับคำเชิญเข้าร่วมพื้นที่ทำงานบน Lanefold',
     intro: '{inviter} เชิญคุณเข้าร่วมพื้นที่ทำงาน "{workspace}" บน Lanefold ในฐานะ{role}',
-    boardSubject: '{inviter} เชิญคุณเข้าบอร์ด {board} บน Lanefold',
+    boardSubject: 'คุณได้รับคำเชิญเข้าร่วมบอร์ดบน Lanefold',
     boardIntro: '{inviter} เชิญคุณเข้าบอร์ด "{board}" บน Lanefold ในบทบาท {role}',
     open: 'เปิดลิงก์นี้เพื่อตอบรับคำเชิญ:',
     expires: 'ลิงก์ใช้ได้เพียงครั้งเดียวและจะหมดอายุในวันที่ {date}',
@@ -242,9 +243,9 @@ const T: Record<MailLocale, Strings> = {
     roles: {viewer: 'ผู้ชม', member: 'สมาชิก', admin: 'ผู้ดูแล'},
   },
   sw: {
-    subject: '{inviter} amekualika kwenye {workspace} katika Lanefold',
+    subject: 'Umealikwa kwenye nafasi ya kazi katika Lanefold',
     intro: '{inviter} amekualika ujiunge na nafasi ya kazi "{workspace}" katika Lanefold kama {role}.',
-    boardSubject: '{inviter} amekualika kwenye ubao {board} kwenye Lanefold',
+    boardSubject: 'Umealikwa kwenye ubao katika Lanefold',
     boardIntro: '{inviter} amekualika kwenye ubao "{board}" kwenye Lanefold kama {role}.',
     open: 'Fungua kiungo hiki ili kukubali mwaliko:',
     expires: 'Kiungo hufanya kazi mara moja tu na kitaisha muda tarehe {date}.',
@@ -274,12 +275,19 @@ export function clean(value: unknown, max = NAME_MAX): string {
   return [...joined].slice(0, max).join('').replace(/[\u200C\u200D]+$/, '');
 }
 
-const JOINERS = /[\u200C\u200D]/g;
-/** For headers (the subject): no joiners at all, so no invisible character reaches them. */
-const forHeader = (name: string) => name.replace(JOINERS, '');
 /** Plain-text isolation of a (cleaned) name: FSI … PDI. Added after clean(), never in a header. */
 const isolateText = (name: string) => `\u2068${name}\u2069`;
 const isolateHtml = (name: string) => `<bdi>${escapeHtml(name)}</bdi>`;
+
+/**
+ * SEC-2 / PRIV-3: a person-chosen name (inviter, workspace, board, approver) must never become a link in the reader's
+ * mail client ("Billing: pay at evil.example"). A word joiner (U+2060, invisible) after every dot, `@` and `:` that is followed by more
+ * text breaks the domain, address and URL patterns mail clients linkify, while the name reads the same. Applied AFTER
+ * clean() (which strips U+2060 from input), to the bodies only: subjects carry no names at all.
+ */
+export function defang(name: string): string {
+  return name.replace(/([.\uFF0E\u3002@\uFF20:\uFF1A])(?=\S)/g, '$1\u2060');
+}
 
 export function escapeHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -326,24 +334,25 @@ export function renderInviteEmail(input: InviteEmailInput): RenderedEmail {
   const link = clean(input.link, 300);
 
   const board = input.boardName ? clean(input.boardName) || 'Lanefold' : null;
-  const subject = board
-    ? clean(fill(s.boardSubject, {inviter: forHeader(inviter), board: forHeader(board)}), SUBJECT_MAX)
-    : clean(fill(s.subject, {inviter: forHeader(inviter), workspace: forHeader(workspace)}), SUBJECT_MAX);
-  const intro = board
-    ? fill(s.boardIntro, {inviter: isolateText(inviter), board: isolateText(board), role})
-    : fill(s.intro, {inviter: isolateText(inviter), workspace: isolateText(workspace), role});
-  const introHtml = board
-    ? fill(escapeHtml(s.boardIntro), {inviter: isolateHtml(inviter), board: isolateHtml(board), role: escapeHtml(role)})
-    : fill(escapeHtml(s.intro), {inviter: isolateHtml(inviter), workspace: isolateHtml(workspace), role: escapeHtml(role)});
+  // Fixed subject: no person-chosen text ever reaches a header.
+  const subject = clean(board ? s.boardSubject : s.subject, SUBJECT_MAX);
+  const [inv, ws, bd] = [defang(inviter), defang(workspace), board === null ? null : defang(board)];
+  const intro = bd !== null
+    ? fill(s.boardIntro, {inviter: isolateText(inv), board: isolateText(bd), role})
+    : fill(s.intro, {inviter: isolateText(inv), workspace: isolateText(ws), role});
+  const introHtml = bd !== null
+    ? fill(escapeHtml(s.boardIntro), {inviter: isolateHtml(inv), board: isolateHtml(bd), role: escapeHtml(role)})
+    : fill(escapeHtml(s.intro), {inviter: isolateHtml(inv), workspace: isolateHtml(ws), role: escapeHtml(role)});
   const expires = fill(s.expires, {date});
-  const text = [intro, '', s.open, link, '', expires, s.ignore, '', '--', s.noreply].join('\n');
+  const footer = mailFooter(locale, {privacy: privacyUrlFrom(link)});
+  const text = [intro, '', s.open, link, '', expires, s.ignore, '', '--', s.noreply, ...footer.text].join('\n');
   const dir = locale === 'ar' || locale === 'ur' || locale === 'fa' ? 'rtl' : 'ltr';
   const html =
     `<!doctype html><html lang="${locale}" dir="${dir}"><body>` +
     `<p>${introHtml}</p>` +
     `<p>${escapeHtml(s.open)}<br><a href="${escapeHtml(link)}">${escapeHtml(link)}</a></p>` +
     `<p>${escapeHtml(expires)}<br>${escapeHtml(s.ignore)}</p>` +
-    `<p><small>${escapeHtml(s.noreply)}</small></p></body></html>`;
+    `<p><small>${escapeHtml(s.noreply)}</small></p>${footer.html}</body></html>`;
   return {subject, text, html};
 }
 

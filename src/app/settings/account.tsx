@@ -7,19 +7,69 @@ import {Badge, Button, buttonClass, Card, Icon, initials, LoadingBlock, Notice, 
 import {type ApiError, call} from '../api';
 import {useWorkspace} from '../workspace';
 import {useWriteCooldown} from '../write-cooldown';
-import {blockerAction, type BlockerReason, hasMoreMembers, isCapped} from './account-logic';
+import {blockerAction, type BlockerReason, canEndPlanNow, hasMoreMembers, isCapped} from './account-logic';
 import {SettingsNav} from './nav';
 
 type Reason = BlockerReason;
 type Preflight = {
   canDelete: boolean;
-  blockers: {reason: Reason; workspaceId: number; name: string; plan: string; archived: boolean; otherMembers: number; actions: string[]; candidates: {userId: number; name: string | null}[]}[];
+  blockers: {
+    reason: Reason;
+    workspaceId: number;
+    name: string;
+    plan: string;
+    archived: boolean;
+    otherMembers: number;
+    actions: string[];
+    candidates: {userId: number; name: string | null}[];
+    /** paid_workspace: when the plan renews (the end of the paid period), or null when the platform did not say. */
+    planEndsAt?: string | null;
+  }[];
   summary: {
-    removed: {memberships: number; inboxCards: number; emptyWorkspaces: number};
+    removed: {
+      memberships: number;
+      inboxCards: number;
+      emptyWorkspaces: number;
+      /** Workspaces where you are the only member: deleted with the account, with everything in them (REQ-1). */
+      workspaces?: {workspaceId: number; name: string; archived: boolean; plan: string; withContent: boolean; planEndsAt: string | null}[];
+    };
     anonymised: {comments: number; messages: number; cards: number};
     cap: number;
   };
 };
+
+/** PRIV-4: the person's own data as a JSON download (`GET /site-api/account/export`, once an hour). */
+function ExportCard() {
+  const t = useT();
+  const toast = useToast();
+  const download = useMutation({
+    mutationFn: () => call<Record<string, unknown>>('GET', '/account/export'),
+    onSuccess: data => {
+      const blob = new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `lanefold-my-data-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      toast.success(t('account.export.done'));
+    },
+    onError: error => toast.danger((error as ApiError).status === 429 ? t('account.export.limited') : (error as ApiError).message || t('errors.unknown')),
+  });
+  return (
+    <Card
+      title={t('account.export.title')}
+      description={t('account.export.description')}
+      actions={
+        <Button variant="secondary" icon="download" onClick={() => download.mutate()} pending={download.isPending} pendingLabel={t('account.export.pending')}>
+          {t('account.export.button')}
+        </Button>
+      }
+    />
+  );
+}
 
 const preflightQuery = queryOptions({
   queryKey: ['account', 'delete-preflight'],
@@ -30,7 +80,7 @@ const preflightQuery = queryOptions({
 /** `/app/settings/account`: what stops the account from being deleted, what goes, and the way on to deleting it. */
 export function Account() {
   const t = useT();
-  const {formatNumber} = useI18n();
+  const {formatNumber, formatDate, errorMessage} = useI18n();
   const {setCurrentId} = useWorkspace();
   const check = useQuery(preflightQuery);
   const queryClient = useQueryClient();
@@ -41,6 +91,8 @@ export function Account() {
   const cooldown = useWriteCooldown();
   const transfer = useMutation({
     mutationFn: (v: {workspaceId: number; userId: number}) => call('POST', `/workspaces/${v.workspaceId}/transfer`, {userId: v.userId}),
+    // 409 `limit_reached` is the owned-workspace cap, not the plan: said in the dialog, never as "See plans".
+    meta: {planLimitToast: false},
   });
   const makeOwner = async (workspaceId: number, workspaceName: string, userId: number, name: string) => {
     setBusy(`${workspaceId}:${userId}`);
@@ -50,7 +102,13 @@ export function Account() {
         body: t('account.makeOwner.body', {name}),
         confirmLabel: t('account.makeOwner.confirm'),
         pendingLabel: t('account.makeOwner.pending'),
-        action: () => transfer.mutateAsync({workspaceId, userId}),
+        action: async () => {
+          try {
+            await transfer.mutateAsync({workspaceId, userId});
+          } catch (error) {
+            throw new Error((error as ApiError).code === 'limit_reached' ? t('workspaceSettings.transfer.limit') : errorMessage(error));
+          }
+        },
       });
       if (!ok) return;
       toast.success(t('account.makeOwner.done', {name, workspace: workspaceName}));
@@ -63,13 +121,48 @@ export function Account() {
       setBusy(null);
     }
   };
+  // REQ-2: the sole member ends a paid plan now (no refund), then the preflight is read again.
+  const endPlan = useMutation({
+    mutationFn: (workspaceId: number) => call<{workspaceId: number; plan: string; ended: number}>('POST', `/workspaces/${workspaceId}/billing/end-now`),
+  });
+  const endPlanNow = async (workspaceId: number, workspaceName: string) => {
+    setBusy(`end:${workspaceId}`);
+    try {
+      const ok = await confirm({
+        title: t('account.endPlan.title', {workspace: workspaceName}),
+        body: t('account.endPlan.body'),
+        confirmLabel: t('account.action.endPlan'),
+        pendingLabel: t('account.endPlan.pending'),
+        action: async () => {
+          try {
+            await endPlan.mutateAsync(workspaceId);
+          } catch (error) {
+            cooldown.note(error);
+            // Shown by the dialog, in words: 409 not_alone, 403, 404, 502/503.
+            throw new Error(errorMessage(error));
+          }
+        },
+      });
+      if (!ok) return;
+      toast.success(t('account.endPlan.done', {workspace: workspaceName}));
+      await Promise.all([
+        queryClient.invalidateQueries({queryKey: ['workspaces']}),
+        queryClient.invalidateQueries({queryKey: ['billing']}),
+        check.refetch(),
+      ]);
+    } finally {
+      setBusy(null);
+    }
+  };
   const data = check.data;
+  const day = (iso: string) => formatDate(iso, {dateStyle: 'medium'});
   const count = (n: number, cap: number) => (isCapped(n, cap) ? t('account.capped', {count: formatNumber(cap)}) : formatNumber(n));
 
   return (
     <div className="app-page">
       <SettingsNav />
       <PageHeader title={t('account.title')} description={t('account.description')} />
+      <ExportCard />
       <Card tone="danger" title={t('account.beforeTitle')} description={t('account.beforeDescription')}>
         {check.isPending ? (
           <LoadingBlock rows={3} />
@@ -104,18 +197,33 @@ export function Account() {
                           <p className="muted">
                             {b.reason === 'last_workspace_owner'
                               ? t('account.reason.last_workspace_owner', {count: formatNumber(b.otherMembers)})
-                              : t(`account.reason.${b.reason}`)}
+                              : b.planEndsAt
+                                ? t('account.reason.paid_workspace', {date: day(b.planEndsAt)})
+                                : t('account.reason.paid_workspace_noDate')}
                           </p>
                           {b.archived && <p className="muted">{t('account.archivedHint')}</p>}
                         </div>
                         {action !== 'handover' && (
-                          <Link
-                            to={action === 'restore' ? '/settings/workspace' : action === 'plan' ? '/settings/billing' : '/boards'}
-                            onClick={() => setCurrentId(b.workspaceId)}
-                            className={buttonClass({variant: 'secondary', size: 'sm'})}>
-                            {t(action === 'restore' ? 'account.action.restore' : action === 'plan' ? 'account.action.plan' : 'account.action.empty')}
-                            <Icon name="arrow-right" size={14} />
-                          </Link>
+                          <div className="lf-blocker-actions">
+                            {canEndPlanNow(b) && (
+                              <Button
+                                variant="danger"
+                                size="sm"
+                                onClick={() => void endPlanNow(b.workspaceId, b.name)}
+                                pending={busy === `end:${b.workspaceId}`}
+                                pendingLabel={t('account.endPlan.pending')}
+                                disabled={(busy !== null && busy !== `end:${b.workspaceId}`) || cooldown.blocked}>
+                                {t('account.action.endPlan')}
+                              </Button>
+                            )}
+                            <Link
+                              to={action === 'restore' ? '/settings/workspace' : '/settings/billing'}
+                              onClick={() => setCurrentId(b.workspaceId)}
+                              className={buttonClass({variant: 'secondary', size: 'sm'})}>
+                              {t(action === 'restore' ? 'account.action.restore' : 'account.action.plan')}
+                              <Icon name="arrow-right" size={14} />
+                            </Link>
+                          </div>
                         )}
                       </div>
                       {action === 'handover' && (
@@ -169,11 +277,22 @@ export function Account() {
                     <dt><Icon name="users" size={16} />{t('account.removed.memberships')}</dt>
                     <dd>{count(data.summary.removed.memberships, data.summary.cap)}</dd>
                   </div>
-                  <div>
-                    <dt><Icon name="layers" size={16} />{t('account.removed.empty')}</dt>
-                    <dd>{formatNumber(data.summary.removed.emptyWorkspaces)}</dd>
-                  </div>
                 </dl>
+                {(data.summary.removed.workspaces?.length ?? 0) > 0 && (
+                  <ul className="lf-acct-gone" aria-label={t('account.removed.workspacesLabel')}>
+                    {data.summary.removed.workspaces!.map(w => (
+                      <li key={w.workspaceId}>
+                        <Icon name="layers" size={16} />
+                        <span>
+                          <bdi>
+                            {w.withContent ? t('account.removed.withContent', {name: w.name}) : t('account.removed.emptyWorkspace', {name: w.name})}
+                          </bdi>
+                          {w.planEndsAt && <span className="muted"> {t('account.removed.planEnds', {date: day(w.planEndsAt)})}</span>}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </section>
               <section className="lf-acct-panel" data-kind="kept">
                 <h4>

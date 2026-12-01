@@ -1,6 +1,8 @@
 import {Hono} from 'hono';
 import {createMiddleware} from 'hono/factory';
 
+import type {Prisma, PrismaClient} from '../../generated/prisma/client';
+import {BoardGone, bumpRev} from '../board-rev';
 import {audit} from '../../platform/auth';
 import {cache} from '../../platform/cache';
 import {config} from '../../platform/config';
@@ -97,14 +99,15 @@ export const boardShareRoutes = new Hono()
     const token = newShareToken();
     const hash = await sha256Hex(token);
     const {workspaceId} = access;
-    // ONE conditional write: the board must still be this workspace's, a real shared board, not archived, not private.
-    const rows = await db.$queryRaw<{had: string | null}[]>`
-      UPDATE boards b SET share_token_hash = ${hash}, share_expires_at = ${expiresAt}::timestamptz, visibility = 'public', rev = b.rev + 1, updated_at = now()
+    // The rev bump (board-rev.ts, the board lock) then ONE conditional write: the board must still be this workspace's,
+    // a real shared board, not archived, not private. A refused write rolls the bump back.
+    const rows = await inBoardTx(db, boardId, workspaceId, tx => tx.$queryRaw<{had: string | null}[]>`
+      UPDATE boards b SET share_token_hash = ${hash}, share_expires_at = ${expiresAt}::timestamptz, visibility = 'public', updated_at = now()
       FROM (SELECT share_token_hash FROM boards WHERE id = ${boardId} AND workspace_id = ${workspaceId}) old
       WHERE b.id = ${boardId} AND b.workspace_id = ${workspaceId} AND b.inbox_of IS NULL
         AND b.archived_at IS NULL AND b.visibility <> 'private'
-      RETURNING old.share_token_hash AS had`;
-    if (!rows[0]) return notFound(c, 'board');
+      RETURNING old.share_token_hash AS had`);
+    if (!rows?.[0]) return notFound(c, 'board');
     const rotated = rows[0].had !== null;
     await cache.delPrefix(`pubboard:${boardId}:`);
     await audit(db, {actorUserId: userId, action: rotated ? 'board.share.rotate' : 'board.share.create', target: ['board', boardId], meta: {workspaceId, expiresInDays: typeof days === "number" ? days : null}});
@@ -122,14 +125,36 @@ export const boardShareRoutes = new Hono()
     // No read-only gate: ending a public link only takes access away, and a workspace over its limits must still be able to.
     const {workspaceId} = access;
     // Idempotent: the hash is cleared whatever the state; visibility only leaves `public`.
-    const rows = await db.$queryRaw<{id: number}[]>`
+    const rows = await inBoardTx(db, boardId, workspaceId, tx => tx.$queryRaw<{id: number}[]>`
       UPDATE boards SET share_token_hash = NULL, share_expires_at = NULL,
-        visibility = CASE WHEN visibility = 'public' THEN 'workspace' ELSE visibility END,
-        rev = rev + 1, updated_at = now()
+        visibility = CASE WHEN visibility = 'public' THEN 'workspace' ELSE visibility END, updated_at = now()
       WHERE id = ${boardId} AND workspace_id = ${workspaceId} AND inbox_of IS NULL
-      RETURNING id`;
-    if (!rows[0]) return notFound(c, 'board');
+      RETURNING id`);
+    if (!rows?.[0]) return notFound(c, 'board');
     await cache.delPrefix(`pubboard:${boardId}:`);
     await audit(db, {actorUserId: userId, action: 'board.share.revoke', target: ['board', boardId], meta: {workspaceId}});
     return c.json({active: false});
   });
+
+/**
+ * One board write with its rev bump (CODE-4): `bumpRev` first (the board lock), then `write`; when `write` changes no
+ * row, or the board is gone, everything rolls back and the answer is null (the caller's 404).
+ */
+async function inBoardTx<T extends unknown[]>(
+  db: PrismaClient,
+  boardId: number,
+  workspaceId: number,
+  write: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T | null> {
+  try {
+    return await db.$transaction(async tx => {
+      await bumpRev(tx, boardId, workspaceId);
+      const rows = await write(tx);
+      if (rows.length === 0) throw new BoardGone();
+      return rows;
+    });
+  } catch (error) {
+    if (error instanceof BoardGone) return null;
+    throw error;
+  }
+}

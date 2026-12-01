@@ -71,6 +71,8 @@ export type CardT = {
   position: string;
   priority: string;
   dueDate: string | null;
+  /** The exact due instant (ISO) when the card has a due time; overdue then means "this instant has passed". */
+  dueAt?: string | null;
   /** Optional start day and creation day (`YYYY-MM-DD`): the Timeline draws start-to-due bars from them. */
   startDate?: string | null;
   createdAt?: string;

@@ -11,3 +11,6 @@ src/generated
 
 # Live platform docs fetched by `npm run platform -- docs`.
 .platform/
+
+# Agent and editor settings stay on this computer (the store refuses hidden folders like these).
+.claude/

@@ -53,7 +53,7 @@ describe('morning digest: who is due', () => {
 describe('morning digest: email', () => {
   it('has counts only', () => {
     const mail = renderDigestEmail({due: 2, overdue: 1, mentions: 0}, 'https://x.test/app/my-day');
-    expect(mail.subject).toBe('Your Lanefold morning: 2 cards due today, 1 overdue card');
+    expect(mail.subject).toBe('Your Lanefold morning: 2 cards due today and 1 overdue card');
     expect(mail.text).toContain('https://x.test/app/my-day');
     expect(mail.text).not.toContain('mention');
   });

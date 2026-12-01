@@ -8,6 +8,8 @@ import type {Prisma} from '../generated/prisma/client';
  * - A card moved to ANOTHER board takes a new number there (its id, and so every link, stays); a copy gets its own.
  * - A card written before the migration has `number = null` and shows none.
  */
+import {BoardGone} from './board-rev';
+
 type Tx = Pick<Prisma.TransactionClient, '$queryRaw'>;
 
 /**
@@ -21,7 +23,7 @@ export async function reserveCardNumbers(tx: Tx, boardId: number, workspaceId: n
     UPDATE boards SET next_card_number = next_card_number + ${count}::int
     WHERE id = ${boardId} AND workspace_id = ${workspaceId}
     RETURNING next_card_number - ${count}::int AS first`;
-  if (!rows[0]) throw new Error('board vanished');
+  if (!rows[0]) throw new BoardGone();
   return rows[0].first;
 }
 

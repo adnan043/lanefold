@@ -6,6 +6,42 @@ import {Markdown, MAX_SOURCE, parseMarkdown, safeUrl} from '../src/lib/markdown'
 
 const html = (source: string, mentions?: string[]) => renderToStaticMarkup(createElement(Markdown, {source, mentions}));
 
+/**
+ * The characters `fn` makes the string and regex primitives look at (indexOf scans, slices, regex runs): a count of
+ * work that does not depend on how busy the machine is. Linear parsing stays at a few hundred per input character
+ * (a bare URL slices up to MAX_URL each time); a quadratic one would be thousands.
+ */
+function scanned(fn: () => void): number {
+  let n = 0;
+  const proto = String.prototype as unknown as {indexOf: (s: string, from?: number) => number; slice: (a?: number, b?: number) => string};
+  const {indexOf, slice} = proto;
+  const exec = RegExp.prototype.exec;
+  proto.indexOf = function (this: string, s: string, from = 0) {
+    const at = indexOf.call(this, s, from);
+    n += (at === -1 ? this.length : at) - Math.max(0, from) + 1;
+    return at;
+  };
+  proto.slice = function (this: string, a?: number, b?: number) {
+    const out = slice.call(this, a, b);
+    n += out.length + 1;
+    return out;
+  };
+  RegExp.prototype.exec = function (this: RegExp, s: string) {
+    n += s.length - (this.lastIndex || 0) + 1;
+    return exec.call(this, s);
+  };
+  try {
+    fn();
+  } finally {
+    proto.indexOf = indexOf;
+    proto.slice = slice;
+    RegExp.prototype.exec = exec;
+  }
+  return n;
+}
+/** Work per input character a linear parse stays under (see `scanned`). */
+const PER_CHAR = 500;
+
 describe('markdown subset', () => {
   it('keeps a list line wrapped whole in emphasis in its list', () => {
     expect(html('- one\n_- two_\n- three')).toBe('<div class="md"><ul><li><span>one</span></li><li><span><em>two</em></span></li><li><span>three</span></li></ul></div>');
@@ -179,12 +215,11 @@ describe('limits', () => {
     expect(out.length).toBeLessThan(MAX_SOURCE + 100);
   });
 
-  it('stays fast on pathological input', () => {
+  it('does bounded work on pathological input', () => {
     const cases = ['*'.repeat(MAX_SOURCE), '[' .repeat(MAX_SOURCE), '`'.repeat(MAX_SOURCE), '**a '.repeat(MAX_SOURCE / 4), '[a](' .repeat(MAX_SOURCE / 4), '*a_'.repeat(MAX_SOURCE / 3), '- '.repeat(MAX_SOURCE / 2), '> '.repeat(MAX_SOURCE / 2), '\\'.repeat(MAX_SOURCE), 'https://a.b/'.repeat(MAX_SOURCE / 12), '((((['.repeat(MAX_SOURCE / 5)];
     for (const src of cases) {
-      const t = performance.now();
-      html(src);
-      expect(performance.now() - t, src.slice(0, 8)).toBeLessThan(1500);
+      expect(scanned(() => parseMarkdown(src)), src.slice(0, 8)).toBeLessThan(PER_CHAR * src.length);
+      expect(() => html(src)).not.toThrow();
     }
   });
 
@@ -205,11 +240,12 @@ describe('limits', () => {
 
 describe('markdown: pathological input stays cheap', () => {
   const fast = (source: string) => {
-    const t = performance.now();
-    const blocks = parseMarkdown(source);
-    const ms = performance.now() - t;
+    let blocks: ReturnType<typeof parseMarkdown> = [];
+    const work = scanned(() => {
+      blocks = parseMarkdown(source);
+    });
     expect(blocks.length).toBeGreaterThan(0);
-    expect(ms).toBeLessThan(1500);
+    expect(work, source.slice(0, 8)).toBeLessThan(PER_CHAR * source.length);
   };
   it('many unmatched brackets, stars, underscores and backticks', () => {
     fast('['.repeat(MAX_SOURCE));

@@ -5,8 +5,9 @@ import {memo, useCallback, useEffect, useRef, useState} from 'react';
 import {useI18n, useT} from '../../i18n';
 import {Icon, Menu, useToast} from '../../portal/ui';
 import {AvatarStack, Chip} from '../../portal/ui/chips';
-import {todayISO} from '../../portal/ui/date';
 import type {CardT} from '../api';
+import {isOverdue} from '../due';
+import {useDragStyle} from './dnd-style';
 import {useEnter} from '../motion';
 import {isTemp} from './actions';
 import {type QuickTarget, setQuickAction} from './quick-action';
@@ -28,7 +29,7 @@ type Handlers = {
 export const CardFace = memo(function CardFace({card, canWrite, handlers}: {card: CardT; canWrite: boolean; handlers?: Handlers}) {
   const t = useT();
   const toast = useToast();
-  const {formatDate} = useI18n();
+  const {formatDay} = useI18n();
   // Bulk select: a tick on the card (people who can write), and a click on the card ticks it while select mode is on.
   const selection = useSelection();
   const selected = useIsSelected(card.id);
@@ -52,7 +53,7 @@ export const CardFace = memo(function CardFace({card, canWrite, handlers}: {card
     const timer = window.setTimeout(() => setBurst(0), 900);
     return () => window.clearTimeout(timer);
   }, [burst]);
-  const overdue = card.dueDate !== null && !card.completed && card.dueDate < todayISO();
+  const overdue = isOverdue(card);
   const labels = card.labels ?? [];
   const members = card.members ?? [];
   const moreLabels = (card.labelCount ?? labels.length) - labels.length;
@@ -199,7 +200,7 @@ export const CardFace = memo(function CardFace({card, canWrite, handlers}: {card
             <span className="lf-card-icons">
               <span className="lf-meta" data-overdue={overdue ? '' : undefined}>
                 <Icon name="calendar" size={14} />
-                {formatDate(`${card.dueDate}T00:00:00Z`, {dateStyle: 'medium', timeZone: 'UTC'})}
+                {formatDay(card.dueDate)}
                 {overdue && <span className="sr-only"> ({t("card.overdue")})</span>}
               </span>
             </span>
@@ -233,6 +234,8 @@ function SortableCardView({card, canWrite, handlers}: {card: CardT; canWrite: bo
   const self = useRef<HTMLLIElement | null>(null);
   // Brought back (undo, a failed archive): it grows in instead of popping into place.
   useEnter(`card-${card.id}`, self);
+  // The drag offset goes on through element.style (CSP-safe), never a style={} prop.
+  useDragStyle(self, CSS.Transform.toString(transform) ?? undefined, transition);
   const setRefs = useCallback(
     (node: HTMLLIElement | null) => {
       self.current = node;
@@ -255,8 +258,6 @@ function SortableCardView({card, canWrite, handlers}: {card: CardT; canWrite: bo
       data-selected={selected ? '' : undefined}
       data-select-mode={selectMode ? '' : undefined}
       aria-busy={pending ? true : undefined}
-      // Applied through React's CSSOM style updates (CSP-safe), never a style attribute in HTML.
-      style={{transform: CSS.Transform.toString(transform), transition}}
       {...listeners}
       // A click anywhere on the card (cover, labels, meta, padding) acts like a click on its title. Clicks on the card's
       // own controls (tick, tools, menu) keep their own action. A drag never clicks (dnd-kit's 6 px threshold).

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# OPS: what a visitor and a monitor see when the Site Database is unreachable.
+# Needs a throwaway dev server on :4397 whose DATABASE_URL points at a closed port (postgresql://x:y@127.0.0.1:1/x).
+B=${B:-http://localhost:4397}
+h() { curl -s -m 20 -o /tmp/ops-body.$$ -w "%{http_code} %{time_total}s" "$@"; echo " $(head -c 160 /tmp/ops-body.$$ | tr '\n' ' ')"; }
+echo "GET /site-api/health      -> $(h $B/site-api/health)"
+echo "GET /site-api/auth/csrf   -> $(h $B/site-api/auth/csrf)"
+CSRF=$(curl -s -c /tmp/ops-jar.$$ $B/site-api/auth/csrf >/dev/null; awk '/site_csrf/{print $7}' /tmp/ops-jar.$$)
+echo "POST /site-api/auth/login -> $(h -b /tmp/ops-jar.$$ -H "Origin: $B" -H "x-csrf-token: $CSRF" -H 'content-type: application/json' -H 'cf-connecting-ip: 10.9.9.9' -d '{"email":"ops-x@audit.example.com","password":"Audit-Only-2026!x"}' $B/site-api/auth/login)"
+echo "GET /site-api/workspaces (no session) -> $(h $B/site-api/workspaces)"
+echo "GET /site-api/public/boards/pb_x -> $(h $B/site-api/public/boards/pb_xxxxxxxxxxxxxxxxxxxxxxxx)"
+echo "GET /pricing/ (SSR)        -> $(h $B/pricing/)"
+echo "GET /app/ (SSR host)       -> $(h $B/app/)"
+echo "GET /b/pb_x/ (SSR)         -> $(h $B/b/pb_xxxxxxxxxxxxxxxxxxxxxxxx/)"
+echo "GET /sitemap.xml           -> $(h $B/sitemap.xml)"
+echo "GET / (static)             -> $(h $B/)"
+rm -f /tmp/ops-body.$$ /tmp/ops-jar.$$

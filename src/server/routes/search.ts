@@ -3,8 +3,8 @@ import {createMiddleware} from 'hono/factory';
 import {validator} from 'hono/validator';
 
 import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
-import {softCheck} from '../soft-limit';
-import {afterResponse} from '../after-response';
+import {dbLimited} from '../soft-limit';
+import type {PrismaClient} from '../../generated/prisma/client';
 import {parseCardNumber} from '../card-number';
 import {membership, notFound, rankOf} from '../workspaces';
 import {idOf, invalid, likeEscape} from '../validation';
@@ -28,9 +28,12 @@ const SEARCH_CARDS = 20;
 /** Searches per user per minute (the ILIKE scan is the costly read here). */
 const SEARCH_PER_MINUTE = 90;
 
-/** The limiter's cache read; the count is recorded after the answer (`record` through afterResponse). */
-function searchLimit(userId: number) {
-  return softCheck(userId, 'search', SEARCH_PER_MINUTE, 60);
+/**
+ * True when this search is one too many. Counted in the database (soft-limit.ts dbLimited), so a parallel burst cannot
+ * pass the cap the way it could with the Site Cache's read-then-write count (API-3 / MAP-11).
+ */
+function searchLimited(db: PrismaClient, userId: number) {
+  return dbLimited(db, userId, 'search', SEARCH_PER_MINUTE, 60);
 }
 const SEARCH_SIDE = 8;
 const MIN_QUERY = 2;
@@ -89,6 +92,7 @@ type DayRow = {
   title: string;
   priority: string;
   due_date: Date | null;
+  due_at: Date | null;
   workspace_id: number;
   workspace_name: string;
   board_id: number;
@@ -99,9 +103,13 @@ type DayRow = {
 
 const addDays = (day: string, n: number) => new Date(new Date(`${day}T00:00:00.000Z`).getTime() + n * 86_400_000).toISOString().slice(0, 10);
 
-function groupOf(due: string | null, today: string, weekEnd: string): 'overdue' | 'today' | 'next7' | 'later' | 'none' {
+/**
+ * The My Day group of a card. FE-2: a card with a due TIME is overdue once that time has passed (`dueAt < now`), even
+ * on its own day; a card with a due day only is overdue from the day after (`due < today`, the visitor's own day).
+ */
+export function groupOf(due: string | null, today: string, weekEnd: string, dueAt: Date | null = null, now: number = Date.now()): 'overdue' | 'today' | 'next7' | 'later' | 'none' {
   if (!due) return 'none';
-  if (due < today) return 'overdue';
+  if (dueAt ? dueAt.getTime() < now : due < today) return 'overdue';
   if (due === today) return 'today';
   return due <= weekEnd ? 'next7' : 'later';
 }
@@ -117,17 +125,15 @@ export const searchRoutes = new Hono()
     // A one-digit number (`#2`, `2`) is a card number, not a text search: only the numbered probe runs for it.
     const short = q.length < MIN_QUERY;
     const empty = short && parseCardNumber(q) === null;
-    // The membership read and the limiter's cache read side by side; nothing is counted unless a search runs.
-    const [member, limit] = await Promise.all([membership(db, workspaceId, userId), empty ? null : searchLimit(userId)]);
+    // Membership first (a stranger's probe counts nothing); nothing is counted unless a search runs.
+    const member = await membership(db, workspaceId, userId);
     if (!member) return notFound(c);
     const before = idOf(rawBefore) ?? 2_147_483_647;
-    if (empty || !limit) return c.json({cards: [], boards: [], people: [], nextBefore: null});
-    if (limit.limited) {
+    if (empty) return c.json({cards: [], boards: [], people: [], nextBefore: null});
+    if (await searchLimited(db, userId)) {
       c.header('Retry-After', '30');
       return c.json(problem('rate_limited', 'Too many searches. Wait a moment and try again.'), 429);
     }
-    // The count is written after the answer: the visitor does not wait for the cache write.
-    await afterResponse(c, 'search limiter', limit.record);
     const pattern = `%${likeEscape(q)}%`;
     const seesAll = rankOf(member.role) >= 3;
     const firstPage = before === 2_147_483_647;
@@ -219,13 +225,14 @@ export const searchRoutes = new Hono()
     const userId = c.var.viewer.id!;
     const {today} = c.req.valid('query');
     const weekEnd = addDays(today, 7);
+    const now = Date.now();
     // ONE query: my assignments, in workspaces I am still in, on boards I may see (the visibility rule of
     // boardAccess() in SQL), never another user's Inbox. Index: card_members(user_id, workspace_id, card_id).
     // A card done in the last day stays (shown ticked, with an Archive button) so ticking it leaves it in place;
     // older done cards (a board's Done lane is rarely archived) stay out, or every card ever finished would come back.
     // Done cards sort last so open cards always fit the cap. Archiving the card, its lane or its board drops it.
     const rows = await c.var.db.$queryRaw<DayRow[]>`
-      SELECT c.id, c.number, c.title, c.priority, c.due_date, c.workspace_id, w.name AS workspace_name,
+      SELECT c.id, c.number, c.title, c.priority, c.due_date, c.due_at, c.workspace_id, w.name AS workspace_name,
              c.board_id, b.name AS board_name, l.name AS lane_name, (c.completed_at IS NOT NULL) AS completed
       FROM card_members cm
       JOIN cards c ON c.id = cm.card_id AND c.workspace_id = cm.workspace_id
@@ -256,7 +263,8 @@ export const searchRoutes = new Hono()
           title: r.title,
           priority: r.priority,
           dueDate: due,
-          group: groupOf(due, today, weekEnd),
+          dueAt: r.due_at?.toISOString() ?? null,
+          group: groupOf(due, today, weekEnd, r.due_at, now),
           workspaceId: r.workspace_id,
           workspaceName: r.workspace_name,
           boardId: r.board_id,

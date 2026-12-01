@@ -1,0 +1,78 @@
+{
+ "preflight": {
+  "status": 204,
+  "acao": null,
+  "acac": null
+ },
+ "getForeignOrigin": {
+  "status": 200,
+  "acao": null,
+  "acac": null
+ },
+ "getSecFetchCrossSite": {
+  "status": 403,
+  "acao": null,
+  "acac": null
+ },
+ "writeForeignOriginWithCsrf": {
+  "status": 403,
+  "acao": null,
+  "acac": null,
+  "error": "cross_site"
+ },
+ "writeNoOriginNoCsrf": {
+  "status": 403,
+  "acao": null,
+  "acac": null,
+  "error": "csrf_failed"
+ },
+ "writeSameOriginNoCsrf": {
+  "status": 403,
+  "acao": "http://localhost:4398",
+  "acac": null,
+  "error": "csrf_failed"
+ },
+ "writeNullOrigin": {
+  "status": 403,
+  "acao": null,
+  "acac": null,
+  "error": "cross_site"
+ },
+ "textPlainSimpleRequestForeign": {
+  "status": 403,
+  "acao": null,
+  "acac": null
+ },
+ "checkoutFormForeign": {
+  "status": 403,
+  "acao": null,
+  "acac": null
+ },
+ "checkoutFormForeignSecFetch": {
+  "status": 403,
+  "acao": null,
+  "acac": null
+ },
+ "checkoutJsonNoCsrfSameOrigin": {
+  "status": 403,
+  "acao": "http://localhost:4398",
+  "acac": null,
+  "error": "csrf_failed"
+ },
+ "checkoutBody20KB": {
+  "status": 413,
+  "acao": "http://localhost:4398",
+  "acac": null,
+  "error": "too_large"
+ },
+ "checkoutMalformed": {
+  "status": 400,
+  "acao": "http://localhost:4398",
+  "acac": null,
+  "error": "invalid_input"
+ },
+ "setCookieFlags": [
+  "site_csrf=<redacted>; Path=/; Max-Age=31536000; SameSite=Lax"
+ ],
+ "loginCookieFlags": []
+}

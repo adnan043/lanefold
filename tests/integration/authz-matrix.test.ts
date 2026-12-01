@@ -311,7 +311,9 @@ const TABLE: Row[] = [
 
   // ---- members.ts --------------------------------------------------------------------------
   row('GET /workspaces/:id/members', 'resource', {path: r => `/workspaces/${r.ws}/members`}),
-  row('PATCH /workspaces/:id/members/:userId', 'resource', {path: (r, f) => `/workspaces/${r.ws}/members/${f.u.nick}`, body: () => ({role: 'viewer'}), min: 'admin'}),
+  // Target mia, not nick: nick is the matrix's "member" actor, and lowering your OWN role is allowed (REQ-7, tested in
+  // billing-fixes). Here a member changing ANOTHER member's role must still be refused.
+  row('PATCH /workspaces/:id/members/:userId', 'resource', {path: (r, f) => `/workspaces/${r.ws}/members/${f.u.mia}`, body: () => ({role: 'viewer'}), min: 'admin'}),
   row('DELETE /workspaces/:id/members/:userId', 'resource', {path: (r, f) => `/workspaces/${r.ws}/members/${f.u.nick}`, min: 'admin'}),
   row('POST /workspaces/:id/leave', 'resource', {path: r => `/workspaces/${r.ws}/leave`, body: () => ({})}),
   row('GET /workspaces/:id/join-links', 'resource', {path: r => `/workspaces/${r.ws}/join-links`, min: 'admin'}),
@@ -398,6 +400,12 @@ const TABLE: Row[] = [
   row('PATCH /notification-email', 'self', {path: () => '/notification-email', body: () => ({mode: 'off'})}),
   row('GET /morning-digest', 'self'),
   row('PATCH /morning-digest', 'self', {path: () => '/morning-digest', body: () => ({hour: null})}),
+  // ---- audit fixes 2026-11-30 --------------------------------------------------------------
+  row('GET /account/export', 'self'),
+  row('GET /email/unsubscribe', 'public', {path: () => '/email/unsubscribe?t=x_not_a_token', note: 'the signed token is the capability; a bad one answers 404'}),
+  row('POST /email/unsubscribe', 'public', {path: () => '/email/unsubscribe?t=x_not_a_token', note: 'one-click (RFC 8058), no sign-in; a bad token answers 404'}),
+  row('POST /email/resend-webhook', 'public', {path: () => '/email/resend-webhook', note: 'server to server, Svix-signed with an owner secret; 404 without the secret, 401 for a bad signature'}),
+  row('POST /workspaces/:id/billing/end-now', 'resource', {path: r => `/workspaces/${r.ws}/billing/end-now`, body: () => ({}), min: 'owner'}),
 
   // ---- /admin (src/platform/auth/admin.ts, site permissions) -------------------------------
   row('GET /admin/users', 'perm', {path: () => '/admin/users'}),

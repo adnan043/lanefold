@@ -1,4 +1,4 @@
-import {Hono} from 'hono';
+import {Hono, type Context} from 'hono';
 import {createMiddleware} from 'hono/factory';
 import {validator} from 'hono/validator';
 
@@ -13,8 +13,8 @@ import {boardAccess, notFound, rankOf, requireWorkspaceRole, resolveBoardRole, t
 
 const BOARD_ROLES = new Set<string>(['admin', 'member', 'viewer']);
 import {idOf, invalid, objectOf, textField, type FieldError} from '../validation';
-import {afterResponse, type WithExecutionCtx} from '../after-response';
-import {softCheck} from '../soft-limit';
+import {afterResponse, notifyAfterResponse, type WithExecutionCtx} from '../after-response';
+import {dbLimited, softCheck} from '../soft-limit';
 import {CHAT_FILES_PER_MESSAGE, chatFileShape, type ChatFileRow} from '../../lib/chat-files';
 
 /**
@@ -60,6 +60,8 @@ export const CHAT_PEOPLE_CAP = 500;
 /** Sending: at most this many messages per user per minute / hour (bounded read of messages(sender_id, created_at)). */
 const SEND_PER_MINUTE = 20;
 const SEND_PER_HOUR = 300;
+/** The first key of the per-sender advisory lock that serialises one person's sends (the second is their user id). */
+const SEND_LOCK = 4002;
 
 export const noStore = createMiddleware(async (c, next) => {
   c.header('Cache-Control', 'private, no-store');
@@ -225,15 +227,28 @@ export async function conversationAccess(db: PrismaClient, conversationId: numbe
 type ChatVars = {viewer: {id: number | null}; db: PrismaClient; access: Access; limit: {limited: boolean; record: () => Promise<void>} | null};
 
 /**
- * Soft per-user limits (Site Cache, per minute) on the chat writes other than sending, which has its own exact limit:
- * a script cannot hammer edits, reactions, pins, read markers or mute. Generous for people, a cost guard for scripts.
+ * Per-user limits (per minute) on the chat writes other than sending, which has its own exact limit: a script cannot
+ * hammer edits, reactions, pins, read markers or mute. Generous for people, a cost guard for scripts.
+ *
+ * `exact` limits are counted in the database and hold under a parallel burst (soft-limit.ts dbLimited, API-3 / MAP-11):
+ * edits, reactions and pins change what every open chat reloads, mute is rare. The read marker stays a SOFT limit on
+ * the Site Cache: it is the most frequent call, its write only ever moves the person's own marker forward (a burst
+ * writes nothing new), and over the limit it is answered without writing, so an exact count would cost more than it saves.
  */
-type ChatLimit = {name: string; max: number};
-const LIMIT_EDIT: ChatLimit = {name: 'chat-edit', max: 60};
-const LIMIT_REACT: ChatLimit = {name: 'chat-react', max: 120};
-const LIMIT_PIN: ChatLimit = {name: 'chat-pin', max: 60};
-const LIMIT_READ: ChatLimit = {name: 'chat-read', max: 300};
-const LIMIT_MUTE: ChatLimit = {name: 'chat-mute', max: 30};
+type ChatLimit = {name: string; max: number; exact: boolean};
+const LIMIT_EDIT: ChatLimit = {name: 'chat-edit', max: 60, exact: true};
+const LIMIT_REACT: ChatLimit = {name: 'chat-react', max: 120, exact: true};
+const LIMIT_PIN: ChatLimit = {name: 'chat-pin', max: 60, exact: true};
+const LIMIT_READ: ChatLimit = {name: 'chat-read', max: 300, exact: false};
+const LIMIT_MUTE: ChatLimit = {name: 'chat-mute', max: 30, exact: true};
+
+const NO_RECORD = () => Promise.resolve();
+
+/** A limit's verdict: an exact one is counted now (in the database), a soft one is read now and recorded later. */
+async function limitGate(db: PrismaClient, userId: number, limit: ChatLimit): Promise<{limited: boolean; record: () => Promise<void>}> {
+  if (!limit.exact) return softCheck(userId, limit.name, limit.max, 60);
+  return {limited: await dbLimited(db, userId, limit.name, limit.max, 60), record: NO_RECORD};
+}
 
 /** The 429 of a soft limit (the Retry-After lets the client's cooldown wait it out). */
 function tooFast(c: {header: (k: string, v: string) => void; json: (b: unknown, s: 429) => Response}) {
@@ -254,9 +269,13 @@ export const requireConversation = (need: 'read' | 'write' | 'send' | 'moderate'
   createMiddleware<{Variables: ChatVars}>(async (c, next) => {
     const id = idOf(c.req.param('id'));
     if (!id) return notFound(c, 'conversation');
-    const [access, gate] = await Promise.all([conversationAccess(c.var.db, id, c.var.viewer.id!), limit ? softCheck(c.var.viewer.id!, limit.name, limit.max, 60) : null]);
+    // A soft limit's cache read rides beside the access read; an exact one is counted once access is proven.
+    const [access, soft] = await Promise.all([
+      conversationAccess(c.var.db, id, c.var.viewer.id!),
+      limit && !limit.exact ? softCheck(c.var.viewer.id!, limit.name, limit.max, 60) : null,
+    ]);
     if (!access) return notFound(c, 'conversation');
-    c.set('limit', gate);
+    c.set('limit', limit?.exact ? await limitGate(c.var.db, c.var.viewer.id!, limit) : soft);
     if (((need === 'write' || need === 'send') && !access.canWrite) || (need === 'moderate' && !access.canModerate)) {
       return c.json(problem('forbidden', 'You do not have access to this.'), 403);
     }
@@ -743,8 +762,11 @@ const conversationShape = (
   let name = r.name;
   let peer: Person | null = null;
   if (r.kind === 'dm' && r.dmKey) {
+    // Every DM shape is built with its people's names read (namesOf). A person missing from them deleted their
+    // account: `peer: null` (the client says "Deleted user"), never their old id with an empty name (PRIV-10).
     const other = r.dmKey.split(':').map(Number).find(n => n !== me);
-    if (other) peer = {id: other, name: names.get(other) ?? ''};
+    const otherName = other === undefined ? undefined : names.get(other);
+    if (other !== undefined && otherName !== undefined) peer = {id: other, name: otherName};
     name = peer?.name || null;
   }
   return {
@@ -1110,8 +1132,8 @@ export const chatRoutes = new Hono()
       return c.json({message: items[0]}, 200);
     };
     // Independent reads in ONE round trip: the plan's read-only state, replay lookup, rate limit (bounded read of
-    // messages(sender_id, created_at)), the reply target, who may be named (and their names), the card refs and the
-    // `#number` card refs of the text (they depend only on the body).
+    // messages(sender_id, created_at): the early answer; the exact check is in the write), the reply target, who may be
+    // named (and their names), the card refs and the `#number` card refs of the text (they depend only on the body).
     const now = Date.now();
     const [ent, found, lastMinute, lastHour, parent, allowed, cardIds, names, numberRefs, files] = await Promise.all([
       getEntitlements(db, a.workspaceId),
@@ -1147,10 +1169,11 @@ export const chatRoutes = new Hono()
     const already = await replay(found);
     if (already) return already;
     // SEND_PER_MINUTE already sent in the last minute (or SEND_PER_HOUR in the hour): this one would be one too many.
-    if (lastMinute.length >= SEND_PER_MINUTE || lastHour.length >= SEND_PER_HOUR) {
-      c.header('Retry-After', lastMinute.length >= SEND_PER_MINUTE ? '30' : '300');
+    const sendingTooFast = (minuteFull: boolean) => {
+      c.header('Retry-After', minuteFull ? '30' : '300');
       return c.json(problem('rate_limited', 'You are sending too fast. Wait a moment and try again.'), 429);
-    }
+    };
+    if (lastMinute.length >= SEND_PER_MINUTE || lastHour.length >= SEND_PER_HOUR) return sendingTooFast(lastMinute.length >= SEND_PER_MINUTE);
     if (input.parentId !== null && !parent) return notFound(c, 'message');
     if (files.length !== input.attachmentIds.length) {
       return invalid(c, {attachmentIds: {code: 'invalid', message: 'A file is still uploading or was removed. Wait for it, or remove it and try again.'}});
@@ -1183,17 +1206,27 @@ export const chatRoutes = new Hono()
             RETURNING attachments.id)`
         : Prisma.empty;
       // Which files THIS send linked (a racing send with the same files may have taken some): the answer lists only those.
-      const linkedCol = fileIds.length ? Prisma.sql`, ARRAY(SELECT id FROM fl) AS linked` : Prisma.sql`, ARRAY[]::int[] AS linked`;
+      const linkedCol = fileIds.length ? Prisma.sql`, ARRAY(SELECT id FROM fl)::int[] AS linked` : Prisma.sql`, ARRAY[]::int[] AS linked`;
       const replyRow =
         input.parentId !== null
           ? Prisma.sql`, rp AS (UPDATE messages SET reply_count = reply_count + 1
               WHERE id = ${input.parentId} AND conversation_id = ${a.conversationId} AND workspace_id = ${a.workspaceId}
                 AND EXISTS (SELECT 1 FROM m))`
           : Prisma.empty;
-      const [made] = await db.$queryRaw<{id: bigint; seq: bigint; created_at: Date; linked: number[]}[]>`
-        WITH s AS (
+      // The rate limit holds under a parallel burst (API-3 / DATA-3): a transaction-scoped lock per sender makes one
+      // person's sends take turns, and the statement after it counts their messages (it sees every send that went
+      // before) and writes nothing when the minute or the hour is full. Other people's sends never wait on it.
+      const [, rows] = await db.$transaction([
+        db.$executeRaw`SELECT pg_advisory_xact_lock(${SEND_LOCK}::int, ${me}::int)`,
+        db.$queryRaw<{id: bigint | null; seq: bigint | null; created_at: Date | null; linked: number[] | null; minute: number; hour: number}[]>`
+        WITH lim AS (
+          SELECT
+            (SELECT count(*) FROM (SELECT 1 FROM messages WHERE sender_id = ${me} AND created_at > now() - interval '1 minute' LIMIT ${SEND_PER_MINUTE}) x)::int AS minute,
+            (SELECT count(*) FROM (SELECT 1 FROM messages WHERE sender_id = ${me} AND created_at > now() - interval '1 hour' LIMIT ${SEND_PER_HOUR}) y)::int AS hour
+        ), s AS (
           UPDATE conversations SET last_seq = last_seq + 1, updated_at = CURRENT_TIMESTAMP${input.parentId !== null ? Prisma.sql`, edit_rev = edit_rev + 1` : Prisma.empty}
           WHERE id = ${a.conversationId} AND workspace_id = ${a.workspaceId}
+            AND (SELECT minute < ${SEND_PER_MINUTE} AND hour < ${SEND_PER_HOUR} FROM lim)
           RETURNING last_seq
         ), m AS (
           INSERT INTO messages (conversation_id, workspace_id, seq, sender_id, body_md, parent_id, client_id, kind)
@@ -1208,8 +1241,12 @@ export const chatRoutes = new Hono()
           ON CONFLICT (conversation_id, user_id) DO UPDATE SET last_read_seq = EXCLUDED.last_read_seq
           WHERE conversation_members.workspace_id = EXCLUDED.workspace_id AND conversation_members.last_read_seq < EXCLUDED.last_read_seq
         )
-        SELECT id, seq, created_at${linkedCol} FROM m`;
-      if (!made) return notFound(c, 'conversation');
+        SELECT m.id, m.seq, m.created_at${linkedCol}, lim.minute, lim.hour FROM lim LEFT JOIN m ON true`,
+      ]);
+      const out = rows[0];
+      if (out && (out.minute >= SEND_PER_MINUTE || out.hour >= SEND_PER_HOUR)) return sendingTooFast(out.minute >= SEND_PER_MINUTE);
+      if (!out || out.id === null || out.seq === null || out.created_at === null) return notFound(c, 'conversation');
+      const made = {id: out.id, seq: out.seq, created_at: out.created_at, linked: out.linked ?? []};
       const linked = new Set(made.linked);
       const row: MessageRow = {
         id: made.id,
@@ -1233,9 +1270,9 @@ export const chatRoutes = new Hono()
       const named = mentions.filter(id => id !== me);
       const everyone = mentionsAll(input.body);
       if (named.length || everyone) {
-        await afterResponse(c, 'chat mentions', async () => {
-          if (named.length) await notify(db, named, {kind: 'message_mention', workspaceId: a.workspaceId, actorId: me, boardId: a.boardId, conversationId: a.conversationId});
+        await notifyAfterResponse(c, db, 'chat mentions', async () => {
           if (everyone) await notifyEveryone(db, a, me, mentions);
+          return [{userIds: named, input: {kind: 'message_mention', workspaceId: a.workspaceId, actorId: me, boardId: a.boardId, conversationId: a.conversationId}}];
         });
       }
       // A brand-new message has no reactions, and its names (sender, mentions) were read above: shape it directly.
@@ -1423,9 +1460,9 @@ export const chatRoutes = new Hono()
     // told again. Never the sender.
     const added = done.added.filter(id => id !== me);
     if (added.length) {
-      await afterResponse(c, 'chat mentions', () =>
-        notify(db, added, {kind: 'message_mention', workspaceId: a.workspaceId, actorId: me, boardId: a.boardId, conversationId: a.conversationId}),
-      );
+      await notifyAfterResponse(c, db, 'chat mentions', () => [
+        {userIds: added, input: {kind: 'message_mention', workspaceId: a.workspaceId, actorId: me, boardId: a.boardId, conversationId: a.conversationId}},
+      ]);
     }
     const {items} = await shapeMessages(db, [message], a, me);
     return c.json({message: items[0]});
@@ -1551,22 +1588,26 @@ async function ownMessage<X = undefined>(
     select: {id: true, senderId: true, parentId: true, deletedAt: true, kind: true, conversationId: true, workspaceId: true},
   });
   if (!row) return notFound(c, 'message');
-  const [a, ent, gate, more] = await Promise.all([
+  const [a, ent, soft, more] = await Promise.all([
     conversationAccess(db, row.conversationId, me),
     getEntitlements(db, row.workspaceId),
-    softCheck(me, limit.name, limit.max, 60),
+    limit.exact ? null : softCheck(me, limit.name, limit.max, 60),
     extra ? extra(row.id) : (undefined as X),
   ]);
   if (!a || a.workspaceId !== row.workspaceId) return notFound(c, 'message');
   if (ownOnly && row.deletedAt) return notFound(c, 'message');
+  // An exact limit is counted only once the message proved reachable (a stranger's probe counts nothing).
+  const gate = soft ?? (await limitGate(db, me, limit));
   if (gate.limited) return tooFast(c);
   await afterResponse(c, 'chat limiter', gate.record);
   return {a, row, ent, extra: more};
 }
 
+type PinContext = Context<{Variables: {viewer: {id: number | null}; db: PrismaClient}}, '/messages/:id/pin'>;
+
 function pin(on: boolean) {
-  return async (c: any) => {
-    const me = c.var.viewer.id as number;
+  return async (c: PinContext) => {
+    const me = c.var.viewer.id!;
     const found = await ownMessage(c, me, false, LIMIT_PIN);
     if (found instanceof Response) return found;
     const {a, row, ent} = found;

@@ -56,7 +56,7 @@ describe.skipIf(!DATABASE_URL)('admin (integration, real Postgres)', () => {
     const emails = async (who: Browser, q: string) =>
       ((await who.get(`/site-api/user-search?q=${encodeURIComponent(q)}`)).json.users as {email: string}[]).map(u => u.email);
     // Part of a name, any case.
-    expect(await emails(admin, 'MEMB')).toEqual(['m•••@example.test']);
+    expect(await emails(admin, 'MEMB')).toEqual(['m•••@•••.test']); // CODE-6: no domain to a non-owner admin
     expect(await emails(owner, 'memb')).toEqual(['member@example.test']);
     // Part of an email: the owner finds them, any case.
     expect(await emails(owner, 'ER@EXAMPLE')).toEqual(['member@example.test']);

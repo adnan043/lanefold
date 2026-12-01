@@ -1,14 +1,19 @@
 /** Pure rules of the account-deletion preflight screen (`account.tsx`). */
-export type BlockerReason = 'last_workspace_owner' | 'paid_workspace' | 'workspace_needs_action';
-export type BlockerAction = 'restore' | 'handover' | 'plan' | 'empty';
+export type BlockerReason = 'last_workspace_owner' | 'paid_workspace';
+export type BlockerAction = 'restore' | 'handover' | 'plan';
 
 /** The one fix to offer: an archived workspace must be restored first; else by reason. */
 export function blockerAction(b: {reason: BlockerReason; archived: boolean}): BlockerAction {
   if (b.archived) return 'restore';
-  if (b.reason === 'last_workspace_owner') return 'handover';
-  if (b.reason === 'paid_workspace') return 'plan';
-  return 'empty';
+  return b.reason === 'last_workspace_owner' ? 'handover' : 'plan';
 }
+
+/**
+ * "End plan now" (`POST /workspaces/:id/billing/end-now`): only for a paid workspace whose ONLY member is this person
+ * and that is not archived (restore comes first). The server checks again (409 `not_alone`, 403 for a non-owner).
+ */
+export const canEndPlanNow = (b: {reason: BlockerReason; archived: boolean; otherMembers: number}) =>
+  b.reason === 'paid_workspace' && !b.archived && b.otherMembers === 0;
 
 /** True when a capped server count hit its cap, so the screen shows "1,000+". */
 export const isCapped = (n: number, cap: number) => n >= cap;

@@ -31,8 +31,8 @@ and chat delivery from send to seen by another user, and catches lost or duplica
 
 ```sh
 node --env-file=.env --import ./tests/load/lib/ts-hook.mjs tests/load/seed.mjs   # USERS=500 (10..500): accounts + LT-* workspaces
-K6=/path/to/k6 tests/load/run-level.sh spread 50                                  # one level: 1 m ramp, 3 m hold, report
-K6=/path/to/k6 tests/load/run-ladder.sh hot "10 25 50 100 250 500"                # levels in order, stops at a stop condition
+K6=/path/to/k6 node tests/load/run-level.mjs spread 50                            # one level: 1 m ramp, 3 m hold, report
+K6=/path/to/k6 node tests/load/run-ladder.mjs hot "10 25 50 100 250 500"          # levels in order, stops at a stop condition
 node --env-file=.env tests/load/cleanup.mjs                                       # remove every test account and LT-* workspace
 ```
 
@@ -41,7 +41,7 @@ node --env-file=.env tests/load/cleanup.mjs                                     
 | `seed.mjs` / `cleanup.mjs` | test data: accounts by SQL (sign-up is rate limited per IP), everything else through the API; LOCAL databases only |
 | `app-user.js` | the k6 session above; reads `.fixtures.json` (written by the seed, git-ignored) |
 | `check.mjs` | after a level: lane counts, card positions, board revisions, message numbers, duplicates, lost messages |
-| `run-level.sh` | one level + a monitor that stops k6 when this computer drops under `MIN_FREE_MB` (1000) free memory |
+| `run-level.mjs` / `run-ladder.mjs` | one level + a monitor that stops k6 when this computer drops under `MIN_FREE_MB` (1000) free memory; the ladder runs levels in order and stops at a stop condition (Node scripts: the store refuses `.sh`) |
 | `report.mjs` | the level's report, plus a row in `results/summary.md` (git-ignored) |
 
 Stop conditions (status `STOP`): HTTP p95 over 3 s or errors over 5 %. Targets (status `FAIL` when missed): p95 < 500 ms,

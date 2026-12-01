@@ -1,0 +1,1 @@
+copy #373 produces a 65-char key (column VarChar(64); keyOrNull's MAX_KEY_LENGTH 48 is reached at a lower count)

@@ -8,7 +8,7 @@ import {FILE_CEILING_LABEL} from '../../lib/file-limits';
 import {forgetEntitlements, getEntitlements} from '../entitlements';
 import {completeUpload, createUpload, fileUrl} from '../files';
 import {notFound} from '../workspaces';
-import {idOf, invalid, objectOf, textField} from '../validation';
+import {idOf, invalid, objectOf, storedDiffers, textField} from '../validation';
 import {conversationAccess, noStore, requireConversation} from './chat';
 
 /**
@@ -118,6 +118,13 @@ export const chatFileRoutes = new Hono()
       // can be retried.
       if (TERMINAL_UPLOAD_CODES.has(done.code)) await db.attachment.deleteMany({where: {id: row.id, uploadedBy: me, ready: false}});
       return c.json(problem(done.code, done.message), done.status === 402 ? 402 : 400);
+    }
+    // The stored file must be the one the upload was granted for: its real size and type, not the declared ones,
+    // decide what is counted and allowed (SEC-3). A mismatch never becomes a chat file: the row goes (its trigger
+    // queues the stored file for deletion).
+    if (storedDiffers(done.data, row)) {
+      await db.attachment.deleteMany({where: {id: row.id, uploadedBy: me, ready: false}});
+      return c.json(problem('file_mismatch', 'The stored file is not the one that was announced. Upload it again.'), 409);
     }
     // Still in the workspace (removed since asking for the link: the file never counts against its space).
     const member = await db.workspaceMember.findFirst({where: {workspaceId: row.workspaceId, userId: me}, select: {userId: true}});

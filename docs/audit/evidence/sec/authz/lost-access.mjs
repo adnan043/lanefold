@@ -1,0 +1,25 @@
+// Notifications / My Day / refs after a member loses access to a private board. -> stdout (saved as out/lost-access.txt)
+import fs from 'node:fs';
+import {Client, db, sleep} from '../../api/lib.mjs';
+const W = JSON.parse(fs.readFileSync(new URL('./out/world.json', import.meta.url).pathname, 'utf8')); const U = W.users; const V = W.priv;
+const own = await new Client('own').signIn('sec-a-own@audit.example.com');
+const mem = await new Client('mem').signIn('sec-a-mem@audit.example.com');
+const pg = await db();
+const p = (l, r) => console.log(l.padEnd(44), r.status, r.text.slice(0, 260));
+p('seat a-mem on private board', await own.req('PUT', `/boards/${V.board}/members/${U['a-mem']}`, {role: 'member'}));
+p('assign a-mem to private card2', await own.req('PUT', `/cards/${V.card2}/members/${U['a-mem']}`));
+p('due today on private card2', await own.req('PATCH', `/cards/${V.card2}/details`, {dueDate: new Date().toISOString().slice(0, 10)}));
+p('mention a-mem in comment', await own.req('POST', `/cards/${V.card2}/comments`, {body: 'ping @Sec a-mem', mentions: [U['a-mem']]}));
+await sleep(2000);
+p('a-mem notifications (seated)', await mem.req('GET', '/notifications'));
+p('a-mem my-day (seated)', await mem.req('GET', '/my-day'));
+p('remove seat', await own.req('DELETE', `/boards/${V.board}/members/${U['a-mem']}`));
+await sleep(1000);
+const n = await mem.req('GET', '/notifications'); p('a-mem notifications (after removal)', n);
+console.log('  leaks private card title after removal:', n.text.includes('APRIV'));
+p('a-mem unread-count', await mem.req('GET', '/notifications/unread-count'));
+const md = await mem.req('GET', '/my-day'); p('a-mem my-day (after removal)', md); console.log('  my-day leaks:', md.text.includes('APRIV'));
+p('a-mem card detail (after removal)', await mem.req('GET', `/cards/${V.card2}/detail`));
+p('a-mem cards/refs (after removal)', await mem.req('GET', `/cards/refs?ids=${V.card2}`));
+console.log('  rows still in DB for a-mem:', JSON.stringify((await pg.query('select id, kind, card_id from notifications where user_id=$1 order by id desc limit 5', [U['a-mem']])).rows));
+await pg.end();

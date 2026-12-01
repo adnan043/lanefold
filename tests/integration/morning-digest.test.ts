@@ -51,6 +51,19 @@ describe.skipIf(!DATABASE_URL)('morning digest (integration, real Postgres)', ()
     card = await newCard('Ship it', day(0), [annId]);
   });
 
+  it('OPS-12: people past the scan cap are reached by the next runs (handled people are never re-read)', async () => {
+    for (const uid of [annId, bobId, cat]) await optIn(uid);
+    const handled = async () => (await db.userProfile.findMany({where: {digestLastOn: {not: null}}, select: {userId: true}})).map(r => r.userId).sort((a, b) => a - b);
+    const capped = () => runMorningDigest(db, NOW, {maxScan: 1, page: 1});
+    expect((await capped()).scanned).toBe(1);
+    expect(await handled()).toEqual([annId]);
+    await capped();
+    expect(await handled()).toEqual([annId, bobId].sort((a, b) => a - b));
+    await capped();
+    expect(await handled()).toEqual([annId, bobId, cat].sort((a, b) => a - b));
+    expect((await capped()).scanned).toBe(0);
+  });
+
   it('makes one digest with the counts, once a day, by the system, with no title or address', async () => {
     await optIn(annId);
     await newCard('Late', day(-3), [annId]);

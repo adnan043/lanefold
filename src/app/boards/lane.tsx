@@ -7,6 +7,7 @@ import {useT} from '../../i18n';
 import {Button, Icon, IconButton} from '../../portal/ui';
 import type {BoardData, CardT, LaneT} from '../api';
 import {useEnter} from '../motion';
+import {useDragStyle} from './dnd-style';
 import {isTemp} from './actions';
 import {CardFace, SortableCard} from './card';
 import {CardComposer} from './composers';
@@ -146,6 +147,8 @@ export const LaneColumn = memo(function LaneColumn({
   // Brought back (a failed archive): it grows in instead of popping into place.
   useEnter(`lane-${lane.id}`, self, 'inline');
   const sortable = useSortable({id: `lane-${lane.id}`, data: {type: 'lane'}, disabled: !canWrite || pending});
+  // The drag offset goes on through element.style (CSP-safe), never a style={} prop.
+  useDragStyle(self, CSS.Transform.toString(sortable.transform) ?? undefined, sortable.transition ?? undefined);
   // Collapsing is a personal view, for everyone: kept in this browser; the lane's own flag is only the default.
   const [local, setLocal] = useState<boolean | null>(() => readCollapsed(lane.id));
   const noMatch = !!match && collapseEmpty && lane.loaded && lane.cards.length > 0 && !lane.cards.some(match);
@@ -247,7 +250,6 @@ export const LaneColumn = memo(function LaneColumn({
       data-over={over ? '' : undefined}
       data-card-drag={held !== null ? '' : undefined}
       data-dragging={sortable.isDragging ? '' : undefined}
-      style={{transform: CSS.Transform.toString(sortable.transform), transition: sortable.transition}}
       aria-label={lane.name}>
       {/* The header is the lane's drag handle (pointer, touch hold, or Space while it has focus). Its own buttons keep
           their clicks (a drag needs 6 px of movement) and keys pressed on them never start a drag. */}

@@ -41,6 +41,15 @@ textarea:hover:not(:focus-visible):not(:disabled):not([aria-invalid='true']) {
   :root {
     --control-h: 44px;
   }
+  /* The website header (Features, Pricing, Sign in, Create account) and the sign-in / sign-up tabs. */
+  :root .site-nav a,
+  :root .site-header :is(.button, .small-button),
+  :root .auth-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-block-size: 44px;
+  }
 }
 
 /* Motion: the device setting, or the in-app switch (html[data-motion='reduce']). */

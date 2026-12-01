@@ -17,7 +17,7 @@ describe.skipIf(!DATABASE_URL)('scheduled sweeps (integration, real Postgres)', 
     expect(await sweepEndedMemberships(db)).toEqual({moved: 0});
     expect(await sweepGrace(db)).toEqual({checked: 0});
     const a = await cleanupOld(db, {});
-    expect(a).toEqual({invites: 0, joinLinks: 0, notifications: 0, uploads: 0, sessions: 0});
+    expect(a).toEqual({invites: 0, joinLinks: 0, notifications: 0, uploads: 0, sessions: 0, activity: 0, audit: 0, boardExits: 0});
     expect(await cleanupOld(db, null)).toEqual(a);
   });
 

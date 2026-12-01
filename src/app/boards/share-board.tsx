@@ -24,7 +24,11 @@ import {type ApiError, type BoardT, call} from '../api';
 import {boardMembersQuery} from './share-board-header';
 import {useNavigate} from '../nav';
 import {useDebounced} from '../chat/api';
-import './share-board.css';
+import shareBoardCss from './share-board.css?url';
+import {loadStyles} from '../styles';
+
+// This module's CSS loads with its chunk, not in the /app host page (styles.ts).
+void loadStyles(shareBoardCss);
 
 type Role = 'admin' | 'member' | 'viewer';
 type Member = {id: number; name: string; role: Role; seat: Role; guest: boolean; workspaceRole: string | null};

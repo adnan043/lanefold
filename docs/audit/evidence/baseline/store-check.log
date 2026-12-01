@@ -1,0 +1,25 @@
+Store check: astro-app template release 0.10.26 (made on 2026-11-23)
+Checking 1294 files: the ones git tracks and new ones .gitignore does not hide.
+PASS  template.json: astro-app 0.10.26, the release this store-check.mjs came with
+PASS  package.json: a build script and no install scripts (preinstall, install, postinstall, preprepare, prepare, postprepare, prepublish, dependencies)
+PASS  Postgres only: no package for another database
+FAIL  Hidden files: Only .gitignore, .gitattributes, .env.example, .editorconfig, .nvmrc, .node-version, .prettierrc, .prettierrc.json, .prettierignore may be in a store site. Delete these from the repository (git rm -r --cached <path>) and keep them out with .gitignore.
+        .claude/skills/k6-load-testing/SKILL.md
+PASS  Paths: every path is plain
+PASS  Deploy config: none
+FAIL  Shell scripts and native programs: Write scripts in JavaScript (scripts/*.mjs) instead.
+        tests/load/run-ladder.sh
+        tests/load/run-level.sh
+PASS  Symbolic links: none
+PASS  src/platform/: the template's managed core, untouched (88 files)
+PASS  The template's own files: CHANGELOG.md, scripts/managed-files.json, scripts/platform.mjs, template.json, untouched
+PASS  Instructions for the AI: AGENTS.md, CLAUDE.md, GEMINI.md and docs/agent/ as the template has them
+PASS  prisma/seed.sql: your sample data. The review checks what it may do; load it twice on your machine (npm run db:seed) to be sure it is safe to run twice.
+NOTE  prisma/demo-login.sql: still the template's example (demo@example.com). Make your own: npm run platform -- demo-login --email <email> --password <password>, and give the same on the submission form.
+PASS  Sign-ins and keys: nothing reads AI tools' sign-ins or other keys on the computer
+PASS  Secrets: nothing that looks like a live key or token
+PASS  Size: 1294 files, 23.2 MB (limits: 5000 files, 50 MB, 10 MB per file)
+FAIL  Current template release: Your template is 0.10.26; the current one is 0.10.28. Merge it before you submit: git fetch upstream --tags, then git merge v0.10.28, then npm install, npm run check and node store-check.mjs.
+PASS  Known security problems (npm audit): none in your packages.
+
+3 checks failed. Fix them, then run node store-check.mjs again.

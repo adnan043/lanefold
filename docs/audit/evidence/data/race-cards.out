@@ -1,0 +1,165 @@
+{
+  "ws": 27,
+  "board": 44,
+  "cardNumbers50": {
+    "tally": {
+      "201": 35,
+      "500": 15
+    },
+    "cards": 35,
+    "distinctNumbers": 35,
+    "min": 1,
+    "max": 35,
+    "next": 36,
+    "dupPositionsLaneA": 0,
+    "lanes": [
+      {
+        "name": "A",
+        "card_count": 35,
+        "actual": 35
+      },
+      {
+        "name": "B",
+        "card_count": 0,
+        "actual": 0
+      },
+      {
+        "name": "C",
+        "card_count": 0,
+        "actual": 0
+      }
+    ]
+  },
+  "moveManyToSameSpot": {
+    "tally": {
+      "200": 30
+    },
+    "dupPositionsB": 0,
+    "lanes": [
+      {
+        "name": "A",
+        "card_count": 5,
+        "actual": 5
+      },
+      {
+        "name": "B",
+        "card_count": 30,
+        "actual": 30
+      },
+      {
+        "name": "C",
+        "card_count": 0,
+        "actual": 0
+      }
+    ]
+  },
+  "moveIntoSameGap": {
+    "movers": 29,
+    "tally": {
+      "200": 29
+    },
+    "dupPositionsB": 0,
+    "lanes": [
+      {
+        "name": "A",
+        "card_count": 5,
+        "actual": 5
+      },
+      {
+        "name": "B",
+        "card_count": 30,
+        "actual": 30
+      },
+      {
+        "name": "C",
+        "card_count": 0,
+        "actual": 0
+      }
+    ]
+  },
+  "sameCardManyMoves": {
+    "tally": {
+      "200": 1,
+      "409": 29
+    },
+    "lanes": [
+      {
+        "name": "A",
+        "card_count": 4,
+        "actual": 4
+      },
+      {
+        "name": "B",
+        "card_count": 30,
+        "actual": 30
+      },
+      {
+        "name": "C",
+        "card_count": 1,
+        "actual": 1
+      }
+    ],
+    "activityMoves": 1
+  },
+  "laneCap500": {
+    "tally": {
+      "200": 4,
+      "404": 6,
+      "500": 20
+    },
+    "lanes": [
+      {
+        "name": "A",
+        "card_count": 0,
+        "actual": 0
+      },
+      {
+        "name": "B",
+        "card_count": 30,
+        "actual": 30
+      },
+      {
+        "name": "C",
+        "card_count": 499,
+        "actual": 499
+      }
+    ]
+  },
+  "chatSameClientId": {
+    "tally": {
+      "200": 29,
+      "201": 1
+    },
+    "messages": 1,
+    "lastSeqBefore": "0",
+    "lastSeqAfter": "1"
+  },
+  "chatRateLimit20PerMin": {
+    "tally": {
+      "201": 50
+    },
+    "stored": 50,
+    "gapsInSeq": 0
+  },
+  "finalLanes": [
+    {
+      "name": "A",
+      "card_count": 0,
+      "actual": 0
+    },
+    {
+      "name": "B",
+      "card_count": 30,
+      "actual": 30
+    },
+    {
+      "name": "C",
+      "card_count": 499,
+      "actual": 499
+    }
+  ],
+  "boardRevConsistent": {
+    "rev": "100",
+    "maxcard": "100"
+  }
+}

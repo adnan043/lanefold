@@ -37,6 +37,11 @@ describe.skipIf(!DATABASE_URL)('board access requests (integration, real Postgre
   });
 
   const ask = (who: Browser, b = board) => who.post(`/site-api/boards/${b}/access-request`, {});
+  /** SEC-1: someone from ANOTHER workspace can only ask with the board's invite link (its token), never from a bare URL. */
+  const askWithLink = async (who: Browser, b = board) => {
+    const url = (await ann.post(`/site-api/boards/${b}/invite-link`, {role: 'member'})).json.url as string;
+    return who.post(`/site-api/boards/${b}/access-request`, {token: url.split('/').pop()});
+  };
   const mine = (who: Browser, b = board) => who.get(`/site-api/boards/${b}/access-request`);
   const list = (who: Browser, b = board) => who.get(`/site-api/boards/${b}/access-requests`);
   const approve = (who: Browser, id: number, role = 'member') => who.post(`/site-api/access-requests/${id}/approve`, {role});
@@ -116,7 +121,7 @@ describe.skipIf(!DATABASE_URL)('board access requests (integration, real Postgre
   });
 
   it('someone from another workspace joins as a guest when approved', async () => {
-    await ask(bob);
+    await askWithLink(bob);
     const id = await requestId(bobId);
     expect((await list(ann)).json.items.map((r: J) => [r.userId, r.guest])).toEqual([[bobId, true]]);
     expect((await approve(ann, id, 'member')).json).toMatchObject({ok: true, guest: true});
@@ -158,7 +163,7 @@ describe.skipIf(!DATABASE_URL)('board access requests (integration, real Postgre
   });
 
   it('a suspended account is neither counted nor seated (it would take a guest seat)', async () => {
-    expect((await ask(bob)).status).toBe(202);
+    expect((await askWithLink(bob)).status).toBe(202);
     const id = await requestId(bobId);
     await db.user.update({where: {id: bobId}, data: {status: 'suspended'}});
     // The header count matches the list: both hide the suspended requester.

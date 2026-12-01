@@ -657,13 +657,13 @@
 .cd-field-name .icon {
   flex: none;
 }
-/* One height for every control in the grid. :root beats `.cd-panel input:not(…)` (40px, wider padding). */
+/* One height for every control in the grid: the app-wide --control-h (40px, 44px on touch). :root beats `.cd-panel input:not(…)` (40px, wider padding). */
 :root .cd-dialog .cd-props .select-trigger,
 :root .cd-dialog .cd-props .picker-trigger,
 :root .cd-dialog .cd-props input:not([type='checkbox']) {
   box-sizing: border-box;
-  block-size: 2.25rem;
-  min-block-size: 2.25rem;
+  block-size: var(--control-h);
+  min-block-size: var(--control-h);
   padding-block: 0;
   padding-inline-start: 0.625rem;
   font-size: 0.875rem;
@@ -734,7 +734,7 @@
 }
 .cd-pop input:not([type='checkbox']) {
   inline-size: 100%;
-  min-block-size: 2.25rem;
+  min-block-size: var(--control-h);
   padding: 0.375rem 0.625rem;
   border: 1px solid var(--control-border);
   border-radius: 4px;
@@ -940,7 +940,7 @@
 .cd-dialog .cd-checklist .cd-item {
   flex-wrap: nowrap;
   gap: 0.25rem;
-  min-block-size: 2.25rem;
+  min-block-size: var(--control-h);
   padding-inline-end: 0.25rem;
   border-radius: 6px;
 }
@@ -999,7 +999,8 @@
   white-space: nowrap;
 }
 .cd-dialog .cd-checklist .cd-item-due .picker-trigger {
-  min-block-size: 1.75rem;
+  /* The row's controls (due picker, assignee, menu) share --control-h, like every picker in the app. */
+  min-block-size: var(--control-h);
   inline-size: auto;
   padding: 0.125rem 0.5rem;
   border: 0;
@@ -1017,8 +1018,8 @@
 .cd-item-assign {
   display: inline-grid;
   place-items: center;
-  inline-size: 1.75rem;
-  block-size: 1.75rem;
+  inline-size: var(--control-h);
+  block-size: var(--control-h);
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -1041,10 +1042,10 @@
   outline-offset: 1px;
 }
 .cd-dialog .cd-checklist .cd-item .menu-trigger {
-  inline-size: 1.75rem;
-  block-size: 1.75rem;
-  min-inline-size: 1.75rem;
-  min-block-size: 1.75rem;
+  inline-size: var(--control-h);
+  block-size: var(--control-h);
+  min-inline-size: var(--control-h);
+  min-block-size: var(--control-h);
 }
 .cd-dialog .cd-checklist .cd-item-chip {
   padding: 0.125rem 0.5rem;

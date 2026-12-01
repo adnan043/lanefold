@@ -12,9 +12,14 @@ import {type BoardActions} from './actions';
 import {FlowsSection} from '../flows/flows-panel';
 import {ShareLink} from './share-link';
 import {StaleSetting} from './stale-setting';
+import {ExportSection} from './export-section';
 import {planWipSaves} from './wip-plan';
 import {backgroundStyle, safeImageUrl} from './background';
-import './settings.css';
+import settingsCss from './settings.css?url';
+import {loadStyles} from '../styles';
+
+// This module's CSS loads with its chunk, not in the /app host page (styles.ts).
+void loadStyles(settingsCss);
 
 /** Solid colours and gradients offered as presets; the server stores them as plain `#rrggbb` + angle. */
 const SOLIDS = ['#F4F4F5', '#DBEAFE', '#DCFCE7', '#FEF3C7', '#FCE7F3', '#E0E7FF', '#334155', '#1E3A5F'] as const;
@@ -57,7 +62,7 @@ function Swatch({bg, image, label, selected, onPick, disabled}: {bg: Bg; image?:
 
 const sameHex = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-/** Board settings in a right drawer: name, visibility, background, card limit per lane, duplicate, archive. */
+/** Board settings in a right drawer: name, visibility, background, card limit per lane, export, duplicate, archive. */
 export function BoardSettingsDrawer({
   board,
   lanes,
@@ -392,6 +397,7 @@ export function BoardSettingsDrawer({
         <ShareLink board={board} open={open} />
         <StaleSetting board={board} open={open} />
         <FlowsSection board={board} lanes={lanes} open={open} />
+        <ExportSection board={board} />
         {status && (
           <p className="field-error" role="alert">
             {status}

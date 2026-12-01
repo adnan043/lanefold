@@ -1,14 +1,16 @@
 import {defineBackground} from '../platform/background';
 import {getDb} from '../platform/db';
+import {runFlowEventsJob} from './after-response';
+import {notifyOrThrow, readNotifyCall} from './notifications';
 import {scheduledJobs} from './jobs';
-import {NOTIFICATION_EMAIL_LIST, runNotificationEmails} from './jobs/notification-email';
-import {DUE_REMINDERS_LIST, TIMED_REMINDER_LIST, runDueReminders, runTimedReminder} from './jobs/due-reminders';
-import {FLOWS_LIST, runDailyFlows} from './jobs/flows';
-import {MORNING_DIGEST_LIST, runMorningDigest} from './jobs/morning-digest';
-import {STALE_CARDS_LIST, runStaleCards} from './jobs/stale-cards';
-import {INVITE_EMAIL_LIST, runInviteEmails} from './jobs/invite-email';
-import {ACCESS_REQUEST_EMAIL_LIST, runAccessApprovedEmail} from './jobs/access-request-email';
-import {RECURRING_CARDS_LIST, runRecurringCards} from './jobs/recurring-cards';
+import {runNotificationEmails} from './jobs/notification-email';
+import {runDueReminders, runTimedReminder} from './jobs/due-reminders';
+import {runDailyFlows} from './jobs/flows';
+import {runMorningDigest} from './jobs/morning-digest';
+import {runStaleCards} from './jobs/stale-cards';
+import {runInviteEmails} from './jobs/invite-email';
+import {runAccessApprovedEmail} from './jobs/access-request-email';
+import {runRecurringCards} from './jobs/recurring-cards';
 
 /**
  * This site's BACKGROUND JOBS: one handler per list (docs/agent/background-jobs.md).
@@ -20,53 +22,70 @@ import {RECURRING_CARDS_LIST, runRecurringCards} from './jobs/recurring-cards';
  * throw `DontRetry` (from ../platform/background) when trying again cannot help. It may run more
  * than once: make it safe to repeat. Load what you need by id from the Site Database here; never
  * put a whole record (or a secret) in the data.
+ *
+ * Keys are LITERAL list names on purpose: `npm run platform -- jobs` (and the platform at Publish) finds each handler
+ * by its name in this file, so a computed key (`[SOME_LIST]`) reads as "no handler". The `*_LIST` constants stay
+ * for `sendJob`; tests/background-handlers.test.ts checks both agree with background.json.
  */
 export const background = defineBackground({
   // 'booking-reminders': async ({bookingId}, job) => { ... },
-  [INVITE_EMAIL_LIST]: async (data, job) => {
+  'invite-emails': async (data, job) => {
     const db = getDb();
     if (!db) throw new Error('The Site Database is off; trying again later.');
     await runInviteEmails(db, data, job);
   },
-  [ACCESS_REQUEST_EMAIL_LIST]: async data => {
+  'access-request-emails': async data => {
     const db = getDb();
     if (!db) throw new Error('The Site Database is off; trying again later.');
     await runAccessApprovedEmail(db, data);
   },
-  [NOTIFICATION_EMAIL_LIST]: async (_data, job) => {
+  'notification-emails': async (_data, job) => {
     const db = getDb();
     if (!db) throw new Error('The Site Database is off; trying again later.');
     await runNotificationEmails(db, job);
   },
-  [RECURRING_CARDS_LIST]: async () => {
+  'recurring-cards': async () => {
     const db = getDb();
     if (!db) throw new Error('The Site Database is off; trying again later.');
     await runRecurringCards(db);
   },
-  [DUE_REMINDERS_LIST]: async () => {
+  'due-reminders': async () => {
     const db = getDb();
     if (!db) throw new Error('The Site Database is off; trying again later.');
     await runDueReminders(db);
   },
-  [TIMED_REMINDER_LIST]: async data => {
+  'due-reminder-at': async data => {
     const db = getDb();
     if (!db) throw new Error('The Site Database is off; trying again later.');
     await runTimedReminder(db, data);
   },
-  [MORNING_DIGEST_LIST]: async () => {
+  'morning-digest': async () => {
     const db = getDb();
     if (!db) throw new Error('The Site Database is off; trying again later.');
     await runMorningDigest(db);
   },
-  [STALE_CARDS_LIST]: async () => {
+  'stale-cards': async () => {
     const db = getDb();
     if (!db) throw new Error('The Site Database is off; trying again later.');
     await runStaleCards(db);
   },
-  [FLOWS_LIST]: async () => {
+  'flows-daily': async () => {
     const db = getDb();
     if (!db) throw new Error('The Site Database is off; trying again later.');
     await runDailyFlows(db);
+  },
+  'flow-events': async data => {
+    const db = getDb();
+    if (!db) throw new Error('The Site Database is off; trying again later.');
+    await runFlowEventsJob(db, data);
+  },
+  // OPS-8: one notification fan-out that failed after a route's answer (after-response.ts `notifyAfterResponse`).
+  'notify-retry': async data => {
+    const call = readNotifyCall(data);
+    if (!call) return; // malformed: nothing to do, never retried
+    const db = getDb();
+    if (!db) throw new Error('The Site Database is off; trying again later.');
+    await notifyOrThrow(db, call.userIds, call.input);
   },
   'plan-sweep': scheduledJobs['plan-sweep'],
   'grace-sweep': scheduledJobs['grace-sweep'],

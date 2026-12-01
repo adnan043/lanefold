@@ -1,9 +1,12 @@
 import {Hono} from 'hono';
 import {bodyLimit} from 'hono/body-limit';
+import {HTTPException} from 'hono/http-exception';
+import type {ContentfulStatusCode} from 'hono/utils/http-status';
 
 import {isPreview} from '../platform/api';
 import {adminRoutes, authRoutes, getAccess, getViewer} from '../platform/auth';
 import {config} from '../platform/config';
+import {getDb} from '../platform/db';
 import {csrf, previewCookies, problem, sameOrigin} from '../platform/guards';
 import {syncPermissions} from '../platform/permission-sync';
 import {devFileRoutes} from './files';
@@ -43,7 +46,12 @@ import {boardMemberRoutes} from './routes/board-members';
 import {boardAccessRequestRoutes} from './routes/board-access-requests';
 import {flowRoutes} from './routes/flows';
 import {publicBoardRoutes} from './routes/public-board';
+import {emailUnsubscribeRoutes} from './routes/email-unsubscribe';
+import {resendWebhookRoutes} from './routes/resend-webhook';
+import {accountExportRoutes} from './routes/account-export';
 import {userSearchRoutes} from './routes/user-search';
+import {BoardGone} from './board-rev';
+import {notFound} from './workspaces';
 
 /**
  * The Site API: this site's ONLY backend, one Hono app at `/site-api/*`.
@@ -68,31 +76,130 @@ import {userSearchRoutes} from './routes/user-search';
  * that must accept a cross-site write gets its own app, mounted before them,
  * with its own authentication).
  */
+/** Seconds a client waits before trying again while the database is unreachable. */
+const RETRY_DB_SECONDS = 30;
+/** The health check's database probe: bounded, and remembered briefly per isolate so a public URL cannot run up queries. */
+const HEALTH_TIMEOUT_MS = 2_000;
+const HEALTH_MEMO_MS = {up: 10_000, down: 2_000};
+let healthMemo: {url: string; at: number; up: boolean} | null = null;
+
+async function databaseAnswers(): Promise<boolean> {
+  const url = config.databaseUrl;
+  if (!url) return true; // no database configured: nothing to be down (the routes answer 503 site_database_disabled)
+  const now = Date.now();
+  if (healthMemo && healthMemo.url === url && now - healthMemo.at < (healthMemo.up ? HEALTH_MEMO_MS.up : HEALTH_MEMO_MS.down)) {
+    return healthMemo.up;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const up = await Promise.race([
+    (async () => {
+      const db = getDb();
+      if (!db) return false;
+      await db.$queryRaw`SELECT 1 AS "up"`;
+      return true;
+    })().catch(() => false),
+    new Promise<boolean>(resolve => (timer = setTimeout(() => resolve(false), HEALTH_TIMEOUT_MS))),
+  ]);
+  clearTimeout(timer);
+  healthMemo = {url, at: Date.now(), up};
+  return up;
+}
+
+/** The reason codes the account-deletion trigger raises (migration 20261103130000_account_deletion_cleanup). */
+const DELETE_BLOCKED = {
+  last_workspace_owner: 'Make someone else an owner of your shared workspaces first.',
+  paid_workspace: 'Cancel the plan of your paid workspaces first.',
+  workspace_needs_action: 'Delete or move the boards, cards, files and messages in your workspaces first.',
+} as const;
+type DeleteBlocked = keyof typeof DELETE_BLOCKED;
+
+const BUSY_PRISMA = new Set(['P2028', 'P2034']);
+/** Postgres: serialization failure, deadlock, lock not available, statement or lock timeout (query_canceled). */
+const BUSY_SQLSTATE = new Set(['40001', '40P01', '55P03', '57014']);
+const UNREACHABLE_PRISMA = new Set(['P1001', 'P1002', 'P1008', 'P1017']);
+const UNREACHABLE_KIND = new Set(['DatabaseNotReachable', 'ConnectionClosed', 'SocketTimeout', 'TooManyConnections', 'DatabaseDoesNotExist']);
+const UNREACHABLE_TEXT = /socket did not open|socket stalled|can't reach database|connection terminated|ECONNREFUSED|ECONNRESET|ETIMEDOUT|timeout exceeded when trying to connect/i;
+
+/** What a thrown error means for the answer, and words for the log that never quote a query's values. */
+export function dbFailure(err: unknown): {busy: boolean; unreachable: boolean; blocked: DeleteBlocked | null; detail: string} {
+  const e = (err ?? {}) as {code?: unknown; message?: unknown; meta?: {target?: unknown; driverAdapterError?: {cause?: Record<string, unknown>}}};
+  const code = typeof e.code === 'string' ? e.code : '';
+  const cause = e.meta?.driverAdapterError?.cause ?? {};
+  const sqlState = typeof cause.originalCode === 'string' ? cause.originalCode : typeof cause.code === 'string' ? cause.code : '';
+  const kind = typeof cause.kind === 'string' ? cause.kind : '';
+  const message = typeof e.message === 'string' ? e.message : '';
+  const raised = typeof cause.originalMessage === 'string' ? cause.originalMessage : message;
+  const prefix = /\b(last_workspace_owner|paid_workspace|workspace_needs_action):/.exec(raised)?.[1] as DeleteBlocked | undefined;
+  const blocked = prefix && (sqlState === 'P0001' || /\bP0001\b/.test(message)) ? prefix : null;
+  const isPrisma = /^P\d{4}$/.test(code);
+  const target = e.meta?.target;
+  const detail = isPrisma
+    ? `prisma ${code}${sqlState ? ` (${sqlState}${kind && kind !== 'postgres' ? ` ${kind}` : ''})` : kind ? ` (${kind})` : ''}${
+        Array.isArray(target) ? ` on ${target.filter(t => typeof t === 'string').join(',')}` : ''
+      }`
+    : message.slice(0, 300);
+  return {
+    busy: BUSY_PRISMA.has(code) || BUSY_SQLSTATE.has(sqlState) || kind === 'TransactionWriteConflict',
+    unreachable: UNREACHABLE_PRISMA.has(code) || UNREACHABLE_KIND.has(kind) || (!isPrisma || code === 'P2010' ? UNREACHABLE_TEXT.test(message) : false),
+    blocked,
+    detail,
+  };
+}
+
+/**
+ * The request path for a log line, without secrets: a public board's share token (`/public/boards/<token>`, `/b/<token>`)
+ * and any other token-like segment (long, not a number) become `:token` (OPS-13).
+ */
+export function redactPath(path: string): string {
+  return path
+    .split('/')
+    .map((part, i, all) => {
+      const prev = all[i - 1];
+      if (part && (prev === 'b' || (prev === 'boards' && all[i - 2] === 'public'))) return ':token';
+      // Route words (`access-requests`) have no digits; tokens and ids of 16+ characters mix letters and digits.
+      return part.length >= 16 && /\d/.test(part) && /[A-Za-z]/.test(part) ? ':token' : part;
+    })
+    .join('/');
+}
+
 export const app = new Hono()
   .basePath('/site-api')
   // The editor Preview only: auth cookies carried in headers (its gateway drops cookies).
   .use(previewCookies)
+  // Resend's bounce/complaint webhook (server to server, Svix-signed with an owner secret): BEFORE `sameOrigin` / `csrf`
+  // per docs/agent/security.md "Inbound webhooks"; its signature over the raw body is its authentication.
+  .route('/', resendWebhookRoutes)
   .use(sameOrigin)
   // The Buy button posts here as a plain form too (no JavaScript): BEFORE `csrf`, with its own
   // `formCsrf` (the token, or a same-origin form post). Keep it here (docs/agent/payments.md).
   .route('/checkout', checkoutRoutes)
   // Dev only (no Site Key on this machine): the stand-in for the platform's upload URL; refuses everything otherwise.
   .route('/dev-files', devFileRoutes)
+  // One-click unsubscribe (RFC 8058): mail providers post it from their servers with no cookie or CSRF token; its signed token is its authentication.
+  .route('/', emailUnsubscribeRoutes)
   .use(csrf)
   // No route here takes a big body; uploads never pass through the Worker.
   .use(bodyLimit({maxSize: 64 * 1024, onError: c => c.json(problem('too_large', 'That request is too large.'), 413)}))
   // New catalogue codenames reach the `permissions` table (once per isolate; no migration).
   .use(syncPermissions(CATALOGUE))
 
-  .get('/health', c =>
-    c.json({
-      ok: true,
-      preview: isPreview(),
-      database: Boolean(config.databaseUrl),
-      auth: Boolean(config.jwtSecret && config.databaseUrl),
-      siteKey: Boolean(config.siteKey),
-    })
-  )
+  // `ok` is false (503) when the database is configured but does not answer: an uptime monitor sees an outage (OPS-4).
+  .get('/health', async c => {
+    const databaseUp = await databaseAnswers();
+    c.header('Cache-Control', 'no-store');
+    if (!databaseUp) c.header('Retry-After', String(RETRY_DB_SECONDS));
+    return c.json(
+      {
+        ok: databaseUp,
+        preview: isPreview(),
+        database: Boolean(config.databaseUrl),
+        databaseUp,
+        auth: Boolean(config.jwtSecret && config.databaseUrl),
+        siteKey: Boolean(config.siteKey),
+      },
+      databaseUp ? 200 : 503
+    );
+  })
 
   // `abilities` only decides what the UI SHOWS; every guarded route checks again.
   .get('/me', async c => {
@@ -133,6 +240,7 @@ export const app = new Hono()
   .route('/', userSearchRoutes)
   .route('/', importExportRoutes)
   .route('/', accountPreflightRoutes)
+  .route('/', accountExportRoutes)
   .route('/', boardShareRoutes)
   .route('/', boardStaleRoutes)
   .route('/', boardPeopleRoutes)
@@ -143,15 +251,39 @@ export const app = new Hono()
 
   .notFound(c => c.json(problem('not_found', 'No such Site API route.'), 404))
   .onError((err, c) => {
-    // A database error's message can quote the row's values (an email in a unique-constraint error): log only its
-    // code and the field names it names. Other errors: the message only (an error object can carry request details).
-    const dbCode = (err as {code?: unknown}).code;
-    const target = (err as {meta?: {target?: unknown}}).meta?.target;
-    const detail =
-      typeof dbCode === 'string' && /^P\d{4}$/.test(dbCode)
-        ? `prisma ${dbCode}${Array.isArray(target) ? ` on ${target.filter(t => typeof t === 'string').join(',')}` : ''}`
-        : err.message.slice(0, 300);
-    console.error(`site-api ${c.req.method} ${c.req.path}: ${detail}`);
+    const route = `${c.req.method} ${redactPath(c.req.path)}`;
+    const ray = c.req.header('cf-ray');
+    const where = ray ? `${route} [${ray}]` : route;
+    // A body the validator could not read (malformed or empty JSON) and Hono's other client errors: the caller's
+    // mistake, a 4xx in the API's own format, never a 500 (API-1).
+    if (err instanceof HTTPException && err.status >= 400 && err.status < 500) {
+      const json = /json/i.test(err.message);
+      return c.json(
+        problem('invalid_input', json ? 'The request body is not valid JSON.' : 'The request is not valid.'),
+        err.status as ContentfulStatusCode
+      );
+    }
+    // A board deleted while a write was on its way (board-rev.ts): the same 404 as a board that never existed (CODE-4).
+    if (err instanceof BoardGone) return notFound(c, 'board');
+    const failure = dbFailure(err);
+    // A blocked account deletion (the users trigger refuses it): the reason, not a 500 (MAP-15 / REQ-3).
+    if (failure.blocked) return c.json(problem(failure.blocked, DELETE_BLOCKED[failure.blocked]), 409);
+    // Too many writes queued on one row (Prisma's transaction wait or time ran out, a serialization or lock failure):
+    // retryable, so 503 with Retry-After, never a 500 (API-4 / DATA-2).
+    if (failure.busy) {
+      console.warn(`site-api ${where} 503 busy: ${failure.detail}`);
+      c.header('Retry-After', '1');
+      return c.json(problem('busy', 'Many changes are arriving at once. Try again in a moment.'), 503);
+    }
+    // The database cannot be reached: an outage, not a bug (OPS-4).
+    if (failure.unreachable) {
+      console.error(`site-api ${where} 503 site_database_unavailable: ${failure.detail}`);
+      c.header('Retry-After', String(RETRY_DB_SECONDS));
+      return c.json(problem('site_database_unavailable', 'The site cannot reach its database right now. Try again in a minute.'), 503);
+    }
+    // The log line names the method, the path with tokens taken out (a public share link is a bearer secret, OPS-13)
+    // and the error's code: never a query's values (an email in a unique-constraint error).
+    console.error(`site-api ${where} 500: ${failure.detail}`);
     return c.json(problem('internal_error', 'Something went wrong.'), 500);
   });
 

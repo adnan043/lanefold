@@ -4,7 +4,9 @@ import {validator} from 'hono/validator';
 
 import {audit} from '../../platform/auth';
 import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
+import {getEntitlements} from '../entitlements';
 import {invalid, LOCALES, idOf, objectOf, textField, type FieldError} from '../validation';
+import {ownedWorkspaceCapReached, workspaceCapMessage} from '../workspace-cap';
 import {notFound, requireWorkspaceRole} from '../workspaces';
 
 /**
@@ -14,8 +16,12 @@ import {notFound, requireWorkspaceRole} from '../workspaces';
  *   GET   /preferences                           the viewer's locale, theme, density (user_profiles; defaults when none)
  *   PATCH /preferences               {locale?, themeMode?, density?, fontScale?, radius?, reduceMotion?}   saved for the signed-in user only
  *   GET   /workspaces/archived                  my archived workspaces (owner only)
- *   POST  /workspaces/:id/archive    {confirmName}  hide and close it (owner only, typed name; reversible, nothing deleted)
- *   POST  /workspaces/:id/restore                   open it again (owner only)
+ *   POST  /workspaces/:id/archive    {confirmName}  hide and close it (owner only, typed name; reversible, nothing deleted).
+ *                                                   409 `plan_active` while a paid subscription still renews: cancel it first
+ *                                                   (an archived workspace is never billed silently; MAP-5)
+ *   POST  /workspaces/:id/restore                   open it again (owner only; 409 `limit_reached` at the owner's 10-workspace cap)
+ * Rename is refused in a read-only workspace like every other write (REQ-6). Transfer is refused when the new owner already
+ * owns the maximum of live workspaces (workspace-cap.ts).
  * There is no hard delete: only 4 of the ~20 tables that hang off a workspace have a foreign key, so a delete
  * would orphan rows. Archive is the owner's "delete" (owner-actions.md decision 4); membership() answers 404
  * for an archived workspace to everyone, so every other route is closed by the same query.
@@ -98,6 +104,9 @@ export const workspaceSettingsRoutes = new Hono()
   .patch('/workspaces/:id', renameBody, withViewer, requireAuth, withDb, requireWorkspaceRole('admin'), async c => {
     const {db, workspaceId, viewer} = c.var;
     const {name} = c.req.valid('json');
+    const ent = await getEntitlements(db, workspaceId);
+    if (!ent) return notFound(c);
+    if (ent.readOnly) return c.json(problem('workspace_read_only', 'This workspace is read-only until its plan limits are fixed.'), 409);
     const row = await db.workspace.update({where: {id: workspaceId}, data: {name}, select: {id: true, name: true, slug: true}});
     await audit(db, {actorUserId: viewer.id, action: 'workspace.renamed', target: ['workspace', workspaceId], meta: {}});
     return c.json({workspace: row});
@@ -109,6 +118,13 @@ export const workspaceSettingsRoutes = new Hono()
     if (targetId === viewer.id) return c.json(problem('invalid_target', 'You already own this workspace.'), 409);
     try {
       await db.$transaction(async tx => {
+        // Only a member of THIS workspace (anyone else: 404, never a word about their other workspaces).
+        const isMember = await tx.workspaceMember.findFirst({where: {workspaceId, userId: targetId}, select: {userId: true}});
+        if (!isMember) throw new Refuse(404, 'not_found', 'No such member.');
+        // The new owner's cap (it locks their user row, as create and restore do), then the workspace row.
+        if (await ownedWorkspaceCapReached(tx, targetId)) {
+          throw new Refuse(409, 'limit_reached', 'That member already owns the most workspaces anyone may own.');
+        }
         await tx.$queryRaw`SELECT id FROM workspaces WHERE id = ${workspaceId} FOR UPDATE`;
         // Both writes are conditional on the roles we expect, inside the lock: a concurrent change is a 409.
         const target = await tx.workspaceMember.updateMany({where: {workspaceId, userId: targetId}, data: {role: 'owner'}});
@@ -142,6 +158,18 @@ export const workspaceSettingsRoutes = new Hono()
     if (c.req.valid('json').confirmName.trim() !== ws.name) {
       return invalid(c, {confirmName: {code: 'invalid', message: 'Type the workspace name exactly to confirm.'}});
     }
+    // A subscription that still renews (any buyer, any mode): archiving would keep billing a workspace nobody can use.
+    // The owner cancels it first (Billing; it stays paid until the period ends), then archives. Index memberships(workspace_id, status).
+    const renewing = await db.membership.findFirst({
+      where: {workspaceId, status: {in: ['active', 'trialing', 'past_due']}, accessEndsAt: null},
+      select: {id: true},
+    });
+    if (renewing) {
+      return c.json(
+        problem('plan_active', 'This workspace has a paid plan that still renews. Cancel the plan in Billing first, then archive the workspace.'),
+        409,
+      );
+    }
     // The owner check is IN the update's where, not only in the guard: a role that changed meanwhile updates nothing.
     const {count} = await db.workspace.updateMany({
       where: {id: workspaceId, archivedAt: null, members: {some: {userId: viewer.id!, role: 'owner'}}},
@@ -157,11 +185,24 @@ export const workspaceSettingsRoutes = new Hono()
     const {db, viewer} = c.var;
     const workspaceId = idOf(c.req.param('id'));
     if (!workspaceId) return notFound(c);
-    const {count} = await db.workspace.updateMany({
-      where: {id: workspaceId, archivedAt: {not: null}, members: {some: {userId: viewer.id!, role: 'owner'}}},
-      data: {archivedAt: null, archivedBy: null},
+    // The same locked cap check as create (REQ-4): restoring must not take the owner past their live-workspace cap.
+    const result = await db.$transaction(async tx => {
+      if (await ownedWorkspaceCapReached(tx, viewer.id!)) {
+        const mine = await tx.workspaceMember.findFirst({
+          where: {workspaceId, userId: viewer.id!, role: 'owner', workspace: {archivedAt: {not: null}}},
+          select: {userId: true},
+        });
+        // Not theirs (or not archived): the same 404 as below, never a hint that it exists.
+        return mine ? 'cap' : 'none';
+      }
+      const {count} = await tx.workspace.updateMany({
+        where: {id: workspaceId, archivedAt: {not: null}, members: {some: {userId: viewer.id!, role: 'owner'}}},
+        data: {archivedAt: null, archivedBy: null},
+      });
+      return count === 0 ? 'none' : 'ok';
     });
-    if (count === 0) return notFound(c);
+    if (result === 'cap') return c.json(problem('limit_reached', workspaceCapMessage), 409);
+    if (result === 'none') return notFound(c);
     await audit(db, {actorUserId: viewer.id, action: 'workspace.restored', target: ['workspace', workspaceId], meta: {}});
     return c.json({workspaceId, archived: false});
   })

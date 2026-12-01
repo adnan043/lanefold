@@ -2,14 +2,14 @@ import {Hono} from 'hono';
 import {validator} from 'hono/validator';
 import {generateKeyBetween} from 'fractional-indexing';
 
-import {evenKeys} from '../../lib/position-key';
+import {evenKeys, keyOrNull} from '../../lib/position-key';
 import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
 import {reserveCardNumbers} from '../card-number';
 import {MAX_CARDS_PER_LANE} from '../entitlements';
 import {softLimited} from '../soft-limit';
 import {idOf, invalid, objectOf, textField} from '../validation';
 import {notFound} from '../workspaces';
-import {bumpRev, keysAtEnd, laneFor, MAX_LANES, noStore, order, refused, type Tx} from './boards';
+import {bumpRev, keysAtEnd, laneFor, MAX_LANES, noStore, order, refused, writeTx, type Tx} from './boards';
 
 /**
  * The "List actions" menu of a lane (Phase 1 follow-up). Mounted ONCE at `/` in `app.ts`.
@@ -105,8 +105,7 @@ export const laneActionRoutes = new Hono()
       return c.json(problem('rate_limited', 'You copied many lists in the last hour. Try again later.'), 429);
     }
     const {name} = c.req.valid('json');
-    const out = await c.var.db
-      .$transaction(async tx => {
+    const out = await writeTx(c.var.db, async tx => {
         const rev = await bumpRev(tx, ctx.boardId, workspaceId);
         // Everything below is read AFTER the board lock: two parallel copies never share a key or pass the cap together,
         // and the source lane's cards cannot change between the count here and the copy below (every card write locks the board).
@@ -130,11 +129,10 @@ export const laneActionRoutes = new Hono()
           LIMIT 1`;
         if (!source) throw new Refuse('not_found');
         if (source.lanes >= MAX_LANES) throw new Refuse('limit_reached');
-        let position: string;
-        try {
-          position = generateKeyBetween(source.position, source.next);
-        } catch {
-          // No room between the two keys: the copy goes to the end of the board instead.
+        // Right after the source, through the position-key guard (CODE-10): no room between the two keys, or a key that
+        // would grow past MAX_KEY_LENGTH (repeated copies into one gap), puts the copy at the end of the board instead.
+        let position = keyOrNull(source.position, source.next);
+        if (position === null) {
           const last = await tx.lane.findFirst({where: {workspaceId, boardId: ctx.boardId, archivedAt: null}, orderBy: [...order('desc')], select: {position: true}});
           position = generateKeyBetween(last?.position ?? null, null);
         }
@@ -186,8 +184,7 @@ export const laneActionRoutes = new Hono()
     // is still a 404 and never a move into an archived lane.
     const target = await db.lane.findFirst({where: {id: toLaneId, boardId: ctx.boardId, workspaceId, archivedAt: null}, select: {id: true}});
     if (!target) return notFound(c, 'lane');
-    const out = await db
-      .$transaction(async tx => {
+    const out = await writeTx(db, async tx => {
         const rev = await bumpRev(tx, ctx.boardId, workspaceId);
         // Under the lock only what depends on the cards' state: the source lane's open cards and the target's last key.
         const [ids, last] = await Promise.all([
@@ -244,7 +241,7 @@ export const laneActionRoutes = new Hono()
     const ctx = await laneFor(c.var.db, userId, idOf(c.req.param('id')), 'write');
     if (refused(ctx)) return c.json(ctx.body, ctx.status);
     const {workspaceId} = ctx.access;
-    const out = await c.var.db.$transaction(async tx => {
+    const out = await writeTx(c.var.db, async tx => {
       const rev = await bumpRev(tx, ctx.boardId, workspaceId);
       // ONE statement under the lock: archive the lane's open cards, lower its counter by that many, and write the
       // activity row, the last two only when a card was archived.
@@ -275,7 +272,7 @@ export const laneActionRoutes = new Hono()
     if (refused(ctx)) return c.json(ctx.body, ctx.status);
     const {workspaceId} = ctx.access;
     const {by} = c.req.valid('json');
-    const rev = await c.var.db.$transaction(async tx => {
+    const rev = await writeTx(c.var.db, async tx => {
       const next = await bumpRev(tx, ctx.boardId, workspaceId);
       const rows = await tx.card.findMany({
         where: {workspaceId, laneId: ctx.lane.id, archivedAt: null},

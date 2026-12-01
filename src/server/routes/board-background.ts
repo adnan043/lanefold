@@ -6,7 +6,7 @@ import {BG_IMAGE_MAX_BYTES, BG_IMAGE_TYPES, bgImageUrl} from '../bg-image';
 import {forgetEntitlements, getEntitlements} from '../entitlements';
 import {completeUpload, createUpload, deleteFile, fileUrl} from '../files';
 import {notFound} from '../workspaces';
-import {idOf, intField, invalid, objectOf, textField} from '../validation';
+import {idOf, intField, invalid, objectOf, storedDiffers, textField} from '../validation';
 import {boardFor, bumpRev, noStore, refused} from './boards';
 
 /**
@@ -86,7 +86,7 @@ export const boardBackgroundRoutes = new Hono()
         id: uploadId, workspaceId, cardId: null, messageId: null, uploadedBy: userId, fileId: {not: null},
         contentType: {in: [...BG_IMAGE_TYPES]}, size: {lte: BG_IMAGE_MAX_BYTES},
       },
-      select: {id: true, fileId: true, size: true, ready: true},
+      select: {id: true, fileId: true, size: true, contentType: true, ready: true},
     });
     if (!row?.fileId) return notFound(c, 'file');
     const fileId = row.fileId;
@@ -95,6 +95,12 @@ export const boardBackgroundRoutes = new Hono()
     if (!done.ok) {
       if (TERMINAL_UPLOAD_CODES.has(done.code)) await db.attachment.deleteMany({where: {id: row.id, workspaceId, ready: false}});
       return c.json(problem(done.code, done.message), done.status === 402 ? 402 : 400);
+    }
+    // The stored photo must be the one the upload was granted for (its real size and type, SEC-3): otherwise it is
+    // never counted or shown, and the row goes (its trigger queues the stored file for deletion).
+    if (storedDiffers(done.data, row)) {
+      await db.attachment.deleteMany({where: {id: row.id, workspaceId, ready: false}});
+      return c.json(problem('file_mismatch', 'The stored file is not the one that was announced. Upload it again.'), 409);
     }
     try {
       const rev = await db.$transaction(async tx => {

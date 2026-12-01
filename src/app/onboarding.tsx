@@ -10,6 +10,11 @@ import {Kbd} from './shortcuts';
 import {type Intent, INTENT_TEMPLATE, createBoardFromTemplate} from './templates';
 import {useWorkspace} from './workspace';
 import {useWriteCooldown} from './write-cooldown';
+import phase3Css from './phase3.css?url';
+import {loadStyles} from './styles';
+
+// The step list's styles live in phase3.css (shared with My Day); they load with this chunk (styles.ts).
+void loadStyles(phase3Css);
 
 type Step = 1 | 2 | 3;
 
