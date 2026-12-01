@@ -194,6 +194,7 @@ describe('server guard: route guards', () => {
     'src/server/routes/billing.ts:GET /billing/public-plans': 'public pricing page data: plan limits and catalogue amounts only, cached, no viewer read, price keys stripped',
     'src/server/routes/site.ts:GET /': 'the public brand (name, logo), re-projected field by field',
     'src/server/routes/email-unsubscribe.ts:GET /email/unsubscribe': 'one-click unsubscribe (RFC 8058): the HMAC-signed token is the capability; reads only on/off, never an address',
+    'src/server/routes/resend-webhook.ts:POST /email/resend-webhook': 'Resend bounce/complaint webhook, server to server: the Svix HMAC over the raw body (owner secret RESEND_WEBHOOK_SECRET) is its authentication; 404 without the secret',
     'src/server/routes/email-unsubscribe.ts:POST /email/unsubscribe': 'one-click unsubscribe (RFC 8058) posted by mail providers with no session: the signed token can only switch email OFF',
   };
 

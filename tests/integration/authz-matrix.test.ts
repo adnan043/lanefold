@@ -404,6 +404,7 @@ const TABLE: Row[] = [
   row('GET /account/export', 'self'),
   row('GET /email/unsubscribe', 'public', {path: () => '/email/unsubscribe?t=x_not_a_token', note: 'the signed token is the capability; a bad one answers 404'}),
   row('POST /email/unsubscribe', 'public', {path: () => '/email/unsubscribe?t=x_not_a_token', note: 'one-click (RFC 8058), no sign-in; a bad token answers 404'}),
+  row('POST /email/resend-webhook', 'public', {path: () => '/email/resend-webhook', note: 'server to server, Svix-signed with an owner secret; 404 without the secret, 401 for a bad signature'}),
   row('POST /workspaces/:id/billing/end-now', 'resource', {path: r => `/workspaces/${r.ws}/billing/end-now`, body: () => ({}), min: 'owner'}),
 
   // ---- /admin (src/platform/auth/admin.ts, site permissions) -------------------------------

@@ -47,6 +47,7 @@ import {boardAccessRequestRoutes} from './routes/board-access-requests';
 import {flowRoutes} from './routes/flows';
 import {publicBoardRoutes} from './routes/public-board';
 import {emailUnsubscribeRoutes} from './routes/email-unsubscribe';
+import {resendWebhookRoutes} from './routes/resend-webhook';
 import {accountExportRoutes} from './routes/account-export';
 import {userSearchRoutes} from './routes/user-search';
 import {BoardGone} from './board-rev';
@@ -165,6 +166,9 @@ export const app = new Hono()
   .basePath('/site-api')
   // The editor Preview only: auth cookies carried in headers (its gateway drops cookies).
   .use(previewCookies)
+  // Resend's bounce/complaint webhook (server to server, Svix-signed with an owner secret): BEFORE `sameOrigin` / `csrf`
+  // per docs/agent/security.md "Inbound webhooks"; its signature over the raw body is its authentication.
+  .route('/', resendWebhookRoutes)
   .use(sameOrigin)
   // The Buy button posts here as a plain form too (no JavaScript): BEFORE `csrf`, with its own
   // `formCsrf` (the token, or a same-origin form post). Keep it here (docs/agent/payments.md).
