@@ -21,6 +21,8 @@ const INTERNAL = new Set<string>([
   'too_many_lanes',
   'method_not_allowed', // API-7: a wrong HTTP method; the app's own client never sends one (protocol error for API callers)
   'unsupported_media_type', // API-3: a body that is not JSON; the app's client always sends JSON
+  'realtime_off', // POST /realtime/token: read by src/app/live.ts (keep polling), never shown to a person
+  'realtime_unavailable',
 ]);
 
 function sources(dir: string): string[] {

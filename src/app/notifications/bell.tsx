@@ -5,6 +5,7 @@ import {useT} from '../../i18n';
 import {Icon} from '../../portal/ui';
 import {call} from '../api';
 import {lazyWithRetry} from '../lazy';
+import {isLive, SAFETY_POLL_MS} from '../live';
 import './bell.css';
 
 const panelWidget = lazyWithRetry(() => import('./panel').then(m => m.default));
@@ -47,8 +48,11 @@ const INPUTS = ['pointerdown', 'keydown', 'pointermove', 'wheel', 'touchstart'] 
 const countQuery = {
   queryKey: ['notifications', 'count'],
   queryFn: () => call<{count: number; more: boolean}>('GET', '/notifications/unread-count'),
-  refetchInterval: (query: {state: {status: string; fetchFailureCount: number}}) =>
-    bellInterval(Date.now() - lastInput, query.state.status === 'error' && query.state.fetchFailureCount > 0),
+  refetchInterval: (query: {state: {status: string; fetchFailureCount: number}}) => {
+    const wait = bellInterval(Date.now() - lastInput, query.state.status === 'error' && query.state.fetchFailureCount > 0);
+    // PERF-1: pushed (a `notification.new` event re-reads the count at once): only the slow safety poll.
+    return isLive() ? Math.max(wait, SAFETY_POLL_MS) : wait;
+  },
   refetchOnWindowFocus: true,
   staleTime: 10_000,
 } as const;

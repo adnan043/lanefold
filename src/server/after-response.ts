@@ -1,10 +1,11 @@
 import type {PrismaClient} from '../generated/prisma/client';
 import {JobRejected, runsJobsLocally, sendJob} from '../platform/background';
 import {type FlowEvent, runFlows} from './flows/engine';
+import {withLiveEvents} from './live';
 import {NOTIFY_RETRY_LIST, notifyOrThrow, type NotifyCall} from './notifications';
 
 /** What it needs of a Hono context: its `executionCtx` (whose getter throws when there is none). */
-export type WithExecutionCtx = {readonly executionCtx: {waitUntil(promise: Promise<unknown>): void}};
+export type WithExecutionCtx = {readonly executionCtx: {waitUntil(promise: Promise<unknown>): void}; readonly req?: {readonly url: string}};
 
 /** Stable codes in the log, so a failure after the answer can be searched for (OPS-8). */
 export const AFTER_RESPONSE_FAILED = 'E_AFTER_RESPONSE_FAILED';
@@ -28,10 +29,12 @@ const reason = (err: unknown) => (err instanceof JobRejected ? err.code : err in
  * it always did: nothing is left running unawaited.
  */
 export async function afterResponse(c: WithExecutionCtx, label: string, work: () => Promise<unknown>, retry?: RetryJob): Promise<void> {
+  const url = c.req?.url ?? null;
   const guarded = async () => {
     const started = Date.now();
     try {
-      await work();
+      // What this work changes (Flows moving cards, notifications) is published when it is done (PERF-1, live.ts).
+      await withLiveEvents(url, work);
     } catch (err) {
       // Words for the log only: never card text, never a secret.
       console.error(`[after-response] ${AFTER_RESPONSE_FAILED} ${label} after ${Date.now() - started} ms: ${reason(err)}`);

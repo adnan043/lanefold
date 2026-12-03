@@ -277,7 +277,7 @@ export function BoardScreen() {
     return () => document.removeEventListener('keydown', onKey);
   }, [selection]);
 
-  useBoardSync(boardId);
+  useBoardSync(boardId, data ? {id: data.board.id, workspaceId: data.board.workspaceId, visibility: data.board.visibility, guest: data.board.guest} : null);
   useEffect(() => {
     if (data) setTitle(data.board.name);
     return () => setTitle(null);

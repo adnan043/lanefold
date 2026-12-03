@@ -257,6 +257,8 @@ const TABLE: Row[] = [
 
   // ---- chat.ts / chat-extras.ts ------------------------------------------------------------
   row('GET /chat/pulse', 'self'),
+  // ---- realtime.ts (PERF-1): the person's own token; what it grants is tested in live-capacity.test.ts ----
+  row('POST /realtime/token', 'self', {path: () => '/realtime/token', body: () => ({})}),
   row('GET /workspaces/:id/conversations', 'resource', {path: r => `/workspaces/${r.ws}/conversations`}),
   row('POST /workspaces/:id/conversations', 'resource', {path: r => `/workspaces/${r.ws}/conversations`, body: () => ({kind: 'channel', name: 'x'}), min: 'member'}),
   row('GET /boards/:id/conversation', 'resource', {path: r => `/boards/${r.board}/conversation`, priv: true}),
@@ -652,7 +654,15 @@ describe.skipIf(!DATABASE_URL)('authz matrix (integration, real Postgres)', () =
 
   /** One request; records every violation of the "no secrets, no foreign data" rules in `problems`. */
   async function hit(problems: string[], who: Actor, method: string, path: string, body?: unknown) {
-    const res = await who.b.request(method, `/site-api${path}`, BODY_FOR_SIGNED_OUT.has(method) ? (body ?? {}) : undefined);
+    const send = () => who.b.request(method, `/site-api${path}`, BODY_FOR_SIGNED_OUT.has(method) ? (body ?? {}) : undefined);
+    let res = await send();
+    // BASE-1: 503 `busy` is the app's documented answer to a contended database (the client retries it once): the
+    // same here, after a short random pause, so a suite sharing Postgres with other load is not red for it. A second
+    // 503 still fails the row (via the status check of the caller).
+    if (res.status === 503 && res.json?.error === 'busy') {
+      await new Promise(resolve => setTimeout(resolve, 200 + Math.random() * 600));
+      res = await send();
+    }
     const text = JSON.stringify(res.json);
     const label = `${who.name} ${method} ${path}`;
     // No address but the actor's own, ever: someone else's is a leak.

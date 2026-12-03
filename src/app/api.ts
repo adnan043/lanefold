@@ -22,13 +22,29 @@ export class ApiError extends Error {
 
 type ErrorBody = {error?: string; message?: string; fields?: Record<string, string>; fieldCodes?: Record<string, string>} | null;
 
+/**
+ * DATA-6: a write the server turned away as `busy` (503: its board's lock was held past the server's short wait, or a
+ * serialization or deadlock failure) wrote nothing, its transaction was rolled back, so it is sent ONCE more, the
+ * same body (same client ids), after a short random pause that spreads a burst. Reads are retried by TanStack Query.
+ */
+export const busyRetryDelayMs = () => 300 + Math.random() * 700;
+
 export async function call<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
-  let res: Response;
-  try {
-    res = await siteFetch(`/site-api${path}`, {
+  const send = () =>
+    siteFetch(`/site-api${path}`, {
       method,
       ...(body === undefined ? {} : {headers: {'content-type': 'application/json'}, body: JSON.stringify(body)}),
     });
+  let res: Response;
+  try {
+    res = await send();
+    if (res.status === 503 && method !== 'GET') {
+      const first = (await res.clone().json().catch(() => null)) as ErrorBody;
+      if (first?.error === 'busy') {
+        await new Promise(resolve => setTimeout(resolve, busyRetryDelayMs()));
+        res = await send();
+      }
+    }
   } catch {
     throw new ApiError('We could not reach the server.', 0, 'network');
   }
@@ -45,6 +61,25 @@ export async function call<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE
     );
   }
   return data as T;
+}
+
+/**
+ * PERF-1: may this page use live updates? Asks the realtime token route EXACTLY the way the platform's browser helper
+ * will (`src/platform/realtime-client.ts`: a plain same-origin POST with the cookies, no CSRF header), so the answer
+ * is the helper's own: Realtime off (404), signed out (401), local development (its stand-in token), or the editor
+ * Preview, whose gateway drops cookies so the helper could never sign its socket. Only `true` lets src/app/live.ts
+ * connect; otherwise nothing connects and the app keeps polling. The one plain `fetch` here mirrors the managed helper
+ * on purpose; it sends nothing but the request itself.
+ */
+export async function realtimeUsable(): Promise<boolean> {
+  try {
+    const res = await fetch('/site-api/realtime/token', {method: 'POST', credentials: 'same-origin', headers: {accept: 'application/json'}});
+    if (!res.ok) return false;
+    const body = (await res.json().catch(() => null)) as {token?: unknown} | null;
+    return typeof body?.token === 'string' && body.token !== '' && body.token !== 'local-development';
+  } catch {
+    return false;
+  }
 }
 
 /** Wire shapes (`src/server/routes/boards.ts`). Revisions are strings (bigint). */

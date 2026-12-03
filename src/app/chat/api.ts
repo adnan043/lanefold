@@ -5,6 +5,7 @@ import {CARD_REFS_MAX} from '../../lib/card-refs';
 import {type ChatFileT, chatFileType} from '../../lib/chat-files';
 import {putFile} from '../../platform/files-browser';
 import {ApiError, call} from '../api';
+import {isLive, SAFETY_POLL_MS} from '../live';
 import {createBatcher} from './card-ref-batch';
 import {pulseDelayMs} from './poll-timing';
 
@@ -140,6 +141,8 @@ export function usePulse(fast: boolean) {
     queryFn: () => call<{items: PulseItem[]}>('GET', '/chat/pulse').then(r => r.items),
     refetchInterval: query => {
       if (query.state.status === 'error' && query.state.fetchFailureCount > 0) return 30_000;
+      // PERF-1: pushed (src/app/live.ts patches this cache on each event): only the slow safety poll.
+      if (isLive()) return SAFETY_POLL_MS + Math.random() * 5000;
       return pulseDelayMs(idleMs(), fast) + Math.random() * 500;
     },
     refetchIntervalInBackground: false,
