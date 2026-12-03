@@ -71,6 +71,7 @@ const updated = '3 December 2026';
         <li>Cards, comments and messages you wrote stay in their workspace after you delete your account, because they are part of other people's work, but they are no longer linked to your name or address.</li>
         <li>Payment records are kept as long as accounting law requires; the email on them is removed when you delete your account.</li>
         <li>Email opt-outs: when an address unsubscribes from every email, or an email to it bounces or is marked as spam, we keep a keyed hash of that address (not the address itself) with the reason, so we never email it again. This stays after the account is deleted. If you unsubscribed and later switch an email back on in Settings, your opt-out is removed.</li>
+        <li>Restore record: so that restoring a backup can never bring back a deleted account or an opt-out, we keep the id and creation time of each deleted account (no name or address) and the same keyed hashes of opted-out addresses. They are used only to re-apply deletions and opt-outs after a restore.</li>
       </ul>
     </section>
 
