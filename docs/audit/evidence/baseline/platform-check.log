@@ -1,2 +1,0 @@
-template files: untouched (115 files, release 0.10.26).
-Your template is 0.10.26; the current one is 0.10.28. Merge it before you submit: git fetch upstream --tags, then git merge v0.10.28, then npm install, npm run check and node store-check.mjs.

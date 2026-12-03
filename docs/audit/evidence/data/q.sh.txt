@@ -1,5 +1,0 @@
-#!/bin/bash
-# usage: q.sh.txt <db> "<sql>"   (never -d lanefold)
-db=${1:?db}; shift
-[ "$db" = lanefold ] && { echo refuse; exit 1; }
-docker exec -i lanefold-pg psql -U postgres -d "$db" -At -F ' | ' -v ON_ERROR_STOP=1 -c "$*"

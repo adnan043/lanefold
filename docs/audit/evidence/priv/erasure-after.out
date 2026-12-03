@@ -1,6 +1,0 @@
-activity.meta mentions uid = 1
-audit_events.actor_user_id = 8
-audit_events.meta/target mentions uid = 5
-card_recurrences.created_by = 1
-card_templates.created_by = 1
-lane_prefs.user_id = 1

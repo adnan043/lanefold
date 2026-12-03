@@ -1,497 +1,400 @@
-# Lanefold audit report
+# Lanefold audit report (second audit)
 
-Audit run 2026-11-30 at commit `ba62768` (branch `audit-project`). Fixes applied 2026-11-30 and 2026-12-01 in the working tree. **They are not committed yet.**
-Two new migrations add to the schema and remove nothing: `20261130100000_account_deletion_solo_workspaces` and `20261201100000_server_wave2`. Both are applied to the local dev database only.
-Machine-readable findings: `docs/audit/findings.json` has one object per original finding id. Area reports: `docs/audit/areas/*.md`. Fix notes: `docs/audit/fix-status/*.md`. Proof scripts: `docs/audit/evidence/`.
+Audit run 2026-12-03 at commit `5fde51e` (`main`, clean tree, template 0.10.28). This is the second full audit. The first one ran 2026-11-30 at `ba62768`, and its fixes were merged in PR #45. That report is in git history (`git show 5fde51e:docs/AUDIT-REPORT.md`).
+
+Nothing in the app was changed. The only files written are this report, `docs/audit/brief.md`, the nine area files `docs/audit/areas/*.md`, `docs/audit/findings.json` and the evidence under `docs/audit/evidence/2026-12-03/`.
+
+**Known context.** The owner's target is **20,000 people using the app at the same time**. It is read here as 20,000 concurrent signed-in users. The app is pre-launch: nothing is published and there is no live traffic. Numbers are labelled **measured** (run on this laptop) or **projected** (arithmetic to 20,000). No test touched the live site.
 
 ---
 
 ## 1. Verdict
 
-**Now, after the fixes: ship with fixes. It is ready to publish once the owner actions below are done and the integration run is green.**
+**Ship with fixes for a normal launch. Not ready for 20,000 people at once.**
 
 In plain words:
 
-1. **Nobody can see someone else's work.** We attacked access control with 1,079 requests across 169 endpoints, playing 10 kinds of wrong user. Not one request got into another person's workspace, board, card, file or chat.
-2. **The serious defects found in the audit are fixed and covered by tests.** Seven of the eight High findings are fixed in code. People can now delete their account. Due dates show the right day in the Americas. Busy moments no longer use up the email and reminder queue. Recurring cards survive their creator leaving. The release check now includes the type check.
-3. **Before launch, the owner still has work to do that code cannot do.** Have the new draft Privacy Policy and Terms reviewed and add a contact address. Create the two plan prices (otherwise nobody can pay). Set up email authentication (SPF, DKIM, DMARC) for the sending domain.
-4. **Done since this was first written (2026-12-01):** the fixes are committed on `audit-project` (`1ff35c1`, `d9502b7`), template 0.10.28 is merged (`f1ec444`), and a new critical `npm audit` advisory in `cross-spawn` is fixed (`5ca5e28`). The full integration suite passes, and `node store-check.mjs` passes every check. Nothing is pushed or published.
-5. **A few things can only be checked in a real browser or on the live site:** keyboard drag and drop, right-to-left layout, dark mode, layout shift, real payments and real email delivery.
+1. **People's work is safe from other people.** We attacked access control again with 1,111 requests on 174 routes, playing 10 kinds of wrong user, and fuzzed all 255 endpoints with 14,464 bad requests. Nobody got into someone else's workspace, board, card, file or chat. Seats, invites and cards held under 20–50 parallel requests.
+2. **Deleting an account can destroy other people's work.** When someone who is alone in their workspace deletes their account, the boards they shared with outside guests are deleted too, with no warning (DATA-2). On a busy database, deleting an account with a big workspace takes 10–60 seconds, so in production it can time out and not happen at all (DATA-1). Both fixes are small.
+3. **Several "stop emailing me" promises can fail.** The "Don't email me again" link in invite emails never works (SEC-1). A person on the block list who turns emails back on silently gets nothing (PRIV-2). Rotating a secret forgets every opt-out (OPS-3). In production, bounces and complaints are never recorded, because the owner was never told to set up the webhook (PRIV-6).
+4. **At 20,000 people at once, the first things to break are not the servers.** Email sending is capped at about 200 people an hour for the whole site (OPS-4). An office can sign up only 5 people per hour from one network (OPS-6). The daily clean-up cannot keep the privacy periods (DATA-3). Real-time works by polling and costs about 3 billed database statements per check: an estimated 2,900–7,800 requests per second (PERF-1). The laptop load test is in §2a.
+5. **A required template update is waiting.** Template 0.10.33 fixes the security advisories `npm audit` reports and brings the platform's realtime, which removes most of the polling cost. Until it is merged, the store refuses the app (OPS-2).
 
-**At `ba62768`, before the fixes, the verdict was: do not ship.** There were 8 High findings and 0 Critical:
-- no privacy policy or terms;
-- solo users could never delete their account;
-- the release gate was red;
-- due dates showed a day early for every user in the Americas;
-- ordinary use could use up the site-wide job quota and drop invite emails;
-- recurring cards stopped forever after their creator left;
-- removed buyers kept paying with no way to cancel.
+Before the fixes there are **0 Critical, 4 High, 25 Medium and 29 Low** findings. Duplicates are merged: 69 rows reported by the areas became 58 distinct findings. All 4 High findings were reproduced by an independent verifier.
 
 ## 2. Top risks
 
-**Still open, and the owner must act.**
+**1. Account deletion loses shared work and does not scale (DATA-2, DATA-1, REQ-2, PRIV-7).**
+- **Guests lose their work.** The "solo workspace" rule counts only workspace members, not board guests. A freelancer with client guests deletes their account, and the clients' boards, cards and comments are gone, and the preview never warned them.
+- **Deletion is slow.** The deletion trigger cascades through three foreign keys that have no index. With 142k cards the delete took 10–58 s; with the indexes, 0.1–0.7 s.
+- **A buyer's card keeps being charged.** An admin who bought a plan for a shared workspace can delete their account while the plan keeps renewing on their card.
 
-- **No way to pay yet.** Pro and Team cannot be bought until the owner creates the sandbox prices `pro-monthly` and `team-monthly` (REQ-8).
-  - The code now hides upgrade buttons, and it no longer starts the read-only countdown when there is nothing to buy, so no team gets locked out.
-  - Until the prices exist, nobody can upgrade.
-  - One gap remains: a price key that is set up but missing from the payment catalogue still starts the grace clock.
-- **Legal and email reputation.** Draft `/privacy/` and `/terms/` pages now exist and are linked from the footer, sign-up, pricing and every email (PRIV-1). They have not been through legal review, and they lack the owner's identity and a contact address.
-  - Email authentication (SPF, DKIM, DMARC) for the sending domain is not set up in the repo and was never tested.
-  - Spam complaints and bounces cannot block an address automatically until the owner adds a Resend webhook signing secret (PRIV-3).
-  - Retention (owner's decision, 2026-12-01): card activity is kept for the life of its board, like Trello; the audit log 365 days; board-move markers 30 days (an internal sync marker nobody sees). `/privacy/` states this (PRIV-8).
-- **Committed, not published.** Everything is committed on the `audit-project` branch, with template 0.10.28 merged and store-check passing. It reaches visitors only when the owner merges the branch and publishes. The two new migrations are additive.
-  - Publish stays one-way. The only undo is the database snapshot, and rolling back across the first publish has never been rehearsed (OPS-9).
-- **Upstream (managed core) and things not yet proved live.**
-  - Report these upstream:
-    - each poll costs 3 billed queries because of the session check (PERF-3, the biggest cost driver at 100 users);
-    - payment events are recorded after they run, so two isolates could both run one (MAP-18, Suspected);
-    - `PATCH /auth/me` accepts NUL characters (API-2);
-    - the managed `/admin/users` screen shows the email domain to non-owner admins (CODE-6).
-  - Still to check by hand in a browser: keyboard drag and drop (FE-3), RTL, dark mode after the CSS loading change, and layout shift on `/app/b/:id`.
+**2. The opt-out chain is fragile (SEC-1, PRIV-2, OPS-3, PRIV-5, PRIV-6, REQ-4, DATA-4).**
+- **Too many separate pieces.** Unsubscribe and suppression are built from separate token formats, length limits, hash keys and senders.
+- **Each one fails differently.** The invite email's own link is rejected. Re-opt-in is impossible. A `JWT_SECRET` rotation empties the list. Temporary bounces block an address forever. One sender ignores the list. Parallel invites get past the 3-per-week cap (30 parallel → 30 invites).
+- **The legal stakes.** This is the area most likely to produce complaints and anti-spam problems after launch.
 
-**The biggest risks that were fixed.**
+**3. Background jobs have fixed per-run budgets that do not grow with users (DATA-3, OPS-4, OPS-5).**
+- **Clean-up.** It deletes at most 10,000 rows per table per day (100,000 refresh tokens). At 20k users about 120,000 token rows are written per hour (projected), so "deleted after N days" stops being true and the table grows about 0.4 GB a day.
+- **Email.** Notification emails reach at most 200 people an hour site-wide. Morning digests that miss 14:00 local are dropped.
+- **Reminders.** 500 cards in a read-only workspace stop stale and due reminders for every other workspace (reproduced).
 
-- Account deletion works for solo users (REQ-1/REQ-2), and every row tied to a person is cleared (PRIV-5).
-- Reminders run on a 5-minute schedule instead of one job per card (OPS-2/OPS-3), so they no longer starve invite emails of the job quota.
-- Every rate limit that a burst could get past is now counted in the database (API-3).
-- Write bursts on one board answer 503 "busy" instead of 500, and a card add holds the board lock for fewer statements (API-4).
-- Opt-in emails have one-click unsubscribe (PRIV-2), and invite emails can no longer be used to spam (PRIV-3).
-- Removed buyers can cancel what they pay for (MAP-1), and archiving a paying workspace is refused (MAP-5).
-- Dates show correctly in every time zone (FE-1/FE-2).
-- `schema.prisma` now matches the real database, so the next migration will not silently drop 43 foreign keys (DATA-5).
+**4. Capacity at 20,000 people at once (PERF-1, DATA-6, OPS-6, DATA-10).**
+- **Polling cost.** Every poll costs 3 SQL statements (measured), 2 of them the managed session check. That is about 2,900 requests and 8,600 statements per second for a realistic mix, and up to 7,800 and 23,500 with everyone in chat (projected, verifier). Each request opens its own database connection.
+- **A busy board.** 100 parallel writes on one board gave 37 "busy" answers and 5 database-connection failures (measured), with no lost data.
+- **Office sign-up.** Sign-up allows 5 per IP per hour (managed core).
+- **The real limits are unknown.** The platform's database connection limit, statement timeout and load-test policy are not in the repo; the owner must ask EzyStudio.
+
+**5. Money and lock-outs happen silently (REQ-3, REQ-1, REQ-8).**
+- **Read-only without warning.** A team that goes over its plan, or cancels, gets 14 silent days and is then read-only. Nobody is notified.
+- **Unrecorded payments.** Before a live gateway, the live site offers an upgrade, takes a sandbox "payment" and never applies the plan.
+- **Unseen money events.** Refunds that match two subscriptions, and payments for deleted workspaces, are only logged; the site has no way to tell its owner. Template 0.10.30 adds the email channel this needs.
+
+## 2a. Local load ladder (k6, measured on this laptop)
+
+Run by the lead at 13:55–14:25 with `tests/load/run-ladder.mjs spread "10 25 50 100 200"` (k6 1.4.2).
+- **Setup:** `astro dev` + one local `workerd` on port 4398, a separate database `audit_load` seeded with 200 users in 20 workspaces (`tests/load/seed.mjs`), Postgres in Docker on the same laptop.
+- **Pacing:** each virtual user keeps the app's own rhythm: board poll 5 s, chat pulse 3 s with chat open, bell 30 s, one action every 3–10 s.
+- **Evidence:** `evidence/2026-12-03/perf/ladder-2026-12-03/`.
+
+| Users at once | Req/s | HTTP p95 | Errors | Board sync p95 | Chat delivery p95 | Lost / duplicated data | Status |
+|---|---|---|---|---|---|---|---|
+| 10 | 4.4 | 273 ms | 0 % | 5.15 s | 3.14 s | none | PASS |
+| 25 | 11.9 | 713 ms | 0 % | 5.81 s | 4.67 s | none | FAIL (targets) |
+| 50 | 16.9 | 2.32 s | 0 % | 9.26 s | 10.03 s | none | FAIL (targets) |
+| 100 | 12.7 | 4.77 s | 0 % | 14.93 s | 17.53 s | none | **STOP** (p95 > 3 s) |
+| 200 | — | — | — | — | — | — | not run (ladder stopped) |
+
+What this shows (measured):
+- **Data integrity held at every level.** Lane counts, card positions, board revisions, message sequence, duplicates and lost messages all came out at zero, and there were 0 % HTTP errors even when overloaded.
+- **This laptop's single dev-mode `workerd` saturates at about 17 requests per second.** Throughput falls once it is overloaded: 12.7 req/s at 100 users. The same scripts on 2026-11-22 gave the same ceiling (~21 req/s).
+- **One user at the app's rhythm makes about 0.35–0.5 requests per second.** Most of that is polling.
+
+What it does **not** show:
+- **Production capacity.** Production runs the built Worker on Cloudflare's many isolates, against Prisma Postgres, not one dev-mode process. The laptop ceiling is a property of the laptop.
+- **What would decide 20,000 at once.** That is the per-request cost:
+  - 3 SQL statements and one new database connection per poll (measured);
+  - at 0.35–0.5 req/s per user, that projects to roughly **7,000–10,000 requests per second** and **21,000–30,000 statements per second** for 20,000 users with chat and board open. The verifier's lower, realistic mix is ~2,900 req/s and ~8,600 statements/s.
+  - The platform's database connection limit and statement throughput are the unknowns that decide it, and EzyStudio has to supply them (§8).
+
+**Projection for 20,000 people at once (labelled), and what breaks first:**
+
+| Order | Limit | At about | Basis |
+|---|---|---|---|
+| 1 | Notification emails (≤ 200 people/hour site-wide); digests dropped after 14:00 local | 1,000–3,000 opted-in users | code caps, verified (OPS-4) |
+| 2 | Office sign-ups behind one IP (5/hour) | the 6th colleague in an hour | managed core (OPS-6) |
+| 3 | Retention clean-up falls behind (refresh tokens ~120k/hour written vs ≤ 100k/day deleted) | a few thousand daily users | measured caps, projected rates (DATA-3) |
+| 4 | Database connections and billed statements from polling | unknown platform limit; ~3k–10k req/s and ~9k–30k statements/s at 20k | measured per-request cost, projected (PERF-1, DATA-10) |
+| 5 | One busy board's row lock (37 % "busy" at 100 parallel writes) | a large team on one board | measured (DATA-6) |
+
+A real 20,000-user test needs distributed k6 (k6 Cloud or several generators), a staging copy of the site, EzyStudio's load-test policy and limits, and the owner's approval and budget. At the projected rates that is about 10–36 M requests and 30–110 M statements per hour.
 
 ## 3. Baseline results
 
-### Before: commit `ba62768`, 2026-11-30 (`docs/audit/evidence/baseline/`)
+Commands were run in a clean export of `5fde51e` (`git archive`), with Node 24.22.0 and npm 11.19.1. Logs are in `docs/audit/evidence/2026-12-03/baseline/`.
 
-| Check | Result |
-|---|---|
-| `npm ci` | Pass, with a warning: `workerd@1.20261101.1` postinstall not covered by `allowScripts` (OPS-10) |
-| Typecheck `tsc --noEmit` | **Fail: 1 error.** `tests/demo-login.test.ts:6` TS2578, an unused `@ts-expect-error` (OPS-1/CODE-1) |
-| Unit tests | 142 files, 1,600 passed, 1 skipped |
-| Integration tests | Run separately by the lead (DB `audit_itest`); the result is not stored in `evidence/baseline/` |
-| `npm run build` | Pass, about 10 s |
-| `npm audit` | 0 vulnerabilities (431 prod, 615 total dependencies) |
-| `npm outdated` | 19 behind. All are minor or patch updates except `prisma` 8 (rc only) and `vitest` 5. `@astrojs/cloudflare` 14.3.4 → 14.4.9, `hono` 4.13.19 → 4.13.23 |
-| CI | None, and none is possible: the platform's Prepare step refuses `.github/workflows` |
-| Secret scan (tree and full history) | Only obvious fake test fixtures |
-| `npm run platform -- check` | Template files untouched (115 files, 0.10.26); 0.10.28 available (since merged) |
-| `npm run platform -- jobs` | 9 "no handler" problems, exit 1 (OPS-7) |
-| `node store-check.mjs` | **3 FAIL:** hidden files (`.claude/`), shell scripts (`tests/load/*.sh`), template 0.10.26 vs 0.10.28 |
-
-### After fixes: working tree, 2026-12-01
-
-| Check | Result |
-|---|---|
-| Typecheck `npx tsc --noEmit` | 0 errors |
-| Unit tests | 163 files, 1,727 passed, 1 skipped |
-| Integration suite (post-fix), real Postgres, fresh DB | 81 files, 1,023 tests, all passing. The first full run (37.6 min) had 8 failures in 4 files. All 8 were tests still asserting the old behaviour: 4 new routes missing from the authz matrix; a member lowering their OWN role (REQ-7); a guest now shown in the picker for their own board (MAP-2); 3 new cleanup counters; `member_limit` no longer written (MAP-14), which cascaded into 3 later journey steps. Those tests were updated, keeping every security assertion, and the 4 files were re-run: 296/296 pass. |
-| `npm run build` | Pass. `/pricing/`, `/privacy/` and `/terms/` are prerendered |
-| `npm run platform -- jobs` | ok (15 lists, 10 schedules) |
-| `node store-check.mjs` | Every check passes, after the 0.10.28 merge (`f1ec444`) and `npm audit fix` for cross-spawn GHSA-ghv9-86vm-4v8m (`5ca5e28`) |
-| `npm audit` / clean `npm ci` | 0 vulnerabilities; no install-script warning (OPS-10) |
-| `npm run check` | Now runs typecheck, tests and build (`tests/release-gate.test.ts` guards this) |
-| Migrations | 2 new, additive (`20261130100000_account_deletion_solo_workspaces`, `20261201100000_server_wave2`); applied to the local dev DB; `prisma migrate diff` empty |
-| `npm audit` | Not re-run; no dependency was added |
-
-## 4. Findings (merged: one row per root issue)
-
-There are **108 original findings: 0 Critical, 8 High, 38 Medium, 62 Low.**
-They come from the system map (19), REQ (12), API (9), SEC (3), DATA (9), OPS (14), PERF (5), FE (12), CODE (14), PRIV (10) and the lead (1).
-After merging duplicates there are **91 root issues: 7 High, 32 Medium, 52 Low.**
-- Evidence labels: **C** = Confirmed (reproduced), **L** = Likely (code trace), **S** = Suspected.
-- Effort: S under 2 h, M under a day, L over a day.
-
-### High
-
-| id(s) | sev | area | title | location | evidence | failure scenario | impact | fix applied / recommended | regression test | effort | status |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| PRIV-1 = MAP-8 | High | Privacy/legal | No privacy policy, terms or legal page | `src/pages/`, footer, register | C: grep, live 404 | People sign up, pay and chat with no notice of data use or rights | GDPR Art. 13/14; gateways and Resend require it | Draft `/privacy/` and `/terms/` built and linked everywhere; **owner adds contact and gets counsel review** | `marketing.test.ts` PRIV-1 | M | owner action |
-| REQ-1 | High | Account | Solo user with any past content can never delete their account | trigger `lanefold_before_user_delete`, `account-preflight.ts` | C: `req/delete-account.mjs` | Archive everything → preflight "empty it first" → no delete routes → 500 | Right to erasure broken for solo users | Solo workspaces are purged with the account (files queued); preflight lists them; UI shows them | `account-deletion-solo.test.ts` | M | fixed |
-| DATA-1 = MAP-4 | High | Jobs/data | Recurring card stops forever once its creator deletes their account | `jobs/recurring-cards.ts:150` | C: `data/recurrence-fk.sql` | Every run hits an FK error and rolls back | Team silently loses recurring work | Actor only if the user exists; FK `ON DELETE SET NULL` | `account-deletion-solo.test.ts` DATA-1 | S | fixed |
-| OPS-2 = MAP-7 | High | Jobs | One job per reminder uses up the site-wide 10/min job quota | `card-detail.ts:756-1043`, `due-reminders.ts` | C local (20 sends per request); L live | 20 timed checklist items → an invite in another workspace is refused | Invite and approval emails and reminders lost | `due-reminders` on a `*/5` schedule; per-card sends removed | `board-writes-fixes` OPS-2/OPS-3 | M | fixed |
-| OPS-1 = CODE-1 | High | Release | Release gate red and unenforced (typecheck failing, not in `check`, no CI) | `package.json` check; `tests/demo-login.test.ts:6` | C: typecheck log | Type error ships through Publish | Rubric: release gate red | `check` = typecheck + test + build; directive removed (no CI possible) | `release-gate.test.ts` | S | fixed |
-| FE-1 | High | Frontend | Every due date shows a day early west of UTC | `src/i18n/format.ts:18` | C: `fe/tz-card.mjs`, screenshot | Due 30 Nov shows "Nov 29" in all of the Americas | People plan to the wrong deadline | Caller's zone wins; `formatDay` for date-only values | `date-only-format.test.ts` | S | fixed |
-| MAP-1 | High | Billing | Removed or demoted buyer keeps paying and cannot see or cancel | `checkout.ts:306-372` | L: code trace (no Site Key) | Renewals charge someone with no access | Chargebacks | Buyer always sees and cancels their own subscription | `billing-fixes` MAP-1 ×2 | M | fixed |
-
-### Medium
-
-| id(s) | sev | area | title | location | evidence | failure scenario | impact | fix applied / recommended | regression test | effort | status |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| REQ-8 | Med | Billing | Pro and Team cannot be bought until the sandbox prices exist | `plan_limits.price_key_monthly`, `billing.ts` | L | Limit hit → checkout 404 → grace → read-only, no way to pay | Paid flow down at launch | No grace or prompts when nothing is purchasable; **owner creates `pro-monthly`, `team-monthly`** | `billing-fixes` REQ-8 | S | owner action |
-| DATA-4 = PRIV-8 | Med | Data/privacy | `activity`, `audit_events`, `card_board_exits` grow forever | `jobs/sweeps.ts` | L | Hundreds of thousands of rows a year per busy workspace | Storage cost; data kept forever | Cleanup: audit log 365 days, board-move markers 30 days; card activity kept for the life of the board (owner's choice, like Trello); **owner still decides archived-workspace purge and chat retention** | `billing-fixes` DATA-4 | M | fixed / owner action |
-| API-3 = DATA-3 = MAP-11 = MAP-12 | Med | Limits | Rate limits read then write; parallel bursts pass (chat, invites, search, token misses) | `chat.ts:1117-1150`, `members.ts:239-260`, `soft-limit.ts` | C: 40 parallel sends → 40 stored | A script floods a DM; 45 join links an hour | Spam and cost guards stop only polite clients | Advisory lock and counting inside the write (`dbLimited`); read marker kept soft on purpose | `api-edge` 40 parallel sends; `billing-fixes` API-3, MAP-12 | M | fixed |
-| API-4 = DATA-2 | Med | Concurrency | Write burst on one board answers 500 (P2028) | `card-detail.ts:209`, `boards.ts:1139` | C local: 37 of 40 → 500 | A team pastes cards during an import | Lost writes | Explicit transaction timeouts; shorter board lock; P2028/P2034 → 503 `busy` | `board-writes-fixes` API-4, DATA-2 | M | fixed |
-| PRIV-2 = MAP-3 | Med | Email | No one-click unsubscribe; opting out needs sign-in | `mail/send.ts`, notification and digest mail | C: `render-emails.out` | Signed-out user can't unsubscribe and marks the mail as spam | Sending-domain reputation; bulk-sender rules | HMAC-token unsubscribe without sign-in + RFC 8058 headers | `mail-unsubscribe`, `mail-privacy` | M | fixed |
-| PRIV-3 = SEC-2 | Med | Email abuse | Invite emails carry chosen text to any address, with no per-recipient cap | `members.ts:855-958`, `templates.ts` | C (render) / L (volume) | "PayPal Security" invites the same victim every hour | Phishing from the owner's domain | Fixed subjects, defanged names, ≤3 per address per 7 days, daily inviter cap, suppression link; **bounce webhooks need the owner's secret** | `mail-hardening`, `invite-caps`, `email-suppression`, wave2 PRIV-3 | M | fixed |
-| PRIV-4 | Med | Privacy | No self-service data export | — | C: endpoint inventory | Access request means hand-run SQL | GDPR Art. 15/20 | `GET /account/export` (own rows, 1/hour) + button | `mail-privacy` export | M | fixed |
-| PRIV-6 | Med | Privacy | Home page loads images from a third-party CDN | `HeroVisual.astro:19` | C: headless capture | Every visitor's IP is sent to the CDN | GDPR risk; breaks a project rule | Images moved to `src/assets` | `marketing.test.ts` | S | fixed |
-| DATA-5 = MAP-19 | Med | Schema | `schema.prisma` lacks 43 user FKs and 4 trigram indexes | `prisma/schema.prisma` | C: `migrate diff` | The next migration drops them unnoticed | Deletion stops cascading; search slows | Modelled in the schema; diff empty (no CI to enforce) | evidence `schema-drift-after*.sql` | M | fixed |
-| DATA-6 | Med | Performance | A 10k-card export takes 2–5 s and 1–2.5 MB per request | `import-export.ts` | S (dev server) | Worker CPU limit hit | Failed exports | Unpaged export capped at 2,000; 1,000-card cursor pages; UI pages through | `board-writes-fixes` DATA-6; `board-export-client` | M | fixed |
-| LEAD-1 | Med | Frontend | No screen linked to board export (`export-menu.tsx` never wired in) | `src/app/import-export/export-menu.tsx` | C: import search | A board admin finds no Export button though marketing promises one | Advertised feature unreachable | Export section in board settings (JSON/CSV, paged) | `board-export-client.test.ts` | S | fixed |
-| REQ-2 | Med | Account | Solo paid workspace blocks deletion until the period ends | trigger `paid_workspace` | L | Deletion refused for up to a month | Delay; confusing copy | Deletes once cancelled; new `POST …/billing/end-now`; "End plan now" in UI | `account-deletion-solo`, `billing-fixes` REQ-2 | M | fixed |
-| MAP-2 | Med | Collaboration | Board guests can't be assigned, mentioned or notified | `card-detail.ts:512-528`, `notifications.ts` | L | Assigning a guest → 404; replies never reach them | Guests miss work | A seat on THIS board counts; guests see their notifications | `board-writes-fixes`, `server-wave2` MAP-2 | M | fixed |
-| MAP-5 | Med | Billing | Archiving a workspace leaves its subscription billing | `workspace-settings.ts:138` | L | Archived Team workspace still renews | Paying for nothing | 409 `plan_active` until cancelled; dialog links to Billing | `billing-fixes` MAP-5 | S | fixed |
-| MAP-6 | Med | Members | Workspace invite delete/resend reach board invites | `members.ts:960-1004` | L | A board invite is hard-deleted through the workspace route | Permissions bleed between the two kinds of invite | `boardId: null` in the `where`s | `billing-fixes` MAP-6 | S | fixed |
-| API-1 | Med | API | Malformed or empty JSON answers 500 on 101 routes | `app.ts:153` | C: fuzz | Body `{"a":` → 500 | 5xx noise; clients retry | 4xx `HTTPException` → 400 `invalid_input` | `api-edge` integration | S | fixed |
-| API-2 | Med | API | NUL or lone surrogate in text answers 500 | `validation.ts:43` | C: fuzz | `{name:"a\u0000b"}` → 500 | 5xx; pasted text fails | `textField` refuses (422). **Open:** `/memberships/%00/cancel`; `PATCH /auth/me` upstream | `api-edge` unit + integration | S | partial |
-| OPS-3 | Med | Jobs | Hourly safety net misses short reminders; duplicated boards never schedule | `due-reminders.ts:31-70` | L | A 15-min reminder whose job was refused is dropped | Silent missed reminders | 5-min schedule covers every case | `board-writes-fixes` OPS-2/OPS-3 | S | fixed |
-| OPS-4 | Med | Ops | Health says OK with the DB down; outages answer 500 | `app.ts:87-155` | C: `ops/db-down.out.txt` | DB down: `/health` 200, everything else 500 | Late detection | `/health` runs `SELECT 1` → 503; unreachable DB → 503; **owner adds an uptime monitor** | `api-edge` /health | S | fixed |
-| OPS-5 | Med | Cost | Polling costs about 154k–218k requests an hour per 100-member workspace | `use-board-sync.ts`, chat poll, bell | L (model + local) | 100 active members, about 60 queries a second, mostly "nothing changed" | The owner's bill grows linearly with seats | Recommended: one combined `/sync` poll and a slower pulse. Only PERF-4 is done | — | M-L | open |
-| OPS-6 | Med | Email | Digest emails dropped under the provider rate limit | `morning-digest.ts:281-295` | L | 429 → no digest that day | Missed opted-in email | Sequential sends with retry; `digests.emailed_at` claim and re-send | `mail-unsubscribe` OPS-6; wave2 OPS-6 | S-M | fixed |
-| OPS-7 | Med | Jobs | Jobs check shows 9 lists with "no handler" | `background.ts:25-75` | C local / S publish | Publish may refuse the manifest | Publish blocked; real misses hidden | Literal handler keys | `background-handlers.test.ts` | S | fixed |
-| OPS-8 | Med | Reliability | `waitUntil` work is fire-and-forget | `after-response.ts` | L | DB blip halfway through 300 Flow actions | Lost notifications and automations | `flow-events` job; `notify-retry` job (watcher fan-out not retried) | `after-response`, `notify-retry` | M | fixed |
-| OPS-9 | Med | Docs | Publish guide and runbook give wrong steps | `OWNER-PUBLISH-GUIDE.md`, `RUNBOOK.md` | C | Owner waits for a code nothing sends | Confused first publish | Rewritten; first publish stated as one-way; **rollback rehearsal pending** | — | S | fixed |
-| PERF-1 | Med | Performance | `/app` board over the 250 KB gz budget; CSS of every lazy screen blocks first paint | `app/[...path].astro` | C: bundle + Lighthouse (mobile 46, LCP 9.3 s, CLS 0.105) | Slow board on phones | Slow core screen | Host CSS 44.5 → 26.7 KB gz; skeleton added. JS shell unchanged, total still about 270 KB gz; **not re-measured** | — | M | partial |
-| PERF-3 | Med | Cost | Every poll costs 3 billed queries (session check) | `src/platform/auth/session.ts` (managed) | C: statement log | About 580k queries an hour at 100 viewers | Main DB cost | Cache the family check or trust the JWT on GET polls (upstream) | — | M | upstream |
-| FE-2 | Med | Frontend | Due-time cards marked Overdue hours early ahead of UTC | `card.tsx:55`, `card-bar.tsx:608` | C: screenshot | UTC+14 user sees Overdue 12 h early | Wrong urgency | `isOverdue` uses `dueAt`; server sends `dueAt`; My Day groups by it | `date-only-format`, `due-at-client`, wave2 FE-2 | S | fixed |
-| FE-3 | Med | A11y | Keyboard drag and drop does not cross lanes | `boards/canvas.tsx` | C: `fe/kbd-dnd.mjs` | Space → Right → Space reorders in place | Keyboard users can't move cards | Own coordinate getter and slot logic; **manual browser check pending** | `keyboard-dnd.test.ts` | M | fixed |
-| FE-4 | Med | A11y | Collapsed sidebar links have no accessible name | `design.css:484` | C: axe | Screen reader says "link, link…" | Navigation unusable by name | Text clipped visually; tooltips | a11y guards | S | fixed |
-| FE-5 | Med | A11y | Label chip text under AA | `contrast.ts:44` | C: axe | White on `#d64545`: 4.37:1 | Labels unreadable for low-vision users | Higher-contrast ink, ≥4.5 | `contrast.test.ts` | S | fixed |
-| FE-6 | Med | A11y | Dark-mode card meta text under AA | `trello.css:6` | C: axe | 4.21:1 on every card | Hard to read | `--tl-muted` raised to 74% | `contrast.test.ts` | S | fixed |
-| CODE-2 | Med | Payments | `/thanks/` turns 429/503 into 404 "start again" | `thanks/index.astro` | L; 404 path reproduced | Platform 5xx → buyer told to start again | Double purchase | 404 only for 404; else 503 "payment is safe" with auto-retry | `billing-fixes` CODE-2 | S | fixed |
-
-### Low
-
-| id(s) | sev | area | title | location | evidence | failure scenario | impact | fix applied / recommended | regression test | effort | status |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| SEC-1 = MAP-9 | Low | Authz | Any account can file access requests on any board id, notifying another tenant's admins | `board-access-requests.ts:64-119` | C: `sec/authz/access-requests.mjs` | Phishing name delivered into other tenants' bells | Nuisance and phishing; a careless approve | Stored only with a real path in (member, former member, seat or token); same 202 for all. **Behaviour change:** the invite link is needed | `api-edge` integration ×2; `board-token` | S | fixed |
-| PRIV-5 = DATA-7 = MAP-16 | Low | Privacy | Personal rows left after deletion (no FK) | `lane_prefs`, `*.created_by`, `archived_by`, `invite_link_by`, `digests` | C: real erasure scan | Lane prefs and template ids survive | Erasure incomplete | 7 FKs (CASCADE / SET NULL) after orphan clean-up | `account-deletion-solo` PRIV-5 | S | fixed |
-| REQ-3 = MAP-15 | Low | Account | Blocked deletion answers 500 | managed `security-routes.ts:476` | C | Owner of a shared workspace → 500 | No reason given | Our `onError` maps P0001 to 409 + reason; managed route upstream | `api-edge` 409 | S | fixed |
-| REQ-5 = MAP-17 | Low | Workspaces | Cap counts created, not owned, workspaces | `boards.ts:667` | C | Transfer and leave → still capped | Users locked out | Counts owned live workspaces (create, restore, transfer) | `billing-fixes` REQ-5; wave2 MAP-17 | S | fixed |
-| REQ-4 | Low | Workspaces | Restore bypasses the 10-workspace cap | `workspace-settings.ts:156` | C | 11+ live workspaces | Abuse cap bypassed | Locked cap check on restore | `billing-fixes` REQ-4 | S | fixed |
-| REQ-6 | Low | Billing | Rename works in a read-only workspace | `workspace-settings.ts:98` | C | `PATCH` name → 200 | Inconsistent rule | 409 `workspace_read_only` | `billing-fixes` REQ-6 | S | fixed |
-| REQ-7 | Low | Members | Self-demotion refused (SPEC says allowed) | `members.ts:545` | C | Admin can't step down | Spec deviation | Lowering allowed; last owner 409; UI picker | `billing-fixes` REQ-7; `members-own-role` | S | fixed |
-| REQ-9 | Low | Content | "Unlimited" claims vs real caps | `src/content/site.ts` | C | 500-member cap hit | Advertising claim | "Up to 500 / 1,000" + fair-use note | `marketing` REQ-9 | S | fixed |
-| REQ-10 | Low | Content | "Export any time" but admin-only | `site.ts`; `import-export.ts:45` | C | Member gets 403 | Over-promise | Copy says board admins | `marketing` REQ-10 | S | fixed |
-| REQ-11 | Low | Docs | SPEC says `/pricing/` 404s in FREE_FOR_ALL | `pricing.astro` | C | — | Spec drift | SPEC updated to the shipped behaviour | — | S | fixed |
-| REQ-12 | Low | Docs | Product docs disagree with the code | `HANDOFF.md`, `CHANGELOG.md` | C | An agent rebuilds the removed Inbox | Wasted work | Docs updated | — | S | fixed |
-| API-5 | Low | API | Double-click star → 500 | `boards.ts:923` | C | One click errors | Noise | `skipDuplicates` | `board-writes-fixes` API-5 | S | fixed |
-| API-6 | Low | API | Non-object body repaired into defaults | `board-members.ts:95`, `boards.ts:337` | C: side-effect fingerprint | `[]` rotates the invite link | Surprising destructive default | 422 on the two confirmed routes. 11 files still use `objectOf(value) ?? {}` (not shown harmful) | `api-edge`, `board-writes-fixes` API-6 | S | partial |
-| API-7 | Low | API | Comments duplicated on retry | `card-detail.ts:441` | C | Lost response + resend → two comments | Duplicates and double notifications | `comments.client_id` unique; client sends it | wave2 API-7; `comment-client-id` | M | fixed |
-| API-8 | Low | API | Invite cap allows 31, not 30 | `members.ts:260` | C | 31 × 201 | Off by one | `>=` | `billing-fixes` API-8 | S | fixed |
-| API-9 | Low | API | Astro cross-site 403 is plain text | Astro `checkOrigin` | C | Non-JSON 403 | Cosmetic | Accepted (secure) | — | S | open |
-| SEC-3 | Low | Files | Stored file size and type never checked at completion | `card-detail.ts`, `chat-files.ts`, `board-background.ts` | S | Understated size bypasses quota | Plan limits bypassed | Compare `completeUpload()` result; 409 `file_mismatch`. Platform storage behaviour still unproved | `api-edge`, `board-writes-fixes` SEC-3 | S | fixed |
-| DATA-8 | Low | Migrations | 7 released migrations without BEGIN/COMMIT | `prisma/migrations/…` | C | A failed index build leaves no uniqueness | Low today | Documented (released files never edited); new ones wrapped; no CI lint possible | — | S | partial |
-| DATA-9 | Low | Schema | `digests.card_ids` is `Int[]` (forbidden) | `schema.prisma` Digest | L | Prisma read fails only when live | Latent break | Converted to `jsonb` | wave2 | S | fixed |
-| MAP-10 | Low | Cards | Same-board copy keeps assignees who lost access | `card-fields.ts:301` | S | Ghost assignee | Minor | Filter through `eligible()` | `board-writes-fixes` MAP-10 | S | fixed |
-| MAP-13 | Low | Billing | Grace-days change ignores running clocks | `billing.ts:274` | L | Old clocks keep 14 days | Setting half applies | Running clocks moved; index; copy | `billing-fixes` MAP-13 | S | fixed |
-| MAP-14 | Low | Billing | `member_limit` written, never read | `payments-hooks.ts:162` | C | Stale value | Future misuse | No longer written; **dropping the column needs owner approval** | `billing-fixes` MAP-14 | S | fixed |
-| MAP-18 | Low | Payments | Payment event de-dup checks first and records later (managed core) | `src/platform/payments.ts:588` | S | A retry on a second isolate runs the hook twice | Double plan change if a hook is not idempotent | Claim the event id first (upstream) | — | S | upstream |
-| OPS-10 | Low | Build | `allowScripts` pins an old `workerd` | `package.json` | C | Strict build skips the postinstall | Possible build failure | Pin updated | `release-gate` | S | fixed |
-| OPS-11 | Low | Jobs | file-cleanup has no time budget | `jobs/files.ts` | L | 800 s run against a 60 s limit | Jobs may pause | 35 s budget; skip without `SITE_URL` | `file-cleanup-budget` | S | fixed |
-| OPS-12 | Low | Email | Digest misses users past the first 5,000 | `morning-digest.ts:41` | L | High ids never get one | Feature loss at scale | Scan only people due now | `morning-digest` OPS-12 | S | fixed |
-| OPS-13 | Low | Logs | No request id; share tokens in the error log | `app.ts:154` | L | Token written to the logs | Minor secret exposure | Redacted path + cf-ray | `api-edge` redactPath | S | fixed |
-| OPS-14 | Low | Store | store-check fails 3 checks | `.claude/`, `tests/load/*.sh`, template | C | Listing refused | Delay | Hidden files and scripts fixed; 0.10.28 merged; store-check passes; `demo-login.sql` still the template example | — | S | fixed |
-| PERF-2 | Low | Performance | Board chunk over 50 KB gz | `board-screen.tsx` | C | 52 KB gz on first open | Budget broken | 49.8 KB gz (bulk bar and recurrence lazy) | — | M | partial |
-| PERF-4 | Low | Cost | Board poll ignores input idleness | `use-board-sync.ts` | C | Wall screen polls all day | Wasted queries | 30 s / 60 s back-off after 5 / 15 min idle | `board-sync-idle` | S | fixed |
-| PERF-5 | Low | Performance | `/pricing/` rendered on every visit | `pricing.astro` | C | Worker hit per view | Slower marketing page | Prerendered; plans filled from JSON | `marketing` | S | fixed |
-| FE-7 | Low | A11y | Board touch targets 16–24 px | `polish.css` | C | Mis-taps on phones | WCAG 2.5.8 | 44 px under coarse pointer | `rtl-contract` | S | fixed |
-| FE-8 | Low | UI | Card panel breaks the uniform control height | `trello-card.css` | C | 28 px and 36 px controls | Owner-flagged rule | `var(--control-h)` | `card-panel-control-height` | S | fixed |
-| FE-9 | Low | i18n | English strings in the Arabic UI | locale catalogues | L: screenshot | "Add", "Filter" in English | Mixed UI | 36 values per locale (machine drafts, need review) | `ui-literals` | S | fixed |
-| FE-10 | Low | Rules | Inline `style={}` | `card.tsx`, `lane.tsx` | C | — | Rule breach | `useDragStyle` | `no-inline-style` | S | fixed |
-| FE-11 | Low | A11y | Public header and auth tabs under 44 px | `Base.astro` | C | "Sign in" 55×24 | Harder tapping | Coarse-pointer rules | `rtl-contract` | S | fixed |
-| FE-12 | Low | A11y | Focus lost after the palette closes | `palette.tsx` | C | Esc → focus on body | Keyboard users lose their place | Restore the opener | `palette-focus` | S | fixed |
-| CODE-3 | Low | Sync | Reactions, sharing and stale-days skip the rev bump | `card-detail.ts:1190`, `board-members.ts:402`, `board-stale.ts` | C | Collaborator never sees the change | Stale UI | Rev bumped in a transaction | `board-writes-fixes`, `api-edge` | S | fixed |
-| CODE-4 | Low | Code | `bumpRev` copied 7× with different errors | several routes | C | 404 vs 500 for the same race | Inconsistency | One `board-rev.ts` | `board-rev.test.ts` | M | fixed |
-| CODE-5 | Low | Code | Board-visibility SQL repeated about 20 times; one copy drifted | `workspaces.ts` and about 20 fragments | C | The next access change misses a copy | Privacy risk on change | Recommended: one `Prisma.sql` builder. **Deferred on purpose** | — | M | open |
-| CODE-6 | Low | Privacy | Two `maskEmail` rules | `user-search.ts`, managed `admin.ts` | C | Domain shown in one screen | Inconsistent | Strict mask in user-search; managed upstream | `user-search-mask` | S | fixed |
-| CODE-7 | Low | Code | Dead code documented as shipped | swimlanes, table/timeline views, export-menu… | C | Docs promise views that aren't reachable | Confusion | Deleted; page progress installed; unused tables noted | `page-progress` | S | fixed |
-| CODE-8 | Low | Types | Casts cut the validator contract | `card-fields.ts`, `chat.ts`, router | C | A write without a validator compiles | Lost type safety | Typed bodies; `validateSearch` | `chat-search` | S | fixed |
-| CODE-9 | Low | Flows | Flow-run release failure swallowed | `flows/engine.ts:325` | L | Quota silently held | Lost quota | Log + retry once | `board-writes-fixes` CODE-9 | S | fixed |
-| CODE-10 | Low | Data | Lane copy bypasses the key-length guard | `lane-actions.ts:135` | C (computed) | Copy #373 → 500 | Rare | `keyOrNull` fallback | `board-writes-fixes` CODE-10 | S | fixed |
-| CODE-11 | Low | Tests | Permission codenames not pinned | `tests/permissions.test.ts` | C | Rename passes the tests | Rule unenforced | Codenames pinned | `permissions.test.ts` | S | fixed |
-| CODE-12 | Low | Code | 1,400–1,600-line route files | `chat.ts`, `card-detail.ts`, `members.ts`, `boards.ts` | C | One change hits 5 routes | Review risk | Recommended: split and move helpers. **Deferred on purpose** | — | M | open |
-| CODE-13 | Low | Docs | Comments contradict the code | `public-board.ts`, `[token].astro`, docs | C | Wrong follow-up work | Misleading | Corrected | — | S | fixed |
-| CODE-14 | Low | Tests | Wall-clock assertions | `markdown.test.ts`, `cache.test.ts` | L | False red on a loaded machine | Weakened gate | Work counter and fake timers | the tests | S | fixed |
-| PRIV-7 | Low | Email | Digest English-only, no opt-out link | `morning-digest.ts:255` | C | German user gets English | Harder opt-out | 20 locales + links | `mail-unsubscribe` | S | fixed |
-| PRIV-9 | Low | Licences | Weak-copyleft build-time deps; OFL notice missing | `package.json` | C | — | Notice duty | Inter OFL shipped; `prisma` still a prod dependency; no licence check | — | S | partial |
-| PRIV-10 | Low | Chat | Deleted DM peer shown with an empty name | `chat.ts:838` | C | Unnamed conversation | Confusion | `peer: null` → "Deleted user" | `api-edge` integration | S | fixed |
-
-## 5. Systemic issues (root causes)
-
-1. **Limits that read and then write.** Chat, invites, join links, search, token misses and invite caps all counted committed rows and then wrote, often in the Site Cache. A parallel burst got past every one of them (API-3, DATA-3, MAP-11, MAP-12, API-8). Now each limit is decided inside the write, under an advisory lock. **Rule for new code:** any limit is decided in the same statement or lock as the write, never from the cache.
-2. **Helpers copied instead of shared.** `bumpRev` existed in 7 copies (fixed as CODE-4). The board-visibility rule exists in about 20 copies, one of which has drifted (CODE-5, deferred). There are two email masks (CODE-6). Copies drift, and here drift means privacy bugs.
-3. **No enforced release gate.** There is no CI, and the platform does not allow one. `check` skipped the type check, so it went red unnoticed (OPS-1). Nothing compared `schema.prisma` with the real database (DATA-5). The jobs check was red, so it could not catch a real problem (OPS-7). `check` now runs typecheck, tests and build. The schema-diff and migration lints still have nowhere to run except locally.
-4. **Live conditions were never tested.** Problems in this group:
-   - concurrency (P2028 500s, duplicate stars and comments);
-   - platform quotas (job sends, OPS-2);
-   - time zones (FE-1, FE-2);
-   - a database outage (OPS-4);
-   - real browsers (keyboard drag and drop, accessible names, contrast).
-
-   The unit suite was large and green, but every one of these was found only by running the app.
-5. **Legal and privacy were never in scope.** There was no privacy policy, terms page, unsubscribe link, data export, retention policy or third-party asset check (PRIV-1 to PRIV-8). This is now addressed in code. The legal text and the retention decisions are the owner's to finish.
-6. **Gaps where features meet.** Each feature worked alone; the combinations failed:
-   - account deletion with recurring cards (DATA-1), billing (REQ-2, MAP-1) and solo workspaces (REQ-1);
-   - archiving a workspace while its subscription renews (MAP-5);
-   - board guests with notifications (MAP-2);
-   - workspace transfer with the creation cap (REQ-5).
-7. **Docs ahead of or behind the code.** The publish guide, runbook, HANDOFF and STATUS described steps and features that did not match the code (OPS-9, REQ-12, CODE-7, CODE-13). These were corrected.
-
-## 6. PRD coverage (from `areas/req.md`, updated after fixes)
-
-| Feature | At audit | After fixes |
+| Check | Command | Result |
 |---|---|---|
-| Workspaces: create (cap 10), rename, switch, #general | complete; cap bypass (REQ-4, REQ-5) | complete |
-| Roles owner > admin > member > viewer | complete (REQ-7 self-demotion) | complete |
-| Transfer ownership; last owner protected | complete | complete (transfer also checks the new owner's cap) |
-| Archive / restore workspace | complete | complete (409 while a plan renews) |
-| Join links (expiry, max uses, revoke, reuse rules) | complete (29/29) | complete; counted under a lock |
-| Email-bound invites | complete (mail not sent locally) | complete; per-recipient and daily caps, suppression |
-| Member limit on join | complete | complete |
-| Boards: create, visibility, archive, duplicate, Free 10 | complete (58/58) | complete |
-| Public share links | complete | complete |
-| Board guests | complete (could not be assigned or notified, MAP-2) | complete |
-| Board access requests | complete (cross-tenant nuisance, SEC-1) | complete; requires a path into the board |
-| Lanes, WIP meter | complete | complete |
-| Cards: add, move, archive, viewer read-only | complete | complete; bursts answer 503, not 500 |
-| Move / copy across boards | complete | complete |
-| Card templates | complete | complete |
-| Recurring cards | route only; job not run | job fixed for deleted creators (integration-tested) |
-| Flows | complete | complete; large batches go through a job |
-| Chat (channels, DMs, board chat, moderation, pins, idempotent send) | complete (26/26) | complete; atomic send limit |
-| Billing: grace, read-only, heal | complete (REQ-6) | complete; no grace when nothing is purchasable |
-| Read-only blocks content writes | complete except rename | complete |
-| Billing mode switch keeps data | code trace only | code trace only |
-| Plan-limit edits start grace | code trace only | code trace only |
-| Checkout, payment hooks, plan sweep, refund | code trace + unit tests | code trace + unit tests; **prices not created** (REQ-8) |
-| Account deletion with preflight | broken for solo users | complete (REQ-1, REQ-2) |
-| Inbox (MVP 9) | removed by the owner 2026-11-22 | removed (docs now say so) |
-| Time tracking, dependencies | removed | removed |
-| Search, saved filters, My Day, notifications, Cmd+K, views, i18n, PWA, import/export | in code; not exercised by REQ | export reachable (LEAD-1); My Day overdue fixed (FE-2); rest not exercised |
+| Clean install | `npm ci` | **Pass**, 7.4 s, 467 packages. Install scripts limited by `allowScripts` (esbuild, prisma, workerd, @prisma/engines) |
+| Typecheck, fresh clone | `npm run typecheck` | **Fail**: 863 errors before `prisma generate`, 62 after it, 0 after `astro sync` (OPS-1, Low: not the platform's gate) |
+| Typecheck | after `prisma generate` + `astro sync` | **Pass**, 0 errors, 4 s |
+| Unit tests + coverage | `npx vitest run --coverage` | **Pass**: 168 files, 1,737 tests (77 integration files skipped without a DB). Line coverage 25.9% (statements 24.9%, branches 21.7%, functions 18.9%) |
+| Full suite with integration | `TEST_DATABASE_URL=… npx vitest run` | 2,757 passed, **1 failed**, 1 skipped, 2,729 s. The failure was five `503 busy` answers while a load test shared the database. Re-run alone: 269/269 pass (BASE-1). Full-suite coverage could not be produced: the v8 provider failed to remap `.astro` files and wrote no report |
+| Production build | `npm run build` | **Pass**. One warning: `node:crypto` externalised for the browser while building server entrypoints. No password code in `dist/client` |
+| Dependency audit | `npm audit` | **5 high, 0 critical**: `ws` GHSA-37g9-w4hg-h9qr through `@astrojs/cloudflare` → `@cloudflare/vite-plugin`/`miniflare`/`wrangler`. Dev tooling only; not in the Worker bundle (SEC-4 → OPS-2) |
+| Outdated | `npm outdated` | 20 behind. Patch/minor except `prisma` 8 (rc), `vitest` 5, `@types/node` 26. `@astrojs/cloudflare` 14.3.4 → 14.4.10, `hono` 4.13.19 → 4.13.23 |
+| Licenses | script over `node_modules` | No GPL/AGPL. `elkjs` EPL-2.0 via `prisma` in `dependencies`; MPL/LGPL in build tools (prior PRIV-9, partial) |
+| Template files | `npm run platform -- check` | Untouched (115 files, 0.10.28). **0.10.33 is current, and it is a "Required upgrade"** (OPS-2) |
+| Jobs | `npm run platform -- jobs` | Pass: 15 lists, 10 schedules, every list has a handler |
+| Store check | `node store-check.mjs` | **2 FAIL**: template release and `npm audit`. NOTE: `prisma/demo-login.sql` is still the template's example |
+| Secret scan | regex scan of the tree and the full history (176 commits) | Clean: only fake fixtures (`whsec_0123…`, `postgresql://u:s3cretpw@db.example.com`) and docs. `.env` was never committed |
+| CI | — | None. The platform's Prepare refuses `.github/workflows`, and Publish runs `npm ci` + `npm run build` only |
+
+**Critical paths with no end-to-end test:** the Resend webhook handler and the suppression-token POST (CODE-4), real checkout and payment hooks (no Site Key locally), scheduled job handlers (only some have integration tests), and the managed account emails.
+
+## 4. Findings
+
+Sorted by severity; distinct findings first, then the rows merged into them. Each row's full text (evidence paths, regression test, effort) is in `docs/audit/findings.json` and in the area file named in the row. "V" marks findings an independent verifier re-ran (`docs/audit/evidence/2026-12-03/verify/batch1.md`, `batch2.md`); "V↓ from X" marks a severity the verifier lowered. Labels: **Confirmed** = reproduced; **Likely** = code trace; **Suspected** = depends on something we could not run.
+
+### Critical (0)
+
+None.
+
+### High (4)
+
+| id | sev | area | title | location | evidence (label) | failure scenario | impact | recommended fix | regression test | effort |
+|---|---|---|---|---|---|---|---|---|---|---|
+| DATA-1 | High | Data | Every account deletion seq-scans `cards`, `checklists` and `attachments` once per deleted lane / card: three foreign keys have no index on their column | FKs `cards.lane_id → lanes` (only index is `(workspace_id, lane_id, position, id)`), `checklists.card_id → cards` (`(workspace_id, card_id, …)`), `attachments.card_id → cards` (`(workspace_id, card_id, id)`); fired by `lanefold_before_user_delete` (migration `20261130100000…`: `DELETE FROM boards WHERE inbox_of = OLD.id`, `DELETE FROM workspaces WHERE id = ANY(solo)`) | **Confirmed**. Confirmed, EXPLAIN ANALYZE in rolled-back transactions on `audit_datamig` (142k cards, 242k checklists, 240k attachments): `solo-delete-explain.out` (solo user, 2,000-card workspace: 57.8 s), `solo-delete-cascade.out` (per FK: `attachments_card_id_fkey` 30.2 s / 2,000 calls, `checklists_card_id_fkey` 25.2 s, `cards_lane_id_fkey` 0.36 s / 20 lanes; same delete with the three indexes: 0.67 s), `inbox-delete-explain.out` (plain member with a 30-card Inbox: 2.4 s). Catalog query of FKs without a leading index lists exactly these (plus small `labels.board_id`, `custom_fields.board_id`, `custom_field_options.field_id`, `board_access_requests.decided_by`) · V: CONFIRMED (verify/batch1.md #2: 10.5 s → 0.105 s with the 3 indexes) | A person whose only workspace holds 2,000 cards presses "Delete account": `DELETE FROM users` runs ~1 min at this small volume, linear in the size of the shared tables (projected at 20k users with millions of cards/checklists/attachments: many minutes per deletion); every member's deletion pays one full `cards` scan per Inbox lane and two full scans per Inbox card. The request outlives client/proxy timeouts and is cancelled, so the account is NOT deleted; meanwhile it holds row locks on the user and their workspaces and burns billed DB time | Right to erasure fails for people with content; long lock holds; DB load spikes on every deletion | New migration, each statement alone: `CREATE INDEX CONCURRENTLY cards_lane_id_idx ON cards(lane_id)`, `… checklists_card_id_idx ON checklists(card_id)`, `… attachments_card_id_idx ON attachments(card_id)` (also `labels(board_id)`, `custom_fields(board_id)`, `custom_field_options(field_id)` for completeness); model them in `schema.prisma` | Catalog test: every FK's first column leads some index (query in this file's "Checked" list); integration: delete a user with a 500-card solo workspace under a 5 s `statement_timeout` | S |
+| DATA-2 (prior REQ-1 (continues: its fix introduced this)) | High | Data | Deleting a solo owner's account silently deletes the boards, cards and comments of their board guests | `lanefold_before_user_delete` (`20261130100000_account_deletion_solo_workspaces/migration.sql`: `solo` = no other row in `workspace_members`; guests live only in `board_members`); `src/server/routes/account-preflight.ts` (no guest count) | **Confirmed**. Confirmed (`solo-delete-guest.sql` / `.out`, rolled back): guest with a seat on board `sb1` and 50 comments → after the owner's `DELETE FROM users`: guest seats 0, guest comments 0, workspace gone. Preflight code has no `board_members` read · V: CONFIRMED live (verify/batch1.md #3) | A freelancer (only workspace member) invites two clients as board guests; they add cards and comments for months; the freelancer deletes their account → the trigger hard-deletes the workspace with the clients' work, nobody else is warned or asked | Loss of other people's work (top-5 #4), contradicts the privacy page ("cards, comments… stay… because they are part of other people's work") | Treat a workspace with any board guest (or any `board_members` row of another user) as shared: block with a new reason (`workspace_has_guests`: remove the guests or transfer) in the trigger AND preflight, or keep the boards the guests sit on; list them in preflight | Integration: solo owner + guest with a comment → delete is refused (or guest content kept); preflight shows the blocker | M |
+| DATA-3 (prior DATA-4 (continues)) | High | Data | Retention jobs delete a fixed 10,000 rows per table per day (refresh tokens 100,000): at the target load the privacy-page periods cannot be kept and `refresh_tokens` grows without end | `src/server/jobs/sweeps.ts` `cleanupOld` (`DELETE_BATCH 500 × MAX_DELETE_BATCHES 20` for read / unread notifications, `audit_events`, `card_board_exits`, invites; `SESSION_BATCH 5000 × 20` for `refresh_tokens`, `login_attempts`), `src/server/jobs/logic.ts:8-9`; inflow: `src/platform/auth/refresh.ts` (a new row per refresh, 30-day expiry), `jwt.ts` `ACCESS_TOKEN_TTL_SECONDS = 600` | **Confirmed**. Confirmed mechanism: `sweep-budget.sql/.out` (the job's statements on 144k eligible read notifications, 50k audit rows, 300k expired tokens: one run deletes exactly 10,000 / 10,000 / 100,000 in 2.3 s); `refresh-rows.out` (6 refreshes → 7 rows, one family, each `expires_at` +30 d). Projected (labelled): 20,000 people with the app open 8 h/day refresh every 10 min = 960,000 token rows/day, each kept ~37 days (35 M rows, 505 bytes/row measured ≈ 18 GB) vs ≤ 100,000/day swept by the job + 500 per 2% of sign-ins; notifications at 20k users × ≥ 1/day exceed 10,000/day · V: CONFIRMED (verify/batch1.md #4: caps measured; growth rate projected) | After a month at target load the read-notification backlog never drains (privacy page: "Notifications: 90 days after you read them"; "Signed-in devices: 7 days after the session ends"), `refresh_tokens` gains ~0.4 GB/day of rows that are never deleted, and every sweep's ordered `LIMIT` walks a bigger index | Privacy-promise breach at scale; unbounded billed storage and index bloat | Loop each purge until a batch is short or a time budget (e.g. 20 s) is spent instead of a fixed 20 batches, and run `old-data-cleanup` hourly; for tokens also delete used rows of a family once a newer row exists past the reuse grace (managed core: report upstream) | Unit: `cleanupOld` with 50k eligible rows deletes all within the budget; integration: refresh-token rows per user stay bounded after N refreshes + sweep | S |
+| SEC-1 (prior — (new; regression of the PRIV-3 fix from the first audit)) | High | Security | The "Don't email me again" link in every invite email is always rejected by the unsubscribe page | `src/pages/account/unsubscribe.astro:51` (`token.length > 60`) vs the suppression token format `x<64 hex>.<43>` = 109 chars (`src/server/email-suppression.ts:21-22`, `SUPPRESSION_TOKEN_MAX = 120`); sent by `src/server/jobs/invite-email.ts:175` | **Confirmed**. Confirmed live in headless Chrome: `surfaces/unsubscribe-page.mjs` → `out/unsubscribe-page.txt`. The same real token posted to the API works (`out/unsubscribe.txt`: `suppression real POST` → 200, row stored), so only the page is broken. Tokens were minted with the attack server's own `JWT_SECRET`, exactly as `suppressionToken()` does · V: PARTLY CONFIRMED (verify/batch1.md #1: the page link always fails; the List-Unsubscribe header still works) | 1. An invite is sent to `x@audit.example.com`. Its body carries `/account/unsubscribe/?t=x<hash>.<sig>` (109 chars).<br>2. The recipient opens it. The page's own script strips `t`, sees `length > 60` and shows "This link is not complete. Open it from the email again." It makes no API call (`API calls made: []`) and shows no button.<br>3. A notifications token (46 chars) on the same page works: control row in the same output | A non-user who asks never to be emailed cannot opt out from the link the email offers. Only mail clients that use the RFC 8058 `List-Unsubscribe` one-click header (Gmail, Yahoo, Apple Mail) still work. Re-invites keep arriving, which breaks the PRIV-3 promise ("no invite, notification or digest email to it again") and anti-spam rules for unsolicited mail. Note: the PRIV area lists the page as working; it was likely checked with a 46-char notifications token only | Make the page's limit match the server's: `token.length > 120` (better: share one constant, `Math.max(UNSUBSCRIBE_TOKEN_MAX, SUPPRESSION_TOKEN_MAX)`, from a small module both can import). Keep the server's format check as the real gate | Unit/page test: the page script with a 109-char `x…` token calls `GET /site-api/email/unsubscribe` and enables the button. Plus an e2e test that a real `suppressionLinkFor()` link round-trips through the page to a stored suppression row | S |
+
+### Medium (25)
+
+| id | sev | area | title | location | evidence (label) | failure scenario | impact | recommended fix | regression test | effort |
+|---|---|---|---|---|---|---|---|---|---|---|
+| API-1 | Medium | API | "One account export per hour" is read-then-write: a parallel burst gets every export | `src/server/routes/account-export.ts:36-44` (`findFirst` on the audit rows) and `:134` (the audit row is written only after the 14 reads) | **Confirmed**. Confirmed live, `limits.mjs accountExportParallel` → `out/limits-accountExportParallel_accountExportSignedOut.json` | api-r7 sends 12 parallel `GET /site-api/account/export` → 12×200, 12 audit rows; the 13th, sequential, → 429 `Retry-After: 3600`. Each export runs 14 reads of up to 2,001 rows (comments, messages, notifications…). `HEAD /account/export` also runs the whole export and writes the audit row | A signed-in user (or a script with their cookie) can multiply the costliest per-user read in the app far past the documented 1/hour: billed queries and Worker memory for a heavy account × N in parallel. Same class as the first audit's API-3, on a route added since | Take the slot BEFORE reading, atomically: `dbLimited(db, me, 'account-export', 1, 3600)` (soft-limit.ts, already used by search/chat), or insert the audit row first with a conditional `INSERT … WHERE NOT EXISTS (… created_at > now()-'1 hour')` and read only when it inserted | Integration: 10 concurrent `GET /account/export` by one user → exactly one 200, the rest 429 | S |
+| CODE-1 | Medium | Code | Public pages and product docs still promise removed features (swimlanes, Table/Timeline views, the board "Export menu") | `src/content/site.ts:149` (home Views: "Lanes and cards you drag across, with swimlanes when you need them"), `src/content/site.ts:365` (`/features/`: "Swimlanes — Group a board into rows by person, label or priority"); `src/content/blog/moving-from-trello-to-lanefold.md:30` ("use its Export menu"); `docs/product/SPEC.md:87,219` (table, timeline, swimlanes as shipped scope); `docs/product/ARCHITECTURE.md:111` (`import-export/ (export menu)`, folder deleted) | **Confirmed**. Confirmed (code read + grep): the only board views are `['board','calendar','dashboard','workload']` (`src/app/boards/views/view-logic.ts:8`); no caller passes `swimlane` to `BoardCanvas` (`grep -rn swimlane src/app` → only the prop's own definition in `canvas.tsx:71,82`); board export now lives in the Board settings drawer (`board-settings.tsx:400` `ExportSection`), there is no Export menu | A visitor reads `/features/` ("Swimlanes: group a board into rows by person, label or priority"), buys Pro for it, opens a board → there is no swimlane option anywhere. A Trello migrant follows the blog's "use its Export menu" → no such menu. HANDOFF.md:70 says these were deleted; SPEC.md still lists them as Phase 5 scope | Advertised feature that does not exist on a paid product (refund/complaint risk, consumer-protection exposure); the next engineer reading SPEC rebuilds against a stale scope | Remove the swimlanes line from `HOME` views and the `FEATURES` boards group (or ship it); change the blog to "Board settings → Export"; mark table/timeline/swimlanes as removed in SPEC.md §Phase 5 and line 87; fix ARCHITECTURE.md:111 (and :82 "14 lists" → 15) | Unit test over `src/content/site.ts` + `src/content/blog/*.md`: no "swimlane", "timeline view", "table view", "Export menu" while `BOARD_VIEWS` lacks them | S |
+| DATA-4 (prior PRIV-3 (regression: the cap is new and bypassable)) | Medium | Data | Invite-email caps (3 emails per address per 7 days) are read-then-insert: 30 parallel invites create 29–30 invites to ONE stranger | `src/server/routes/board-members.ts:516-545` (`inviteCapFor` + `emailLimited` in `Promise.all`, then `workspaceInvite.create`), `src/server/invite-caps.ts` `inviteEmailCapped`; same in `routes/members.ts` `POST /workspaces/:id/invites` | **Confirmed**. Confirmed (`race-invite-cap.mjs/.out`): sequential baseline 201,201,201,429,429 (3 rows); 30 parallel board invites to one new address → 29×201, 29 invite rows (email_status `not_configured` locally: no mail relay); 30 parallel workspace invites with an email → 30×201, 30 rows. Emails: Likely (each row is enqueued with its own job key on a configured site). Per-inviter caps held at 40 of 80 · V: PARTLY CONFIRMED (verify/batch1.md #5: board invites 30/30 rows; workspace invites hold per workspace but not across 6 workspaces) | A signed-in user fires 30 parallel `POST /boards/:id/invites {email: victim}` (repeatable per board/workspace) → the victim gets ~29 invite emails in a burst instead of at most 3 a week | Email harm / spam from the owner's sender (top-5 #5), sender reputation | Decide the cap inside one transaction under `pg_advisory_xact_lock(hashtext(email_hash))` (and per inviter id), count, then insert; or `INSERT … SELECT … WHERE (SELECT count(*) …) < 3` | Integration: 20 parallel invites to one address → ≤ 3 rows | S |
+| DATA-6 (prior DATA-2 (continues)) | Medium | Data | One board = one hot row lock; every request waiting on it also holds its DB connection: 100 parallel writes on one board → 42 % fail with 503, some because the connection limit is hit | `src/server/board-rev.ts` (`UPDATE boards SET rev = rev + 1` first in each interactive transaction), `src/server/routes/boards.ts:515` `WRITE_TX = {maxWait: 5000, timeout: 10000}`; `src/platform/db.ts` (one connection / WebSocket per request) | **Confirmed**. Confirmed locally (`race-board.out`): 50 parallel card adds → 50×201 (8.0 s wall; prior audit 15×500 — improved); 100 parallel → 58×201, 37×503 `busy` (P2028), 5×503 `site_database_unavailable` (53300 TooManyConnections); 45 parallel flow creates (board `FOR UPDATE`) → 30×201, 1×409, 14×503. No lost or duplicated cards, counters exact. Board updates are HOT (1,025 of 1,096) | A big team pastes / imports / runs bulk actions on one board at the same time: writes queue behind the board row, each waiting request keeps a connection up to 5–15 s; projected at 20k users: one hot board's queue plus polling (rev 4,000 rps, pulse ~8,000 rps, bell ~670 rps × 3 queries ≈ 38,000 qps, ≈ 115–190 sessions busy at 3–5 ms/query) leaves little headroom before the platform's connection cap; overflow fails requests site-wide, not only on that board | Rejected user writes under bursts (client shows an error; reads retry, writes do not); risk of site-wide connection exhaustion | Take the board lock in the LAST statement (or a single CTE per write, as card move does) so lock hold ≈ 1 round trip; use `SET LOCAL lock_timeout = '2s'` so waiters give their connection back fast; client: retry a 503 `busy` write once with the same client id | Integration: 100 parallel adds on one board → all 201 or 503 within 3 s, no TooManyConnections | M |
+| DATA-7 (prior — (prior "Not checked")) | Medium | Data | Restoring a database snapshot brings erased people back and forgets unsubscribes; nothing records erasures outside the database to re-apply | `docs/product/OWNER-PUBLISH-GUIDE.md:47` ("The snapshot is your undo"), `docs/product/delete-account-design.md:295`; erasure = `DELETE FROM users` + trigger; `email_suppressions` only in the same DB | **Likely**. Likely (design trace: no erasure ledger, no restore runbook step; platform backups cannot be exercised locally) | A publish goes wrong on day 10; the owner restores the day-0 snapshot as the guide says → accounts deleted on days 1–10 (and their solo workspaces, emails on orders) are back and can be mailed; addresses that unsubscribed / bounced in that window are mailed again | Privacy/legal (erasure must survive restores), mail to opted-out people | Write each erasure and each suppression to an append-only ledger outside the restorable DB (platform audit / job payload / file store), and add a RUNBOOK "after any restore" step that re-runs `DELETE FROM users WHERE id IN (…)` and re-inserts suppression hashes; say so on `/privacy/` | Runbook drill: restore a snapshot copy, replay the ledger, assert the deleted ids are gone | M |
+| FE-1 | Medium | Frontend | A card with a due TIME shows a different due day on the board and card chip than in the Dates popover and My Day, for teammates in another zone | `src/app/boards/card.tsx:203` and `src/app/cards/card-bar.tsx:606-610` format `card.dueDate` (the setter's local day); `card-bar.tsx:381` (popover) and `src/app/my-day/my-day.tsx:163` use the `dueAt` instant in the viewer's zone | **Confirmed**. Confirmed live: `tz2.mjs` → `tz2.out.json`, `tz/cross-zone-popover-*.png`, `tz/cross-zone-myday-*.png`; also `tz.out.json` (5 zones) | Card 59: `dueDate 2026-12-04`, `dueAt 2026-12-04T00:30Z` (what the popover writes when someone in UTC picks Dec 4, 12:30 AM). Viewer in America/Los_Angeles: board card "Dec 4, 2026", card chip "Dec 4, 2026" (no "Due soon"), Dates popover "12/3/2026 4:30 PM", My Day "Dec 3, 4:30 PM". Same in Dhaka/Auckland the other way (`near_midnight_utc`: chip Jan 15, popover Jan 16 5:59 AM). In UTC the chip says "Due soon", in LA it does not although the card is due in ~17 h | Distributed teams read two different deadlines for one card; "Due soon" disagrees with My Day and reminders. Date-only cards are right everywhere (FE-1 of the first audit held) | When `dueAt` is set, show the day (and time) of `dueAt` in the viewer's zone on the board face and chip (`formatDate(dueAt, {month, day, hour, minute})`, like My Day), and base "Due soon" on the instant; keep `formatDay(dueDate)` for date-only cards | Unit test for a shared `dueLabel(card, now, zone)` used by card face, chip and My Day; Playwright: `tz2.mjs` asserts face == popover day in LA | S |
+| FE-2 | Medium | Frontend | Every script-locale UI (ar, fa, ur, bn, hi, th, zh, ja, ko) renders in the browser's default serif font | `src/styles/i18n.css:49-67`: `--font-ar: …, var(--font-sans)` and `html.lang-ar { --font-sans: var(--font-ar) }` on the same element form a custom-property cycle, so both are invalid and `font-family` falls back to the initial value | **Confirmed**. Confirmed live: `font.mjs` → `font.out.json` (computed `--font-sans` empty, body `"Times New Roman"` for all 9 classes; `de` resolves to Inter), `font-ar-boards.png`, `kbd-rtl-board.png` · V: CONFIRMED in Chrome (verify/batch1.md #8) | `fe-cara` with Arabic: names, board titles, numbers and every Latin word in Times New Roman; the bundled Noto fonts (`LF Noto *`) never apply either. Same for Bangla, Hindi, Thai, CJK | The whole app looks broken/unbranded for 9 of the 20 supported languages; script-specific line height/size tuning is lost | Give each stack its own Latin tail instead of `var(--font-sans)` (e.g. `--font-latin: 'Inter Variable', Inter, ui-sans-serif, system-ui…` on `:root`, then `--font-ar: 'Noto Sans Arabic', …, 'LF Noto Arabic', var(--font-latin)`) | Playwright or jsdom-free CSS test: with `html.lang-ar`, computed `--font-sans` is non-empty and `body` font is not a serif | S |
+| FE-3 | Medium | Frontend | Email change, two-step password and account-deletion fields have no programmatic label and their errors are not announced | `src/portal/screens/account.tsx:189,193,377,605,609` (`<Field id="f-newEmail">` around `form.field('email')`, which sets `id="f-email"`; same for `f-emailPassword`/`f-password`, `f-2faPassword`, `f-deletePassword`, `f-deleteConfirm`/`f-confirm`) | **Confirmed**. Confirmed live: `acct.mjs` → `acct.out.json`, `forms/account-email-errors.png`, `forms/account-danger-errors.png` | `/dashboard/account`: label `for="f-newEmail"` targets nothing; the input is `#f-email` (`labels.length 0`). After an empty submit the input has `aria-describedby="f-email-error"` but the message is rendered as `#f-newEmail-error`, so the description is empty. Clicking the visible label "New email address" does not focus the field. Same for the two-step "Current password", and on Danger zone both "Current password" and "Type DELETE to confirm" | Screen-reader users hear "edit text" / the placeholder and never hear the error on the account-deletion and email-change forms (WCAG 1.3.1, 3.3.1, 4.1.2); breaks AGENTS.md "Buttons and forms" | Use the same id on both: `<Field id="f-email">` (or pass `id` to `form.field`), i.e. make each `Field id` equal `f-<name>` of its control | Extend `tests/a11y-guard.test.ts`: every `<Field id=X>` wrapping `form.field('n')` has `X === 'f-' + n`; Playwright: every visible `main input` has `labels.length > 0` on all `/dashboard/account` tabs | S |
+| FE-4 (prior FE-9 (first audit; its 3 strings now held)) | Medium | Frontend | About 110 UI strings are English in all 19 other languages (bulk selection bar, card quick menu, move/copy to another board, Workload view, shared saved filters, stale cards, morning digest, some notification kinds) | `src/i18n/messages/{ar,…,zh}.json` (keys `bulk.*` 33, `card.*` 25, `views.wl.*` 20, `sf.*` 16, `notif.kind.*` 6, `digest.*` 5, `stale.*` 4) | **Confirmed**. Confirmed: catalog scan `i18n-untranslated.txt` (116 keys identical to English in every locale); live: Arabic board dock shows "Select" (`kbd-rtl-board.png`) | `fe-cara` (Arabic) opens a board: "Select", then the bulk bar ("Move to…", "Assign", "Archive", "Clear selection"), the card quick menu ("Open card", "Edit labels", "Move", "Archive") and the Workload view are all English | Mixed-language UI for every non-English user in recent features; SPEC §11 promise not met. The parity test passes because the keys exist (as English copies) | Translate these keys (machine draft + `needsReview`, as the 2026-11-04 pass did) and add them to the catalogs' review list | Test: no key outside an allow-list (`shell.searchHint`, examples, brand words) may equal `en.json` in a non-Latin-script locale | M |
+| OPS-2 (prior OPS-14 (regressed)) | Medium | Ops | Required template upgrade 0.10.33 not merged: store-check fails 2 checks, `npm audit` 5 high | `template.json` (0.10.28), `package.json` (no `overrides.ws`), `package-lock.json` | **Confirmed**. Confirmed (lead baseline): `baseline/platform-check.log` ("current one is 0.10.33"), `baseline/store-check.log` (FAIL "Current template release", FAIL "Known security problems (npm audit): 5 high"), `baseline/npm-audit.json` (`ws` GHSA-37g9-w4hg-h9qr via `wrangler`/`miniflare`/`@cloudflare/vite-plugin`). Upstream `CHANGELOG.md` v0.10.33: "Required upgrade. … `overrides: {ws: ^8.23.0}` … `cross-spawn` 7.1.2". | `node store-check.mjs` → "2 checks failed"; a store submission is refused. | Store listing blocked; a known high-severity DoS sits in the local dev/build toolchain (the deployed Worker does not ship `ws`, so production runtime is not exposed). The prior fix (OPS-14) no longer holds. | Merge `v0.10.33` (`git fetch upstream --tags && git merge v0.10.33`, `npm install`, `npm run check`, `node store-check.mjs`), as `DEVELOPERS.md`/`upgrade.md` say. Then `npm run platform -- demo-login` for `prisma/demo-login.sql`. | `store-check.mjs` green before release (manual gate; RUNBOOK §10). | S–M |
+| OPS-3 | Medium | Ops | Rotating `JWT_SECRET` silently empties the email suppression list and breaks every unsubscribe link already sent | `src/server/email-suppression.ts:32-35` (`suppressionHash` = HMAC with `config.jwtSecret`), `:38-51` (link tokens), `src/server/mail/unsubscribe.ts:29-36`, `src/server/jobs/invite-email.ts:50,103` (invite seal); `src/platform/config.ts` doc comment ("Rotating it signs everyone out…") | **Confirmed**. Confirmed by running the site's own functions with two secrets: `ops/jwt-rotation-suppression.mjs` → `.out.txt`: "still suppressed after rotation? : false", "old "don't email me" link accepted after rotation? : false", "old digest unsubscribe link accepted after rotation?: false" (sanity: true with the old secret). · V: CONFIRMED (verify/batch2.md #3, unit test) | A person clicks "Don't email me again" (or the Resend webhook records a bounce/complaint) → row `email_suppressions(email_hash = HMAC_old(addr))`. The platform rotates `JWT_SECRET` (a platform-managed secret whose rotation the code anticipates). `suppressedAddresses()` now looks up `HMAC_new(addr)` → no match → the next invite, notification email or digest goes to that address; the unsubscribe links in every earlier email answer "invalid". | Mail to people who opted out or bounced (brief §2 item 5; CAN-SPAM/GDPR-style promise; bounce suppression also protects the sender's reputation). Silent: nothing logs it. RUNBOOK §3b lists `JWT_SECRET` only for "sign-in tokens, sealed invite payloads". | Key the suppression hash and the unsubscribe/suppression link signatures with a key that does not rotate with sessions: e.g. a random 32-byte key generated once by a migration into a server-only table (`app_secrets`), read through a cached helper. Keep `JWT_SECRET` for sessions only. Document it in RUNBOOK §3b. | Unit: `suppressionHash(a, keyA)` stored, change `JWT_SECRET`, `suppressedAddresses([a])` still contains `a`; old unsubscribe token still reads. | M |
+| OPS-4 (prior — (new scale target)) | Medium | Ops | Email sending has fixed site-wide ceilings far below the 20,000-user target | `src/server/jobs/notification-email.ts:26` (`MAX_PER_RUN = 50`, schedule `*/15` → ≤ 200 people/hour), `:100-127` (one send at a time); `src/server/jobs/morning-digest.ts:56,64,388-420` (sequential sends, no send after 48 s, one run per hour, nothing after 14:00 local); `background.json` | **Likely**. Likely (code trace; no mail provider on the audit servers, so throughput was not measured). With a Resend round trip of ~150–400 ms plus two DB round trips per digest send, one hourly digest run mails at most ~100–250 people; notification emails are hard-capped at 50 people per 15-minute run. See perf.md capacity table. · V: CONFIRMED (verify/batch2.md #4: notifications late, never dropped; digests dropped after 14:00 local) | 20,000 users, 10 % choose "immediate" notification emails (2,000 people) and get a mention each hour: the job reaches 200/hour, so a person's "immediate" email arrives up to ~10 hours later and the backlog never drains during the day. 5,000 people turn the morning digest on in one time zone: ~250 mailed per hourly run from 05:00 to 14:00 → most digests go out late or, after `LATEST_HOUR`, not at all (in-app digest still made). | A promised feature (email notifications, morning digest email) silently degrades for most users at the target scale; no alert (only a `console.warn`). | Send in parallel batches: Resend's batch endpoint (`POST /emails/batch`, up to 100 per call) or the platform email of template ≥ 0.10.30 (`sendEmailBatch`, 1,000 recipients a call), keeping the per-row claim; size `MAX_PER_RUN` by a time budget, not a constant; run the notification sweep every 5 minutes. Measure against the owner's provider rate limit before launch. | Unit: with a fake sender at 300 ms, one run of `runNotificationEmails` mails ≥ N people inside the 40 s budget (N sized from the target). | M |
+| OPS-5 | Medium | Ops | Stale-card and due reminders can be starved for the whole site by read-only workspaces | `src/server/jobs/stale-cards.ts:16-18,40-95` ("Cards of a frozen workspace pass the filter… and count as scanned"), same rule in `src/server/jobs/due-reminders.ts:18-21,94-128` | **Confirmed**. Likely (code trace; running the handler needs the vitest workers environment and a read-only workspace). Each run starts at cursor 0, walks `(board id, card id)` and stops after `MAX_CARDS_PER_RUN = 500` cards; frozen-workspace cards are skipped but never claimed, so they stay in the page query on every run. · V: CONFIRMED (verify/batch2.md #5: reproduced with 501 frozen cards) | A Free workspace goes over its member limit, grace ends → read-only. Its boards have stale warnings on and 500+ cards sitting in lanes (a read-only workspace cannot move cards, so they stay stale forever). Its boards have low ids. Every daily `stale-cards` run spends its whole 500-card budget on them; boards with higher ids never get a stale reminder again. Same for `due-reminders` when ≥ 500 frozen cards are due in the window. | Reminders silently stop for everyone else; nothing alerts. More likely as the site grows (more over-limit workspaces). | Exclude read-only workspaces in the page SQL (the grace/over-limit test is a column comparison: `graceUntil <= now AND memberCount > limit`), or record the frozen card keys as `skipped` so they leave the filter, or persist the cursor across runs. | Integration: 3 frozen stale cards on board 1, 1 healthy on board 2, `runStaleCards(db, now, 2)` twice → the healthy card's people are reminded. | S–M |
+| OPS-6 | Medium | Ops | Sign-up allows 5 attempts per IP per hour (verify 20, reset 10): a team behind one office NAT cannot onboard together | `src/platform/auth/rate-limit.ts:91-99` (`register.ip`: 5/h, counts all; `verify` 20/h; `reset` 10/h) — managed core: report upstream, do not edit | **Confirmed**. Confirmed by code and observed by the lead ("Sign-up via the API is rate limited (5/IP/hour)", brief §7). | A 40-person company rolls Lanefold out on Monday 09:00; everyone signs up from the office network (one public IP): the 6th sign-up gets 429 with a delay up to 60 min. | Onboarding of teams (the product's unit) is throttled to 5 people/hour/office; at the 20,000-user target this is the first visible failure for company rollouts. Invite links do not bypass it (sign-up is still needed). | Upstream: count only failures, or raise the per-IP budget and rely on the per-address limit; or exempt sign-ups that carry a valid workspace invite token. | Upstream test: 30 sign-ups from one IP with distinct addresses succeed. | S (upstream) |
+| PERF-1 (prior OPS-5, PERF-3 (continue)) | Medium (V↓ from High) | Performance | The app cannot carry the 20,000-people-at-once target on HTTP polling: ~9,000 Worker requests/s, ~32,000 billed DB statements/s and ~9,000 new DB sockets/s, more than half of the statements being the session check | `src/app/use-board-sync.ts:81-113` (5 s board poll), `src/app/chat/poll-timing.ts:13-18` + `chat/api.ts:137-148` (3 s pulse), `src/app/notifications/bell.tsx:30-56` (30 s), `src/platform/auth/session.ts:55-64` (2 reads per request, managed core) | **Confirmed**. Measured per request (`perf/timing-4396-localhost.json`, `timing-4396-writes.json`): every poll = 3 statements (`refresh_tokens`, `users`, then one statement of the route's own); board open 10, card detail 14, card add 14, chat send 11, `?after=` 4. Projected with `perf/capacity.mjs` → `capacity.out.txt` (assumptions in §8.2). Load ladder not re-run this time (memory, `perf/ladder-attempt.txt`); the 2026-11-22 local ladder (§8.3) confirms ~0.42 req/s per person. · V: PARTLY CONFIRMED (verify/batch2.md #2: 3 statements/poll measured; ~2,900-7,800 req/s projected, not 9,000) | 20,000 people signed in with a visible tab, half with a chat open, one action per 30 s: 7,711 polls/s + 667 actions/s + 667 chat fan-out reads/s = 9,044 req/s, 32,332 statements/s (116 M an hour), 56 % of them session checks. A working-day mix (40 % active, 40 % away, 20 % hidden) is still 3,643 req/s and 11,968 statements/s (43 M an hour). | The owner's bill for billed queries and Worker requests grows linearly with people *online*, not with work done (an idle visible tab still costs ~1,000 statements an hour). Database connection-open rate and query rate become the first hard limit (§8.4). | In order of payoff: (1) the platform realtime of template 0.10.31 (`publish` after each write, `useChannel` on board/chat/bell) and drop the 5 s / 3 s polls to a slow safety net (60 s); (2) until then, one combined poll (`/sync?board=&since=&pulse=`) instead of three timers, adaptive intervals that stretch with the number of viewers, and an ETag/`304` path that answers from a cached `boards.rev` / conversation `last_seq` without auth reads; (3) upstream: cache the refresh-family check (PERF-3 of the first audit). | Integration test counting statements on `GET /boards/:id/changes` with nothing new (≤ 1 once the session check is cached); a k6 level in `tests/load` that asserts requests per person per minute stay under a budget. | L |
+| PERF-2 (prior PERF-1 (still open)) | Medium | Performance | Opening a board in `/app` on a phone is still slow and over the 250 KB first-load budget: Lighthouse mobile 45, LCP 8.6 s, TBT 593 ms, CLS 0.105 | `src/pages/app/[...path].astro` (host links `App.css`, `prefs.css`, Inter CSS, all render-blocking), `src/app/AppRoot` shell closure, `src/app/boards/board-screen.tsx` | **Confirmed**. Confirmed, measured. `perf/bundle-report.json`: `/app` static JS closure 42 files, 554 KB raw / 181.9 KB gz (`client` react-dom 63.3, `table` 28.1, `en` catalogue 26.8, `shared` 15.9, `AppRoot` 8.6…); `board-screen` adds 48.9 KB gz (8 files); host CSS 3 files 23.0 KB gz; board-screen injects 11 more stylesheets at run time, 12.0 KB gz; HTML 5.3 KB gz → ≈ 271 KB gz before the 47 KB font. `perf/lighthouse/app-board-mobile.json`: Perf 45, FCP 4.75 s, LCP 8.57 s, TBT 593 ms, CLS 0.105, 89 requests; desktop 88 (LCP 1.9 s). First audit: 46 / LCP 9.28 s / TBT 516 / CLS 0.105. | A member opens `/app/b/<id>/` on a mid-range phone on 4G: ~8.6 s to the largest paint; the layout shifts by 0.105 when lanes arrive. | The core screen breaks SPEC §13's own budget and the CLS < 0.1 target; the first-audit fix (CSS split, skeleton) did not move the Lighthouse numbers. | Load the English catalogue only for `en` users *and* lazily (it is in the static shell), find why `table.*.js` (28 KB gz TanStack Table) is in the shell (board view does not need it), make `App.css`/`prefs.css` the only blocking CSS and inline the critical part, reserve the lane strip height in the skeleton to remove the 0.105 shift. | A bundle-budget check (`perf/bundle.mjs` logic) in `npm run check`: shell + board closure + CSS ≤ 250 KB gz; a Lighthouse CI assertion CLS < 0.1 on `/app/b/:id`. | M |
+| PRIV-1 (prior PRIV-4 (fixed: export added; now incomplete)) | Medium | Privacy | "Download my data" leaves out much of the person's own data that `/privacy/` promises ("everything you wrote") | `src/server/routes/account-export.ts:48-110` (14 reads), `:117` (`about`); promise in `src/pages/privacy.astro:80` | **Confirmed**. Confirmed live: `erasure-run.mjs` → `erasure-run.out`. User `priv-del` created a card titled "…my phone 555-0100", was assigned and watched it, uploaded 2 attachments (a link and a file), made a template and a recurrence, and joined a DM. `GET /site-api/account/export` → 200 with sections `account, preferences, workspaces, boards, comments, messages, reactions, savedFilters, lanePreferences, starredBoards, notifications, boardAccessRequests, timeEntries`. The card title is not in it, and there is no `cards`, `attachments`, `orders` or `devices` key. Schema trace: user columns not exported are `cards.created_by` (plus descriptions and checklists), `attachments.uploaded_by`, `card_members`, `card_watchers`, `conversation_members`, `card_templates`/`card_recurrences`/`flows.created_by`, `refresh_tokens` (devices), `orders`/`memberships`, `activity.actor_id`, `workspaces.created_by` | A person asks for a copy of their data (GDPR Art. 15/20) and uses the self-service button the policy points to. They get their comments and messages but none of the cards they wrote, none of the files they uploaded, no payment records and no signed-in devices. Any list longer than 2,000 rows is cut (`truncated: true`), and nothing lets them fetch the rest | The policy's description of the export is false. An access request answered from this file is incomplete. The owner has to answer by hand, from the database | Add these reads, all own-id and bounded: cards created (id, board, title, description, created), attachments uploaded (name, size, type, card/message, created; the file's own link through the existing access-checked route), assignments and watches, conversation memberships (conversation id and kind only, no peer names), templates/recurrences/flows created, devices (user agent and created/last used, no hashes), orders/memberships (plan, amount, dates). Replace the silent 2,000 cut with keyset pages (`?after=`), or say in the file and on `/privacy/` how to get the rest | Integration: a user creates a card, uploads an attachment and pays (sandbox), then `GET /account/export` contains that card's title, that attachment's name and that order. A user with 2,001 comments can fetch all of them | M |
+| PRIV-2 | Medium | Privacy | Being on the suppression list is permanent and invisible: a person who opts in again silently gets nothing | `src/server/email-suppression.ts:76-80` (insert only; nothing deletes from `email_suppressions`); filters at `jobs/notification-email.ts:85`, `jobs/morning-digest.ts:373`, `jobs/invite-email.ts:171`; Settings reads `routes/notification-email.ts:35`, `routes/morning-digest.ts:39` | **Confirmed**. Confirmed live: `suppressed-optin.mjs` → `suppressed-optin.out`. The address of `priv-unsub` was put on the list through the real link: `POST /email/unsubscribe?t=x…` → 200 (the "Don't email me again" link in every invite email, `withOptOut`). Then the same person, signed in, ran `PATCH /notification-email {mode:'immediate'}` → 200, and `GET` returns `{"mode":"immediate"}` / `emailOn: true`. No code path removes the hash (`grep DELETE FROM email_suppressions` finds nothing), and the jobs skip suppressed addresses with no status anywhere | Someone clicks "Don't email me again" on an invite (or a colleague does, on a forwarded invite), or Resend reports one bounce (see PRIV-5). Months later they join, switch on mention emails and the morning digest, and Settings says they are on. They never get one, nobody can see why, and there is no way back short of a database edit | Mentions and assignment emails the person explicitly asked for are silently lost. The opt-in is not honoured, and there's a support burden with no tool | When a signed-in, verified person switches email on, delete their own address's row with reason `unsubscribed` (their own fresh consent overrides it; keep `bounced`/`complained` rows and say so in the UI). Return `suppressed: true/false` from both GET routes and show "Emails to this address are blocked (bounced / unsubscribed)" with an action. Give the site admin a lookup/remove by address in `/dashboard` | Integration: suppress an address, then the owner turns notification email on → the row is gone and the next sweep mails them. With a `bounced` row, GET says `suppressed: true` | S |
+| REQ-1 (prior REQ-8 (related)) | Medium | Requirements | On the live site before a live gateway, upgrades are offered and "paid", but the plan is never applied | `src/server/payments-hooks.ts:41` (`modeGrants`: production grants only `mode === 'live'`), `routes/billing.ts:186-190` (`upgradeAvailable` checks `ready` and the key, not `mode`), `src/pages/thanks/index.astro:56` ("Thank you, you're all set"); `docs/agent/payments.md:18-20` ("Site code never chooses or checks the mode to decide anything"); `HANDOFF.md §2`, `owner-actions.md` item 3 | **Likely**. Likely: code trace. Checkout cannot run locally (no Site Key → 500). `tests/*` contains `modeGrants: test payments never grant a plan on the live site`, so the refusal is intended and tested | Published site, catalogue in test mode (HANDOFF §2: "sandbox only" at launch) → Free workspace at 10 members → Billing shows Upgrade (`upgradeAvailable: true`) → admin pays with a test card → `/thanks/` says "you're all set" → `onMembershipChanged` records `mode=test` → `modeGrants` false → plan stays `free`. `already_subscribed` also filters `mode='live'`, so they can "buy" again and again | Core upgrade flow broken for every workspace until the owner connects a live gateway. The owner's own plan ("move your test workspace to Team through the sandbox checkout", HANDOFF §2) cannot happen on the live site. No real money is lost | When `config.production` and the catalogue `mode` is `test`: `upgradeAvailable=false`, checkout answers 409 `payments_test_mode`, and no grace starts (the same rule as REQ-8 "no way out"). Or drop the mode check and rely on the owner connecting a gateway, then record that decision against payments.md | Unit: `upgradeAvailable` false with `production=true` and catalogue `mode:'test'`; integration: checkout refused in that state | S |
+| REQ-2 (prior MAP-1 (follow-up)) | Medium | Requirements | An admin who pays for a shared workspace can delete their account while the plan still renews on their card | `src/server/routes/account-preflight.ts:57-80` (`paid_workspace` applies only to the sole member of a workspace); trigger in migration `20261130100000_account_deletion_solo_workspaces` | **Confirmed**. Confirmed, `evidence/2026-12-03/req/billing.mjs` → `billing.out.txt` (2 FAIL lines, simulated `memberships` row) · V: CONFIRMED (verify/batch1.md #7) | Admin `ab` bought Pro for workspace 56 (`memberships.user_id=ab`, `active`, renews in 25 days) → `GET /account/delete-preflight` → `canDelete: true, blockers: []` → `POST /auth/delete-account` 200 → membership row is `active`, `user_id=null`, `email=null` | On the platform the subscription keeps charging the deleted person's card every month. They can no longer sign in to cancel, and only the workspace owner can see or stop it. The site keeps no buyer contact (also fails "never ignore money", orders-and-stock.md) | Add a preflight and trigger blocker `paying_subscription` for any renewing membership with `user_id = viewer`, linking to Cancel plan (at period end). Or cancel it at period end in the delete flow | Integration: an admin buyer's preflight lists `paying_subscription`; delete refused until it is cancelled | S |
+| REQ-3 | Medium | Requirements | The grace period before read-only is silent: nobody is told the team will be locked | `src/server/entitlements.ts` (`startGraceFor*`, no notification), `jobs/sweeps.ts` `sweepGrace`; UI: only `src/app/settings/billing.tsx:79-81` reads `entitlements` (grep: no other `src/app` file); `billing.cancelBody` copy | **Confirmed**. Confirmed, `billing.mjs` (`notifications 0 -> 0` when grace started; grace until 2026-12-17) + code trace (no email job, no banner) | Pro plan cancelled, or limits lowered, or switched back to PAID → 11 of 10 members → grace starts (14 days) → no notification row, no email, the board screen shows nothing → on day 15 every write answers 409 `workspace_read_only`. The board only says "You can view this board but not change it." | A team, paying or not, loses write access with no warning unless an owner happens to open Settings → Billing. The cancel dialog does not say the workspace becomes read-only when over 10 members | When the clock starts (and 3 days before it ends), notify the owners and admins in the app (and by email if on), and show a workspace banner from `/workspaces/:id` or the shell with the date. Say "read-only after <date> if over the Free limits" in the cancel dialog | Integration: start grace → one notification per owner/admin; shell payload carries `graceUntil` | M |
+| REQ-4 | Medium | Requirements | The "board access approved" email ignores the suppression list | `src/server/jobs/access-request-email.ts:51-63` (no `hashSuppressed` / `suppressedAddresses` call); compare `invite-email.ts`, `notification-email.ts`, `morning-digest.ts`; promise in `routes/email-unsubscribe.ts:35` ("This address will get no more emails from this site") and `schema.prisma` EmailSuppression ("Every sender … checks it") | **Likely**. Likely: code trace (no `RESEND_API_KEY` locally, so nothing can be sent) | Address put on `email_suppressions` (clicked "Don't email me again", or Resend reported a bounce or complaint) → that person asks for board access → an admin approves → the job reads `users.email` and sends through Resend without checking the list | Breaks the one-click "no more emails" promise. Hard-bounced and complained addresses keep getting mail, which hurts the sender's reputation with Resend | Check `hashSuppressed(db, await suppressionHash(row.email))` before sending, as the other three senders do. Add a test that every `sendMail` caller checks the list | Unit: `runAccessApprovedEmail` with a suppressed address → `send` not called | S |
+| REQ-6 | Medium | Requirements | A stranger's "Request access" is silently dropped, while the screen says it was sent | `src/server/routes/board-access-requests.ts:134-137` (no path → 202 `pending`, nothing stored); `src/app/boards/access-request.tsx` + `en.json` `access.sentBody` ("Your request was sent. If an admin approves it, you'll get an email…") | **Confirmed**. Confirmed, `evidence/2026-12-03/req/boards.mjs` (stranger: 202, `board_access_requests` 0 rows, `GET …/access-request` → `{status:'none'}`) | A colleague pastes `/app/b/<id>` to someone outside the workspace → they press "Send request" → "Request sent" → no row, no notification, so nobody ever answers. Reloading shows the request form again | The usual Trello way in ("ask for access to a shared board") never works for new people. The UI promises an email that never comes. Stopping spam (SEC-1) is right, but the copy is wrong | For a visitor with no path, keep storing nothing, but answer `{status:'needs_invite'}` and show "Ask the person who shared this board for an invite link". The client cannot tell a missing board from a real one, so the anti-oracle rule holds | Integration: stranger POST → body says `needs_invite`; UI test for the copy | S |
+| REQ-7 | Medium | Requirements | Ownership can be transferred to a suspended account, leaving the workspace with no active owner | `src/server/routes/workspace-settings.ts` (`POST /workspaces/:id/transfer`: no `users.status` check) | **Confirmed**. Confirmed, `evidence/2026-12-03/req/states.mjs` → `states.out.txt` | Member `su` suspended by a site admin (`users.status='suspended'`; their session is refused, checked) → owner `POST /workspaces/69/transfer {userId: su}` → 200, roles now `su:owner, old owner:admin` | Owner-only actions (transfer, archive, end-now, cancelling a plan bought by someone else, archived-workspace restore) are stuck until a site admin reactivates the account. The old owner cannot take it back | Refuse transfer to a non-active user (409 `user_inactive`) in the same conditional write. List only active members as transfer candidates | Integration: transfer to a suspended member → 409, roles unchanged | S |
+| REQ-8 | Medium | Requirements | Money events that need a human are only logged; the site has no way to tell its owner (lead: the `notification` email kind is gone) | `src/server/payments-hooks.ts:248` (refund matching several subscriptions → `console.error`), `:200-203` (payment for a deleted workspace → returns 0, nothing kept), REQ-2's orphaned subscription; managed `src/platform/auth/email.ts:23-35` (`SiteEmailKind` has no `notification`); managed docs `docs/agent/auth.md:168`, `orders-and-stock.md:149`, `upgrade.md:40` still say "send kind `notification`" | **Likely**. Likely: code trace. Lead answered: Lanefold and the managed core never send kind `notification` (grep over `src/`), so no mail is lost. The kind cannot be sent at all (it is not in the core's type), and the 0.10.28 managed docs still tell agents to use it (fixed upstream in 0.10.30) | (a) A full refund arrives for a workspace with two running subscriptions of that price → none cancelled, one line in the Worker log → the subscription keeps billing after the refund. (b) A user starts checkout, deletes their account (free solo workspace, allowed), then pays → the subscription renews monthly for a workspace that no longer exists, and the hook returns 0 | Refunds and orphan subscriptions keep charging, and only someone reading Worker logs would know (orders-and-stock.md: "Never ignore money that arrived") | Add a `billing_alerts` table (kind, ids, created_at), shown on the `/dashboard` Billing screen with a count badge, written in these three branches. After upgrading to ≥0.10.30, also email the address the owner saves in settings (`src/platform/email.ts`). Upgrading the template also replaces the stale managed docs | Unit: refund with two matches → one alert row; payment for a missing workspace → alert row | M |
+
+### Low (29)
+
+| id | sev | area | title | location | evidence (label) | failure scenario | impact | recommended fix | regression test | effort |
+|---|---|---|---|---|---|---|---|---|---|---|
+| API-2 | Low (V↓ from Medium) | API | Resend webhook reads an unbounded body into memory before any check (it runs before `bodyLimit`) | `src/server/routes/resend-webhook.ts:73-76` (`content-length` check, then `await c.req.text()`); mounted before `bodyLimit` in `src/server/app.ts:171` | **Confirmed**. Confirmed in-process (vitest, test secret set): `webhook-body.test.ts` → `out/webhook-body.json`: a chunked 32 MB body with no `Content-Length` and a bad signature is pulled to the last byte (`bytesPulled: 33554432`) and only then answered 413. Likely in production once the owner adds `RESEND_WEBHOOK_SECRET` (not reproducible on the attack server: no secret; route answers 404) · V: CONFIRMED in-process (verify/batch1.md #6) | Anyone, unauthenticated, posts `Transfer-Encoding: chunked` bodies of ~100 MB (Cloudflare's request cap) to `/site-api/email/resend-webhook` → each request buffers the whole body as a string (2× as UTF-16) in a 128 MB isolate before the signature is checked | Isolate out-of-memory: the Worker restarts and every request in flight on that isolate fails (other users' saves included); cheap to repeat, no signature needed. The route exists exactly so that it is reachable without auth | Read the body through a capped reader: `bodyLimit({maxSize: 64*1024})` on this route (Hono's streams and counts), or `c.req.raw.body` read chunk by chunk and abort past 64 KB; keep the Content-Length check as the fast path | Unit/integration with a test secret: chunked 1 MB body → 413 after ≤ 64 KB read (count pulled bytes) | S |
+| API-3 (prior API-6) | Low | API | Non-JSON or non-object bodies are still "repaired" into defaults on three write routes (API-6 fix holds only for JSON non-objects) | Hono `validator('json')` hands `{}` to the validator for any non-JSON `Content-Type`: `src/server/routes/board-members.ts:95-99` (`role ?? 'member'`), `src/server/routes/boards.ts:342-349` (`afterId` missing → start), `src/server/routes/members.ts:351-352` (`objectOf(value) ?? {}`); 14 validators use `objectOf(value) ?? {}` | **Confirmed**. Confirmed by the side-effect fingerprint, `out/side-effects.json` (culprit probes with status) | Same-origin, valid CSRF, body `{"role":"member"}` sent as `text/plain`, a form, or no content type → `POST /boards/:id/invite-link` 201, the board's invite link is rotated (old link dead); `POST /lanes/:id/move` 200, lane moved to the start + activity row; `POST /workspaces/:id/join-links` with `[]`, `"s"`, `null`, `123` or any non-JSON type → 201, a new join link with default role/expiry/uses. (`[]`/`null` JSON to invite-link and lane move now 422: that part of API-6 held) | A buggy client, an extension or a proxy that rewrites the content type silently kills a shared invite link or reorders lanes; join links appear that nobody asked for | One shared guard for every `validator('json')`: refuse a non-`application/json` content type with 415 (or 422) before the validator, and replace `objectOf(value) ?? {}` with "not an object → 422" in the 14 validators | Integration: `POST /boards/:id/invite-link` as `text/plain` → 4xx, link unchanged; `POST /workspaces/:id/join-links` body `[]` → 422, no row | S |
+| API-4 (prior API-3) | Low | API | Comment rate limit (20/min) is still read-then-write: a parallel burst stores more | `src/server/routes/card-detail.ts:1133-1145` (`comment.count` in `Promise.all`, then insert) | **Confirmed**. Confirmed live, `limits.mjs commentParallel` → `out/limits-chatSameClientId_commentParallel_….json` | api-r6, 40 `POST /cards/:id/comments` with 20 in flight (the shared machine's cap) → 26×201, 26 stored, 14×429; more in flight passes more. Chat (20/40), search (90/130), join links (30 then 429) and join-token misses hold | Comment spam beyond the limit: each comment notifies watchers and mentioned people and bumps the board rev for every viewer's poll | Use the same pattern as chat send: `pg_advisory_xact_lock(…, userId)` then one counting `INSERT … SELECT … WHERE (count in last minute) < 20`, or `dbLimited(db, userId, 'comment', 20, 60)` | Integration: 40 concurrent comments by one user → at most 20 stored | S |
+| API-5 (prior API-2) | Low | API | NUL byte still answers 500 in query `q` (4 routes), a flow name, a card field value and a membership id | `q`: `src/server/routes/card-detail.ts:534-537` (`pageQuery`), `board-people.ts:26`, `board-members.ts:122`, `chat-extras.ts:27` → raw SQL `P2010 (22021)`; body: `flows.ts:136` (`parseName`), `card-fields.ts:97` (`valueBody`) → `P2039`; path: `checkout.ts` `/memberships/:id/cancel` → `P2039` | **Confirmed**. Confirmed live, fuzz (`out/results.jsonl`, server log codes) and `limits.mjs recheckApi2` | `GET /site-api/cards/10/people?q=%00`, `GET /boards/6/people?q=%00`, `GET /boards/6/members/candidates?q=%00`, `GET /workspaces/3/members/search?q=%00` → 500; `POST /boards/6/flows {"name":"a\u0000b",…}` → 500; `PUT /cards/10/fields/10 {"value":"a\u0000b"}` → 500; `POST /memberships/%00/cancel` → 500 | 5xx noise and a "Something went wrong" instead of a field error; no data effect | Reuse `hasUnstorableChars()` (`validation.ts:51`): strip or refuse in every query `q` validator and in `parseName`/`valueBody`; refuse non-`[A-Za-z0-9_-]` membership ids before the query | Integration: each listed request → 4xx (or 200 with no match), never 500 | S |
+| API-6 (prior API-2) | Low | API | Managed core: `PATCH /auth/me` with a NUL name, and admin user routes with id 2147483648, answer 500 | managed core: `src/platform/auth/routes.ts` (`PATCH /me`), `src/platform/auth/admin.ts` (`/users/:id`, `/:id/roles`, `/:id/sessions/revoke`, `/:id/two-factor/disable`) → `P2039` / `P2020 (22003 ValueOutOfRange)` | **Confirmed**. Confirmed live, fuzz `poison:name=nul`, `id:id=2147483648` (as site admin) | `GET /site-api/admin/users/2147483648` as admin → 500; `PATCH /auth/me {"name":"a\u0000b"}` → 500 | 5xx noise only (admin or own account) | Managed core: report upstream, do not edit. Bound ids to int4 and reuse a NUL check in `input.ts` | Upstream | S |
+| API-7 | Low | API | A method a path does not define answers 404, not 405 with `Allow` | `src/server/app.ts` `notFound` (Hono's default routing) | **Confirmed**. Confirmed, `methods.mjs` → `out/methods-summary.json`: 199/199 paths answer `404 {"error":"not_found"}` to an undefined method; no `Allow` header | `PUT /site-api/account/export` → 404 `not_found`, same as an unknown path | Clients and monitors cannot tell "wrong method" from "wrong URL" (RFC 9110 §15.5.6); minor | In `notFound`, if another method matches the path (`app.router.match`), answer 405 `{error:'method_not_allowed'}` with `Allow` | Unit: `PUT /site-api/account/export` → 405 + `Allow: GET` | S |
+| BASE-1 | Low | Baseline | The authz-matrix integration test fails when the database is busy (503 busy instead of 200/404) | tests/integration/authz-matrix.test.ts:735 (GET /cards/:id/comments row) | **Confirmed**. Confirmed: full run evidence/2026-12-03/baseline/integration-tests.log (1 failed of 2,759, five 503s while a load ladder shared Postgres); re-run alone passes 269/269 (authz-rerun.log) · V: lead re-ran the file alone | Full suite while another process loads the same Postgres → the comment-read rows get 503 busy → suite red | A red suite that is not a code defect; masks real failures and erodes trust in the gate | In the matrix helper, retry once on 503 `busy` (the app's documented contention answer) and fail only on a second 503 | — | S |
+| CODE-2 (prior CODE-7 (incomplete)) | Low | Code | Leftovers of the removed features still ship: a dead API route, 56 i18n keys in 20 locales, dead CSS, a dead prop | `src/server/routes/card-fields.ts:109-134` `GET /boards/:id/field-values` (comments: "The Table view reads the pages…"), still in `tests/integration/custom-fields.test.ts` and `authz-matrix.test.ts:194`; `src/i18n/messages/*.json`: `views.table*` 17, `views.timeline` 1, `views.tl.*` 15, `sw.*` 14, `setup.*` 7, `importExport.export.menu/label` 2 (×20 files); CSS `app/boards/views/views.css:13-` `lf-vt-*` (6 classes), `app/phase3.css:99-109` `lf-setup-*` (7); `app/boards/canvas.tsx:71,81-82,363-364` `swimlane` prop; `app/boards/lane.tsx:191` comment | **Confirmed**. Confirmed by scripts: `client-unused-routes.txt` (field-values: no browser caller, hand-checked), `removed-feature-i18n.txt` (0 code refs per family), `unused-i18n-keys.txt` (239 unreferenced keys overall), `unused-css-classes.txt` (58 unreferenced classes) | Owner or a contributor reads the API list / translation files and maintains, translates or security-reviews an endpoint and ~1,120 strings that nothing uses; `GET /boards/:id/field-values` keeps answering up to 5,000 values per call to any board member with no UI reason to exist (attack surface, billed queries) | Dead weight: translation cost (19 machine-draft locales "need review"), larger review surface, a live data endpoint nobody owns; the first audit's CODE-7 deleted the files but not these | Delete the route (+ its test cases and authz row, or keep it only if a planned feature needs it: then say so in its comment); delete the 56 keys from all 20 locale files; delete `lf-vt-*`, `lf-setup-*`; drop the `swimlane` prop and its two branches | Extend `tests/ui-literals.test.ts` (or a new test) to fail on en.json keys no source file names (allow-list dynamic prefixes); a route-has-a-caller check like `client-unused-routes.mjs` with an allow-list | S |
+| CODE-3 | Low | Code | "Overdue" decided by two rules that disagree: the Workload view and the morning digest ignore the card's due time | `src/server/routes/board-workload.ts:105,117` (`due_date < today`), `src/server/jobs/morning-digest.ts:262` (`due_date < local_day`) vs `src/app/due.ts:11-18` `isOverdue` (uses `dueAt`), `src/app/boards/views/dashboard-logic.ts:51`, `src/server/routes/search.ts:112` `groupOf` | **Confirmed**. Confirmed by computation (`overdue-drift.mjs` → `overdue-drift.out.txt`, real `isOverdue` imported from the repo; SQL rules copied verbatim) | Card due 2026-12-03 09:00 UTC, viewed at 15:00 UTC: board face red "overdue", Overdue filter includes it, board Dashboard counts it overdue, search groups it "overdue" → the Workload tab of the same board counts it under "due soon"; a digest at 10:00 calls it "due today" | Two tabs of one board show different overdue numbers; the first audit's FE-2 fixed only the client copies | One rule: in SQL `COALESCE(due_at < now(), due_date < today)` (workload, digest), matching `isOverdue`; or move the rule into one shared SQL fragment | Integration: card with `dueAt` in the past today → `GET /boards/:id/workload` counts it `overdue`; digest test with a timed card | S |
+| CODE-4 | Low | Code | The two no-sign-in privacy write paths have no end-to-end test: the Resend webhook handler and the "Don't email me again" link | `src/server/routes/resend-webhook.ts:70-96` (route body: secret gate, size limit, raw-body verify, insert, audit) and `src/server/routes/email-unsubscribe.ts:56-61` (`x…` suppression token POST); tests: `tests/resend-webhook.test.ts` (pure `verifySvix`/`recipientsOf` only), `tests/email-suppression.test.ts` (token functions only), `tests/integration/server-wave2.test.ts:95-140` (calls `suppress()` directly) | **Confirmed**. Confirmed (grep: no test sets `RESEND_WEBHOOK_SECRET` or posts to `/email/resend-webhook` except the authz matrix's 404 row; no integration test POSTs a suppression token; `untested-routes.txt` lists the webhook) | A refactor moves `.route('/', resendWebhookRoutes)` below `.use(sameOrigin)`/`csrf` in `app.ts:169-172`, or changes `suppress()` to take the plain address → every unit test stays green, Resend's bounce/complaint posts get 403 (or insert the wrong hash) and suppressed people keep receiving mail; the unit test named "handles hard bounces and complaints only" asserts nothing about bounce type (`recipientsOf` never reads `data.bounce`) | Brief §2.5 harm (mail to opted-out/bounced people) can regress silently | Integration tests: signed `email.bounced` → 200, row in `email_suppressions` with the keyed hash, audit row without the address, replay → `added: 0`, bad signature → 401, no secret → 404; POST `/site-api/email/unsubscribe?t=x…` → suppressed, then the invite job marks `suppressed` | Those tests | S |
+| DATA-8 (prior DATA-8 (continues)) | Low | Data | `server_wave2` rewrites `digests`, updates every digest row and builds a unique index on `comments` non-concurrently, all in one transaction | `prisma/migrations/20261201100000_server_wave2/migration.sql` | **Confirmed**. Confirmed (`migration-timing.out`, `audit_datamig` with 2M comments / 500k digests): 12.3 s; `UPDATE digests` 9.2 s, `ALTER COLUMN card_ids TYPE jsonb` 0.9 s, `comments_card_id_client_id_key` 1.3 s; a live writer (comment insert + digest read) was blocked 12.7 s. `20261130…` took 0.41 s | Not live yet (pre-launch: runs on an empty DB), but the pattern on a live DB: during Migrate, comment posts and every bell list (it joins `digests`) block for the whole transaction; Prisma's 10 s transaction timeout turns them into 503s | Future migrations on live data stall writes | Rule for later migrations: big-table indexes `CONCURRENTLY` alone; backfills in batches outside the DDL transaction; column type changes via new column + backfill + swap | Migration lint (BEGIN/COMMIT, lone CONCURRENTLY, no unbatched UPDATE on tables > 100k) | S |
+| FE-6 | Low | Frontend | Unsubscribe page says the link "is not valid" when the check request merely failed | `src/pages/account/unsubscribe.astro:55-65` (`res.ok ? … : null` → invalid message for any non-200 or network error) | **Confirmed**. Confirmed with route interception: `states.mjs` → `states.out.json` (`unsubGet503`), `states/unsubscribe-get-503.png` | Valid link, `GET /site-api/email/unsubscribe` answers 503 (DB blip): page shows "This unsubscribe link is not valid. You can switch emails off in Settings > Notifications after signing in." | The person believes the link is broken (an outage shown as invalid), cannot unsubscribe without signing in; may mark mail as spam | Show "invalid" only for 404; for 5xx/network show "We could not check this link right now. Try again" with a retry | Playwright with mocked 503 asserts the retry message | S |
+| FE-7 | Low | Frontend | My Day breaks completely with "Some details need fixing. Check the highlighted fields" when the device clock is more than 2 days off | `src/server/routes/search.ts:83` (rejects `?today` > 2 days from server time) + My Day error rendering | **Confirmed**. Confirmed live: `tz.mjs` with browser clock at 2027-01-15 → 422, `tz/myday-*.png` | Laptop with a wrong date (or a VM restored from a snapshot): My Day shows only the error and "Try again", which can never succeed; the copy mentions fields that do not exist | Core screen unusable for that user, with a misleading message | On 422 `today`, fall back to the server's day (omit `today`) and say the device clock looks wrong; map this error to its own copy | Unit test for the fallback in `src/app/my-day/queries.ts` | S |
+| FE-8 | Low | Frontend | Two error states have no "Try again" | Card panel `/app/b/:id/c/:cardId` (detail 500) and `/dashboard/workspaces` (list 500) | **Confirmed**. Confirmed: `states.out.json`, `states/error_app_b_17_c_7.png`, `states/error_dashboard_workspaces.png` | Forced 500 on `GET /cards/7/detail`: dialog shows "We could not load this. Something went wrong." and only the close button; `/dashboard/workspaces` shows "Something went wrong." with no retry. Every other screen tested has a retry | The person must close and reopen / reload; inconsistent with the other 12 screens | Render the kit's error block with its retry (`refetch`) in both | Extend the states script or a component test for both screens | S |
+| FE-9 | Low | Frontend | Form validation gaps: focus stays on Save after an empty workspace name; reset page does not flag the empty confirmation | `src/app/settings/workspace.tsx:63` (click submit with empty name), `src/pages/account/reset.astro` (confirm field) | **Confirmed**. Confirmed: `acct.out.json` (`wsEmptyClick`: focus on BUTTON "Save", `wsEmptyEnter`: focus on `#f-name`); `auth-forms.out.json` (`reset.emptySubmit` lists only `reset-password`) | Clear the workspace name, click Save: error shows under the field but focus stays on the button. Reset page, submit with both fields empty: only "Choose a password." is shown | AGENTS.md: "submit validates all, shows all errors, focuses the first wrong field" | Focus the first invalid field after a click submit too (call `focus()` after the state update, e.g. in an effect keyed on `submitted`); validate the confirm field on submit | Playwright click-submit check on both forms | S |
+| FE-10 | Low | Frontend | Control heights not uniform: auth inputs 48 px, everywhere else 40 px | `src/styles/account.css:48` (`.auth-card input` 46 px), `:227` (`.auth-split .field input` 48 px); `/dashboard/users` search 41 px | **Confirmed**. Confirmed by measurement: `auth-forms.out.json` (login/register/forgot 48, reset 40), `app-forms.out.json` (`dashboardUser` 41) | Login and register fields are 48 px, the reset form 40 px, app/dashboard controls 40 px (`--control-h`) | Breaks the `--control-h` rule (`visual-identity.md` §2) the owner flagged repeatedly; auth pages differ from each other | Use `var(--control-h)` (44 px on coarse pointer) for auth inputs, or one documented auth height used on all auth pages including reset | Extend `tests/card-panel-control-height.test.ts` style guard to `src/styles/account.css` | S |
+| FE-11 | Low | Frontend | The card's pencil button covers the end (LTR) or start (RTL) of the card title | `src/app/boards/trello.css` `.lf-card-tools` (absolute, over the title), shown always on coarse pointers (`responsive.css`) | **Confirmed**. Confirmed in screenshots: `shots/375_app_b_17.png` ("Safari 2" hidden on a phone), `kbd-card-focus-light.png`, `kbd-card-focus-dark.png`, `kbd-rtl-board.png` ("R1" covered) | Phone: every card's title loses its last characters under the green pencil; desktop: on hover/focus | Titles truncated; in RTL the first letters are hidden | Reserve inline-end padding on `.lf-card-title` equal to the tool size when tools are visible | Visual check in the RTL contract test | S |
+| FE-12 | Low | Frontend | Chat shows raw Markdown | `src/app/chat/message-item.tsx:54` (plain text + linkified URLs); `docs/product/SPEC.md:80` "Messages: sanitized markdown" | **Confirmed**. Confirmed: `shots/1440_app_chat_c_20.png` ("with a \*\*bold\*\* word", also in the pinned bar) | A message `with a bold word` shows the asterisks in the feed and the pin bar | SPEC promise not met; card descriptions render Markdown, chat does not | Render chat bodies through the same sanitized Markdown renderer as card descriptions (inline subset), or drop the promise from SPEC | Unit test of the chat renderer for `bold` | M |
+| FE-13 | Low | Frontend | "Confirmed" success badge below AA contrast | `/dashboard/account` `.badge` success tone (`#1f7a4d` on `#dcf0e3`, 12 px) | **Confirmed**. Confirmed axe `color-contrast` 4.46:1 at 1440 and 375: `sweep-1440.out.json`, `sweep-375.out.json` | Account profile shows "Confirmed" next to the email in 4.46:1 text | Low-vision users (WCAG 1.4.3), tiny margin | Darken the success badge ink a step (≥ 4.5:1 on `--success-soft`) | Add the success badge pair to `tests/contrast.test.ts` | S |
+| FE-14 | Low | Frontend | A due time that does not exist on a DST day is silently moved | `src/app/cards/card-bar.tsx:309-312` (`instantAt` builds `new Date(y, m, d, h, min)`) | **Confirmed**. Confirmed live in America/Los_Angeles: `tz2.out.json` (`dstSaved`, `dstReopen`) | Pick Mar 14 2027, 2:30 AM (clocks jump 2:00 → 3:00): saved `2027-03-14T10:30Z`, popover reopens at 3:30 AM, no notice | Rare; the reminder fires an hour later than the person thinks | Detect `getHours() !== picked hour` after construction and show "That time does not exist on this day (clocks change)" | Unit test for `instantAt('2027-03-14', 150)` in LA | S |
+| FE-15 | Low | Frontend | Placeholder used as the only visible label | Card comment box (`src/app/cards/comments.tsx:231-236`, `aria-label` + placeholder "Write a comment. Ctrl+Enter posts it."), chat composer (`src/app/chat/composer.tsx:337-346`, visually hidden label), `/dashboard/users` search | **Confirmed**. Confirmed: `app-forms.out.json` (`commentForm`, `chatComposer`, `dashboardUser`: no visible label) | Field has an accessible name, but sighted users see only placeholder text, which disappears on typing | Breaks AGENTS.md "Every field has a visible `<label>`; placeholders are examples, never labels" (accessible names are fine, so a11y impact is small) | Either add a visible label (small caption) or record an explicit exception for composers in `ui.md` | Extend `tests/a11y-guard.test.ts` placeholder-only rule | S |
+| OPS-1 (prior OPS-1 (regressed: clean-clone case)) | Low (V↓ from High) | Ops | The release gate `npm run check` is red on a clean clone: typecheck runs before anything generates `.astro/types.d.ts` | `package.json` `scripts.check` (`npm run typecheck && npm test && npm run build`), `scripts.typecheck`; `tsconfig.json` `include: [".astro/types.d.ts", …]` | **Confirmed**. Confirmed (lead ran it): `baseline/typecheck-clean-clone.log` = 62 errors (`Cannot find module './x.css?url'`, `Property 'env' does not exist on type 'ImportMeta'`, `astro:middleware`…), exit 1. The same tree after `astro sync` is clean (`baseline/typecheck.log`, exit 0). `npm test` only runs `prisma generate`; nothing in `check` runs `astro sync`. `tests/release-gate.test.ts` pins the three steps, so it locks the bug in. · V: PARTLY CONFIRMED (verify/batch2.md #1: not the platform release gate; `check` is the site's own script) | Fresh checkout (a new developer, the store reviewer, a CI box): `npm ci && npm run check` → exits 1 at step 1, tests and build never run. RUNBOOK §4 says "run `npm run check` before every Publish". | The only release gate cannot pass from a clean tree, so it gets skipped or "fixed" by running dev first; a real type error is then indistinguishable from this noise. (Publish itself runs `npm ci && npm run build`, which is green.) | `"typecheck": "astro sync && tsc --noEmit -p tsconfig.json"` (keeps `check` as is). Update `tests/release-gate.test.ts` to expect it. | `release-gate.test.ts`: `scripts.typecheck` starts with `astro sync`; optionally a script that runs `check` in a temp clone. | S |
+| OPS-7 (prior OPS-9 (doc drift, partly regressed)) | Low | Ops | Runbook and owner guide are out of date again | `docs/product/RUNBOOK.md:109` and `OWNER-PUBLISH-GUIDE.md:81`, `ARCHITECTURE.md:82`, `STATUS.md:11` ("14 lists"; `background.json` has 15: `notify-retry` is missing from every table); `RUNBOOK.md` §3b (no `RESEND_WEBHOOK_SECRET`, read at `routes/resend-webhook.ts:71`; `JWT_SECRET` purposes incomplete, see OPS-3); §8 (`due-reminder-at` "sent for a card … with a due time": nothing sends it any more); §9 ("`/rev`, then `/changes` only if it moved": the client polls `/changes` directly, `use-board-sync.ts:136`) | **Confirmed**. Confirmed by grep against `background.json`, `npm run platform -- jobs` (`baseline/platform-jobs.log`: 15 lists) and the code lines cited. | The owner checks the Jobs tab against the guide's table, finds an unexplained `notify-retry` list; sets up the bounce webhook without the secret the runbook never names, so every webhook call is refused. | Owner confusion at publish time; the suppression webhook stays off unnoticed. | Regenerate the job tables from `background.json`, add `notify-retry`, mark `due-reminder-at` as "kept for jobs already queued, nothing sends it", add `RESEND_WEBHOOK_SECRET` to §3b, fix §9. | A docs test that the RUNBOOK §8 table names every list in `background.json`. | S |
+| PERF-3 | Low | Performance | A production build run locally (`astro preview`) times out every card move: the move awaits the read-only check inside the board-lock transaction | `src/server/routes/boards.ts:1255-1279` (`readOnly` started on `db`, awaited inside `writeTx` after `SELECT … FOR UPDATE`); local adapter `src/platform/db.ts:35` (`max: 1`) | **Confirmed**. Confirmed on my preview (`perf/timing-4396-localhost.err`, `timing-4396-writes.err`): `WRITE card move` 503 after 10,089 ms median, log `503 busy: prisma P2028`; `pg_stat_activity` showed the transaction `idle in transaction` after `SELECT rev FROM boards … FOR UPDATE` for 9 s. On astro dev (`:4399`) the same move is 141 ms because the dev cache stub answers before the transaction starts. Production uses a separate socket for transactions (`db-socket.ts` header), so it does not deadlock there; it does hold the board row lock for the entitlement read on a Site Cache miss (up to the cache's 1 s budget plus a DB read). · V: CONFIRMED locally only (verify/batch2.md #6; production uses a socket per transaction) | A developer runs `npm run build && npm run preview` against the local DB and drags a card: spinner, then "Many changes are arriving at once" after 10 s. Locally load-testing the production bundle shows 100 % failed moves. | Local only for the timeout; in production every move on a cache miss holds the board lock longer than needed (serializes the board's other writes). | Await `readOnly` *before* `writeTx` (it is already started in parallel with `cardFor`), or read it with `tx` inside; keep the lock window to the statements that need it. | Integration: a move with a cold settings cache completes in < 1 s with `PrismaPg({max: 1})`. | S |
+| PRIV-3 (prior PRIV-8 (owner decision open)) | Low | Privacy | The privacy policy contradicts itself and the code, and its date wasn't updated after a retention change | `src/pages/privacy.astro:69` ("The security log …: 365 days") vs `:73` ("The security log has no automatic deletion period yet"); `:19` `updated = '30 November 2026'`; `email_suppressions` not mentioned anywhere; Resend bullet | **Confirmed**. Confirmed by reading the page and the code. `background.json` `old-data-cleanup.auditDays: 365` and `sweeps.ts:127` do purge `audit_events` at 365 days. `git log -- src/pages/privacy.astro` shows `e9ed920` (2026-12-01) changed card-activity retention from 365 days to the life of the board, but the "Last updated" date still says 30 November. The suppression list (a keyed hash of an address, kept forever and on purpose surviving account deletion: `erasure-after.out` `suppressions total 2`) is not disclosed. The Resend bullet says invitations carry "the inviter's and workspace's names", but the access-approved email also carries the approver's and board's names (`access-templates.ts:161`) | A reader (or a regulator) sees two different retention promises for the same log. A user who deleted their account learns from a data request that a hash of their address is still held | The policy is inaccurate. That is a transparency defect (GDPR Art. 13) and undermines trust in the rest of the text | Delete the line at `:73`. Add "Email suppression list: a keyed hash of an address that unsubscribed, bounced or complained, kept so we never email it again, also after account deletion". Add the approver's and board's names to the Resend bullet. Bump `updated` with every content change (or derive it at build from the file's git date) | Content test: `privacy.astro` mentions each retention period in `HISTORY_RETENTION`/`background.json` once, and no "no automatic deletion" text while `auditDays` is set | S |
+| PRIV-5 | Low | Privacy | The webhook suppresses on every `email.bounced`, including temporary bounces | `src/server/routes/resend-webhook.ts:28,61-70` (`recipientsOf` checks only `type`; `data.bounce.type` is never read); comment `:27` says "Hard bounces … only" | **Suspected**. Suspected (code trace; depends on Resend's payload, and there's no Resend account in the audit env). Resend's bounce event carries `data.bounce.type` (permanent / transient / undetermined, as forwarded from its MTA). The code and its unit test (`tests/resend-webhook.test.ts:39`) treat any `email.bounced` as permanent | One mailbox-full or greylisting bounce reported as `email.bounced` with a transient type → the address is suppressed forever (and, with PRIV-2, there is no way back) | A person loses every invite, mention and digest email after one temporary failure | Suppress only when `data.bounce.type` is permanent (case-insensitive) or missing; ignore transient/undetermined with `handled: false`. Add a test with a transient payload | Unit: `recipientsOf({type:'email.bounced', data:{to:[…], bounce:{type:'Transient'}}})` → `null` | S |
+| PRIV-6 (prior PRIV-3 (owner action)) | Low | Privacy | Bounce/complaint handling is inert in production: the owner docs never tell the owner to set it up, and DMARC isn't mentioned | `docs/product/owner-actions.md:39` (SPF/DKIM only); `RESEND_WEBHOOK_SECRET` appears only in the code comment `resend-webhook.ts:12-17`; nothing in `owner-actions.md`, `OWNER-PUBLISH-GUIDE.md` or `RUNBOOK.md` | **Confirmed**. Confirmed by grep (`grep -rli 'RESEND_WEBHOOK\\|resend-webhook' docs/product` → none) and live: `POST /site-api/email/resend-webhook` without the secret → 404 (`resend-webhook-live.out`) | The owner follows the owner actions, adds `RESEND_API_KEY` and `MAIL_FROM`, and launches. The webhook stays a 404, so bounces and complaints never reach `email_suppressions`, and invites and digests keep going to dead or complaining addresses | The PRIV-3 (first audit) fix has no effect in production unless the owner reads source code. Sender reputation is at risk. Gmail/Yahoo bulk-sender rules expect DMARC | Add an owner action: create the Resend webhook (URL, events `email.bounced` and `email.complained`), add `RESEND_WEBHOOK_SECRET`, publish a DMARC record (`p=quarantine` or stricter) for the `MAIL_FROM` domain. Show "Bounce handling not set up" in `/dashboard` when the API key exists without the webhook secret | Unit or doc test: `owner-actions.md` lists every `config.ownerSecret('…')` name used in `src/server` | S |
+| PRIV-7 | Low | Privacy | The delete-account preview tells a solo-workspace user their cards are "kept", though they are deleted | `src/server/routes/account-preflight.ts:96,152` (counts every `cards.created_by` row); `src/app/settings/account.tsx:297-316` ("kept" panel) | **Confirmed**. Confirmed live: `erasure-delete.out`. `priv-solo` preflight → `removed.workspaces:[{workspaceId:66,…}]` AND `anonymised:{cards:1}`. After deletion: workspace 66, board 51 and its cards are gone (`erasure-after.out`: `ws66 exists 0`, `cards board51 0`) | A user who is the only member of their own workspace opens Delete account. The "kept, unlinked from you" panel says 1 card stays, but the card is deleted with the workspace | A wrong statement about what happens to their data at the moment they consent to erasure. It could also lead a user with shared work to think it's kept when it isn't | Exclude rows in workspaces that are deleted with the account (`AND workspace_id <> ALL(<gone ids>)`) from `comments`/`messages`/`cards` in the summary | Integration (extend `account-deletion-solo.test.ts`): preflight of a solo user → `anonymised.cards === 0` | S |
+| REQ-11 (prior REQ-12) | Low | Requirements | Owner and product docs are stale again | `docs/product/owner-actions.md:42` (`SITE_OWNER_EMAILS` "yours to set": HANDOFF §6 says it is read by nothing; "dependencies" listed as a new feature: removed); `:106` ("Flows that send email": no Flow action sends email, grep `src/server/flows`); `:10` ("move your own test workspace to Team through the sandbox checkout": impossible on the live site, REQ-1); `src/content/blog/moving-from-trello-to-lanefold.md:30` ("use its Export menu": the export menu was deleted; export is in board settings, `export-section.tsx`) | **Confirmed**. Confirmed by grep against code | Owner follows owner-actions and sets a variable nothing reads, waits for Flow emails, or tries the sandbox checkout on live. A reader looks for an "Export menu" | Wasted owner time; wrong expectations | Fix the four lines; point the blog at the board's Settings → Export | — | S |
+
+### Merged duplicates (11)
+
+These rows describe the same defect as a finding above; their evidence is kept and counted there.
+
+| id | merged into | area | title | severity the area gave |
+|---|---|---|---|---|
+| DATA-5 | PRIV-1 | Data | Account export ("Download my data") keeps only the newest 2,000 rows per list with no way to get the rest | Medium |
+| FE-5 | CODE-1 | Frontend | Home and Features pages still promise Swimlanes, which were removed | Medium |
+| REQ-5 | PRIV-1 | Requirements | "Download my data" misses the cards, descriptions and checklists the person wrote | Medium |
+| DATA-9 | PRIV-3 | Data | The privacy page contradicts itself on the security-log retention | Low |
+| DATA-10 | PERF-1 | Data | Two of the three queries of every poll are the session re-check (user row + refresh family): managed core | Low |
+| PRIV-4 | REQ-4 | Privacy | The access-approved email ignores the suppression list | Low |
+| REQ-9 | CODE-1 | Requirements | Home and Features still promise swimlanes, which were removed | Low |
+| REQ-10 | PRIV-3 | Requirements | The privacy policy contradicts itself on the security log, and lists a removed feature | Low |
+| SEC-2 | API-2 | Security | The Resend webhook reads the whole request body into memory before refusing it as too large | Low |
+| SEC-3 | API-1 | Security | The account export's "once an hour" limit is a read-then-write check, so a parallel burst runs many full exports | Low |
+| SEC-4 | OPS-2 | Security | The vulnerable `ws` (GHSA-37g9-w4hg-h9qr, 5 high in `npm audit`) is in dev tooling only, not in the deployed Worker | Low |
+
+
+## 5. Systemic issues
+
+1. **Limits checked with read-then-write.** API-1, API-4 and DATA-4 count first and insert later, so parallel requests all pass the count. Chat send and workspace invites already do it right: a lock or a counting insert in one statement, or `dbLimited`. One shared helper for every per-user and per-address limit would close all three.
+2. **Account deletion is a database trigger with no model of "other people's stake".** DATA-1, DATA-2, REQ-2, PRIV-7 and DATA-7 come from this. The trigger counts workspace members only (not guests or buyers), the preview counts differently from the trigger, the cascade runs without indexes, and nothing outside the database records an erasure, so a restore brings deleted people back. One "deletion plan" function, used by both the preview and the trigger, and tested at volume, fixes most of it.
+3. **Opt-out is built from several separate pieces.** SEC-1, FE-6, PRIV-2, PRIV-5, OPS-3, REQ-4, CODE-4 and PRIV-6 all follow from this. There are two token formats with two length limits, a hash key borrowed from `JWT_SECRET`, an insert-only list, one sender that does not check it, no end-to-end test, and an owner setup step nobody documented. One module should own tokens, lists and checks, with an end-to-end test from email to suppression.
+4. **Jobs with fixed per-run budgets and a cursor that restarts at 0.** This causes DATA-3, OPS-4 and OPS-5. Retention, email sends and reminder scans each take a fixed slice per run. At small scale this is fine; at the 20k target the backlog never drains, and a slice full of items that can never be processed blocks the rest.
+5. **Real-time by polling, plus a 2-query session check on every request.** This causes PERF-1, DATA-6 and DATA-10 (and first-audit PERF-3). The cost grows with people online, not with activity. The template's realtime (0.10.31+, in the required 0.10.33 upgrade) plus a 60 s safety poll is the structural fix. The session-check cost needs EzyStudio.
+6. **Words that no longer match the code.** This covers CODE-1, CODE-2, PRIV-3, PRIV-1 (the export promise), FE-12, REQ-6 (UI copy), REQ-11, OPS-7 and PRIV-6. Features were removed and retention changed, but marketing, privacy text, the SPEC and owner docs were not updated. A content test that compares public copy with a list of removed features, and retention text with `background.json`, would catch most of this.
+7. **The site cannot reach its owner.** REQ-3 and REQ-8 need it. The platform's `notification` email kind is gone, and the site has no other channel, so grace clocks, unmatched refunds and orphaned payments go unnoticed. Template 0.10.30's `sendEmail` to an owner-saved address is the way in.
+
+## 6. PRD coverage (SPEC §5, as amended by HANDOFF/STATUS)
+
+| Feature (SPEC) | Status | Evidence |
+|---|---|---|
+| MVP 1 Workspaces, roles, join links, single-use email invites | **Complete**; two defects | req `workspaces` 34/34, `joins` 29/29; transfer to a suspended account (REQ-7); invite cap race (DATA-4) |
+| MVP 2 Boards: create, star, archive, background, visibility, public link, templates | **Complete** | req `boards` 59/59; sec share-token checks; Free 10-board cap held under race (data) |
+| MVP 3 Lanes: add, rename, reorder, collapse, archive, colour, WIP | **Complete** | req, data lane-reorder race held |
+| MVP 4 Cards: inline add, drag, reorder, duplicate, archive, move across boards | **Complete** | req `cards` 34/34; data card-number/position races held; keyboard drag and drop works in Chrome, LTR and RTL (fe) |
+| MVP 5 Card panel (description, labels, members, dates, checklists, attachments, comments, activity, cover) | **Complete**; defects | Due-day mismatch across time zones (FE-1); DST gap time (FE-14); comment rate race (API-4) |
+| MVP 6 Search, filters, saved filters | **Complete** | api fuzz; sec authz on search; "overdue" rule drift (CODE-3) |
+| MVP 7 Command palette and shortcuts | **Complete** | fe keyboard pass (palette, shortcuts sheet) |
+| MVP 8 My Day | **Complete**; one defect | Breaks when the device clock is more than 2 days off (FE-7); due day mismatch (FE-1) |
+| MVP 9 Inbox | **Removed by owner decision** (HANDOFF §9b, 2026-11-22) | Migrated to ordinary private boards |
+| MVP 10 In-app notifications | **Complete** | req; api; bell polling measured (perf) |
+| MVP 11 Chat (DM, group, channel, board chat, threads, reactions, pins, edit/delete, client_id idempotency) | **Partial** | Chat 26/26 (req); client-id races held (data, api); **sanitized Markdown promised, raw Markdown shown** (FE-12) |
+| MVP 12 Themes, 20 languages, PWA | **Partial** | 9 script languages fall back to a serif font (FE-2); ~110 strings untranslated (FE-4); one contrast miss (FE-13) |
+| MVP 13 First-run onboarding | **Changed**: setup checklist removed 2026-11-30 | CODE-2 leftovers |
+| V1.1 Views: board, calendar, dashboard, workload | **Complete** | fe |
+| V1.1 Table, timeline, swimlanes | **Removed by owner decision** (HANDOFF, STATUS 2026-11-30); **still advertised** | CODE-1 (merged REQ-9, FE-5) |
+| V1.1 Custom fields | **Complete** (grid column view removed) | dead route `GET /boards/:id/field-values` (CODE-2) |
+| V1.1 Dependencies, time tracking | **Removed by owner decision** (HANDOFF §9) | data left in DB by design |
+| V1.1 Recurring cards, Flows, templates, public share, activity | **Complete** | req 34/34 (recurrence, flows, templates); flows cap race held (data) |
+| 5b Trello import / JSON-CSV export | **Complete** | sec import abuse + CSV formula injection held; api idempotency held |
+| V2 Paid plans and checkout | **Partial (owner action + defects)** | Prices `pro-monthly`/`team-monthly` not created (first-audit REQ-8, owner); sandbox payment never applies on live (REQ-1); silent grace (REQ-3); buyer deletion (REQ-2); checkout not runnable locally |
+| V2 Email notifications (opt-in) | **Partial** | Throughput ceiling (OPS-4); suppression defects (PRIV-2, PRIV-5, REQ-4, OPS-3) |
+| V2 Reports, API tokens, outgoing webhooks, add-ons, ICS feed | **Not built** (V2, not promised on public pages) | grep: no routes |
+| Account: export my data, delete account | **Partial** | Export misses cards/files/orders and cuts at 2,000 (PRIV-1); deletion destroys guests' work (DATA-2) and is slow (DATA-1) |
+| Unsubscribe / suppression (new) | **Broken for invite emails** | SEC-1; PRIV-2; FE-6 |
+| SPEC §13 budgets (SPA < 250 KB, Lighthouse 95+ public) | **Partial** | Board first load ~271 KB gz, mobile Lighthouse 45 (PERF-2); public pages 95–99 mobile, 100 desktop (perf) |
 
 ## 7. Coverage of the system map
 
-| Measure | Covered | Total | Source |
-|---|---|---|---|
-| HTTP endpoints, fuzzed | 251 routes (203 Lanefold + 43 managed + `/health`, `/me` + 3 removed Inbox routes); **8,761 requests**; 257 5xx, all explained | 252 endpoints (207 site + 45 managed) | `areas/api.md` |
-| Authorization matrix | **169 object-scoped endpoints × 10 actor scenarios = 1,079 requests**; no breach | — | `areas/sec.md` §5 |
-| Guard-order scan | 202 route chains (7 deliberate exceptions) | 203 site routes | `areas/code.md` |
-| Business flows | Workspace, membership/invite/join, board/lane/card, chat and account-deletion transitions scripted live (REQ: workspaces, joins, boards, cards, chat, readonly, delete-account) | 6 state machines (map §4) | `areas/req.md` |
-| Plan / subscription state machine | Code trace + unit tests only | 1 of 6 machines | map §4.5, §6 |
-| Pages | Every public page, auth page, `/app` screen, `/dashboard` screen and `/b/<token>/` page reached by FE/PERF; `/checkout/` and `/thanks/` not rendered live | 25 page files | `areas/fe.md`, `areas/perf.md` |
-| Background jobs | Handlers traced; morning digest, recurring cards and sweeps run in integration tests; none run against the platform runner | 13 lists, 10 schedules at audit (15 lists now) | `areas/ops.md` |
-| Tables | All 72 tables in the FK and erasure scans; key queries EXPLAINed on a 10k-card dataset | 72 | `areas/data.md`, `areas/priv.md` |
-
-**Skipped:**
-- the live money flow: checkout, webhooks, refunds (no Site Key locally);
-- jobs against the platform quota and runner;
-- the site owner's "View as admin" paths;
-- real email delivery;
-- CSP enforcement on the built Worker;
-- production latency and CPU;
-- a load test with many browsers.
+- **Endpoints: 255 of 255 mounted routes probed** (API area, catalogue built from the live Hono route table: `evidence/2026-12-03/api/route-catalogue.json`, matrix in `endpoint-matrix.md`). That covers valid, malformed, oversized, signed-out, wrong-role and other-tenant requests, with 14,464 fuzz requests and about 900 rate-limit, method and CORS requests. The security matrix covered 174 routes × 10 wrong-actor kinds (1,111 requests). The lead's first inventory (`system-map/endpoints-now.tsv`, 216 rows) missed multi-line route definitions; use the API catalogue.
+- **State machines: every transition listed in `areas/req.md` §5 was walked**, including the illegal ones: workspace, board, card, invites/join links/board invites, access requests, billing including the FREE_FOR_ALL toggle both ways, and account. **Not walked live:** checkout → paid → refund/cancel at the platform (no Site Key; simulated with DB rows), the scheduled transitions (plan sweep, grace sweep, recurring spawn, retention) except OPS-5's reminder scan, and the site owner's "View as admin".
+- **Tables:** all 73 models read for constraints and indexes. Hot queries EXPLAINed at volume (data); the sweeps measured; the job queries for due reminders, stale cards, digest and flows-daily were **not** EXPLAINed at volume.
+- **Jobs:** 15 lists / 10 schedules checked for handlers; reminder starvation reproduced; other handlers code-traced.
+- **Pages:** 43 screens swept with axe at 1440/375 in light and dark; public pages measured with Lighthouse.
 
 ## 8. What was not checked, and what it would take
 
 | Not checked | Why | What it would take |
 |---|---|---|
-| Real checkout, payment hooks, refunds, cancel, checkout idempotency, concurrent event replay (MAP-18) | No Site Key locally (`SiteKeyMissing` → 500) | Editor Preview with sandbox prices; replay one event twice at once |
-| Billing-mode switch and plan-limit edits, live | Needs the site owner's permission ("View as admin" only); shared tables | Owner session in the Preview |
-| Background jobs on the platform (10/min limit, auto-pause, schedule timing, what Publish validates) | Needs a Site Key and a deployed site | Deployed preview; watch the Jobs tab |
-| Email delivery: SPF/DKIM/DMARC, header handling, bounces, Resend's real rate limit, invite spam volume | No `RESEND_API_KEY` by design | Owner sets up the domain in Resend; a test inbox |
-| Managed account emails (sign-up, reset, email change) and their logs | Relayed by the platform with the Site Key | Run with a Site Key, or the managed core's own tests |
-| Platform storage enforcing granted size and type, headers; storage counter under concurrent completes; files in erasure | Needs platform storage | Hosted preview, or a stubbed `completeUpload` load test |
-| CSP blocking injected script; production cookie flags and HSTS; trailing-slash redirects | Dev server sends no CSP and runs over http | Built Worker in `wrangler dev` or the live site over HTTPS |
-| Production performance: CPU per request, slow-instance round trips, billed queries per poll on the live transport, Lighthouse with compression | Local Postgres over TCP; no CPU clock in workerd | Live site with CPU reporting; `pg_stat_statements` on a quiet DB |
-| Concurrent load (100 browsers on one board), INP during drag and drop | Shared machine, about 2 GB free | k6 (`tests/load/app-user.js`) on a quiet machine; scripted interaction trace |
-| Real-browser checks after the fixes: keyboard drag and drop (FE-3), RTL, dark mode after the CSS loading change, CLS on `/app/b/:id` | No Playwright in the fix runner | About 1 h of manual or Playwright checks in the Preview |
-| FE screens cut by a session restart: lane menu and filter semantics, add card/lane forms, card panel field forms, invites UI, settings validation, high contrast, font scale, reduced motion, shortcuts sheet, loading skeletons, 500 page, `/checkout/`, `/thanks/`, blog, touch drag and drop, iOS safe areas, real screen-reader output, DST edges | Time box | About 1–2 h of Playwright plus a real screen reader; `page.clock` for DST |
-| Search, saved filters, My Day, notifications, Trello import chunks, CSV export content (REQ) | Time box | Scripted flows like the existing REQ scripts |
-| Data: Trello chunk replay, Flows firing twice, billing hook replay, duplicate sign-up, EXPLAIN of the other job queries, archive cascades | Session cut | About 1 h of scripts against the attack DB |
-| Backups, restore and erasure (a restored snapshot brings back deleted accounts) | Platform-managed | The platform's statement on backup retention and erasure |
-| Whether the platform Build enforces `allowScripts` | No access to the Build environment | Watch the first Publish log |
-| `knip`/`ts-prune` dead-code scan; drift of the hand-copied types in `src/app/api.ts` | Memory limit; time | Run on a quiet machine; generate client types from routes |
-| Public share page email scan | Script used the wrong body shape | Re-run `priv/` with the correct `POST /boards/:id/share` body |
-| Integration suite after the fixes | Running when this was written | See the placeholder in §3 |
+| Real checkout, payment webhooks, refunds, platform cancel, end-now with a live subscription | No Site Key locally | The editor Preview with sandbox prices `pro-monthly`/`team-monthly` |
+| Real email delivery, SPF/DKIM/DMARC alignment, List-Unsubscribe in Gmail, a signed Resend webhook end-to-end | No `RESEND_API_KEY`/webhook secret by design | A Resend sandbox account and test domain; CODE-4's integration tests |
+| Platform limits: Prisma Postgres connections and statement timeout, Worker CPU per request, job and email quotas, load-test policy | Not in the repo | The owner asks EzyStudio; then a staged load test on a staging copy |
+| A real 20,000-user load test | Impossible on this laptop; never against the live site without approval | Distributed k6 (k6 Cloud or several generators), a staging copy, EzyStudio's policy, the owner's approval and budget (projected about 10–33 M requests and 30–116 M statements per hour) |
+| Production headers over HTTPS (HSTS, cookie flags, CSP on SSR responses) | The dev server sends no CSP | A Preview or deployed copy |
+| Backup/restore and rollback across the first Publish | Platform-managed | An owner drill on a copy (DATA-7) |
+| Full-suite code coverage | The v8 provider failed on `.astro` files | Exclude `**/*.astro` from coverage and re-run (~45 min) |
+| Job queries at volume (due reminders, stale cards, digest, flows-daily) | Time | About 1 h with a scale DB |
+| Browser: 2FA enrolment to the end, export download, final deletion step, touch drag and drop, real screen readers, forced colours, 400% zoom, guest and access-request screens, `/checkout/`, `/thanks/` | Time lost to the OOM and reboot; headless only | About 2 h of Playwright plus a manual screen-reader pass |
+| Site owner ("View as admin") paths | Platform-only | The editor Preview |
+| Whether workspace **members** should be able to delete board labels and custom fields, and viewers create saved filters | SPEC is silent; the API reviewer flagged it | An owner decision; then an authz test either way |
 
-## 9. What is good
+**Environment incidents.**
+- **Out of memory at 12:15.** The host ran out of memory and Docker/Postgres was down from about 12:15 to 12:20. Every result from that window was thrown away and re-run.
+- **Reboot.** The machine later rebooted and wiped the scratch directory; it was rebuilt at the same paths. Database data survived.
+- **Server logs lost.** The audit server logs from before the reboot were lost, so log scanning for personal data covers only the post-reboot logs.
 
-- **Access control is solid.** 1,079 wrong-actor requests across 169 endpoints were all refused: tenants, private boards, guests, DMs, removed members.
-- **Email privacy is careful.** In 36 read paths, nobody except a checked admin sees another person's address, and admins see it masked. Invite addresses are stored only as hashes and sealed inside job data. User text is escaped in every template.
-- **Inputs are well defended.** There is no unsafe SQL, no mass assignment and no secret in any response. Every body over 64 KB is refused. CSRF, origin checks and cookie flags are correct.
-- **The data model protects itself.** Unique keys, CHECK constraints and counters are kept in the same statement as the write, and race tests showed no counter drift. Migrations only move forward and every one applies cleanly to an empty database.
-- **The pieces that were built carefully held up.** Chat sends are idempotent, the Trello import is replay-safe and the digest claim is idempotent.
-- **Public pages are fast:** Lighthouse 95 or more on mobile, CLS 0, about 13 KB of JS.
-- **There are no dependency problems.** `npm audit` found 0 vulnerabilities, there is no GPL or AGPL code, and the secret scan of the tree and history is clean.
-- **The test suite is real.** Every test asserts something and nothing is skipped by `.only` or `.skip`. Integration suites exist for every critical path.
+## 9. What is good (do not rewrite)
 
-## 10. Fix plan and fix status
+- **Access control.** Membership is in every query's `where`, and other tenants get 404. 0 breaches in 1,111 cross-actor requests and 14,464 fuzz requests.
+- **Concurrency on limited resources.** Last seat, max uses, single-use invites, guest seats, approving twice, workspace/board/flow caps, card numbers and positions, chat client ids and stars all held under 20–50 parallel requests. The load ladder found no lost or duplicated data.
+- **Auth and sessions (managed core).** Refresh-token reuse detection, logout-all, reset, two-step sign-in, brute-force limits, no account enumeration, CSRF and open-redirect defences.
+- **Content safety.** Stored XSS, SQL injection, Trello import abuse, CSV formula injection, upload type/size and share tokens all held. The CSP has no `unsafe-inline`/`eval` in `script-src` on all 20 prerendered pages. No secrets in the bundle or the git history.
+- **Query shapes.** No hot read did a sequential scan on a big table; the slowest was 16.6 ms (board open at volume).
+- **Public pages.** Lighthouse 95–99 on mobile and 100 on desktop. axe found 0 violations on 43 screens in four modes, apart from one badge's contrast.
+- **First-audit fixes.** Almost all held. Regressions: the opt-out link (SEC-1, from PRIV-3's fix), guests on solo deletion (DATA-2, from REQ-1's fix), the invite cap race (DATA-4), parts of API-2/API-6 (API-5, API-3), and docs drift.
 
-### How the fixes were done
+## 10. Fix plan
 
-The original plan was to send a fresh, independent verifier to re-check each Critical and High finding. **That did not happen. No independent verifier ran.**
-Instead:
-- the reviewer who found each High reproduced it (see the labels in the area files);
-- the fix for each one added a regression test that fails on the old behaviour.
+Waves run in order. Inside a wave, groups touch different files and can run in parallel. **Owner actions** run alongside and are not code.
 
-Fixes ran in two waves, each agent owning a set of files:
-- **Wave 1 (7 agents):** data, api-edge, board-writes, billing, mail-privacy, frontend, ops-hygiene.
-- **Wave 2:** server-2, frontend-2 and lead items. Wave 2:
-  - finished the cross-file work left by wave 1 (the guest notification scope, the comment `clientId`, the export UI, the deletion UI, invite caps and suppression);
-  - added migration `20261201100000_server_wave2`;
-  - fixed LEAD-1 (export never linked) and the test updates the fixes made necessary.
+**Wave 0 — first, alone (required by AGENTS.md before any change):**
+- **0.1 Merge template 0.10.33** (OPS-2): `package.json` overrides for `ws`, the lockfile, managed files. This clears `npm audit` and store-check, and brings `sendEmail` (0.10.30) and realtime (0.10.31) that later waves use. Depends on nothing; blocks 2.1 and 1.5's owner email.
 
-Each agent ran `docs/agent/review.md` (authorization first, then performance) on what it touched. The status files list the tests they ran.
+**Wave 1 — stop the bleeding (parallel groups):**
+- **1.1 Account deletion** (`prisma/migrations/<new>`, `account-preflight.ts`, the trigger, `account.tsx`): DATA-1 (three `CREATE INDEX CONCURRENTLY`, one statement each, plus the labels/custom-fields FK indexes), DATA-2 (count board guests as "shared": block or keep their boards, owner decides), REQ-2 (paying-buyer blocker), PRIV-7 (preview counts from the same function). One "deletion plan" function shared by the preview and the trigger.
+- **1.2 Opt-out chain** (`unsubscribe.astro`, `email-suppression.ts`, `mail/unsubscribe.ts`, `resend-webhook.ts`, `jobs/access-request-email.ts`, `notification-email.ts`/`morning-digest.ts` settings): SEC-1 (one shared max-length constant), FE-6, PRIV-2 (re-opt-in clears the row), PRIV-5 (hard bounces only), API-2 (route body limit), REQ-4 (check the list), OPS-3 (a DB-stored key for suppression hashes and link tokens, with a migration that re-keys), CODE-4 (end-to-end tests).
+- **1.3 Atomic limits** (`invite-caps.ts`, `board-members.ts`, `members.ts`, `account-export.ts`, `card-detail.ts`): DATA-4, API-1, API-4 through one `dbLimited`/advisory-lock helper.
+- **1.4 Jobs that scale** (`sweeps.ts`, `jobs/stale-cards.ts`, `jobs/due-reminders.ts`, `notification-email.ts`, `morning-digest.ts`, `background.json`): DATA-3 (loop until short batch or time budget, run hourly), OPS-5 (exclude frozen workspaces in SQL), OPS-4 (batch send), CODE-3 (one overdue rule).
+- **1.5 Billing honesty** (`billing.ts`, `entitlements.ts`/`sweeps.ts` notifications, `payments-hooks.ts`, `workspace-settings.ts`, `board-access-requests.ts` + `en.json`): REQ-1, REQ-3, REQ-6, REQ-7, REQ-8 (billing alerts in `/dashboard`, owner email after Wave 0).
 
-### Fix status (every original finding)
+**Wave 2 — correctness and polish (parallel groups):**
+- **2.1 Capacity for 20k** (after 0.1): PERF-1 (platform realtime + 60 s safety poll; meanwhile one combined poll + ETag/304), DATA-6 (`SET LOCAL lock_timeout`, lock last, one client retry on 503 busy), PERF-3, BASE-1. Then a staged load test with EzyStudio.
+- **2.2 Frontend** (`src/app/**`, `src/styles/**`, `src/portal/screens/account.tsx`, `src/i18n/messages/*`): FE-1, FE-2, FE-3, FE-4, FE-7…FE-15, PERF-2.
+- **2.3 Words match code** (`src/content/site.ts`, blog, `privacy.astro`, `account-export.ts`, `docs/product/*`): CODE-1, CODE-2, PRIV-1 (export completeness and paging), PRIV-3, PRIV-6, REQ-11, OPS-7, FE-12 (renderer or SPEC).
+- **2.4 API hygiene** (validators): API-3, API-5, API-7; OPS-1 (`typecheck` runs `astro sync` first); DATA-8 (migration lint).
+- **2.5 Upstream reports (managed core, do not edit):** API-6, OPS-6 (sign-up per-IP limit), DATA-10/PERF-1 (session check per request); first-audit MAP-18 and CODE-6 if still open.
+- **2.6 Restore safety:** DATA-7 (erasure and suppression ledger outside the DB, plus a RUNBOOK replay step).
 
-Counts:
-- **By original id:** fixed 91, partial 7, owner action 4, upstream 2, open 4.
-- **By merged root issue:** fixed 75, partial 7, owner action 3, upstream 2, open 4.
+**Owner actions (not code):**
+- Create the sandbox prices `pro-monthly` and `team-monthly`.
+- Get legal review of `/privacy/` and `/terms/`, with your identity and a contact address.
+- Set `RESEND_WEBHOOK_SECRET` and the webhook in Resend, plus SPF/DKIM/DMARC.
+- Decide the guest policy for DATA-2.
+- Decide whether members may delete labels and fields.
+- Ask EzyStudio for the platform's limits and load-test policy before any 20k test.
+- Replace `prisma/demo-login.sql` before a store submission.
+
+### Fix status
 
 | id | status | note |
 |---|---|---|
-| MAP-1 | fixed | Buyer can always see and cancel their own plan |
-| MAP-2 | fixed | Guest seat counts on its board; guests see their notifications |
-| MAP-3 | fixed | = PRIV-2 |
-| MAP-4 | fixed | = DATA-1 |
-| MAP-5 | fixed | 409 `plan_active`; UI links to Billing |
-| MAP-6 | fixed | `boardId: null` in the `where`s |
-| MAP-7 | fixed | = OPS-2 |
-| MAP-8 | owner action | = PRIV-1 |
-| MAP-9 | fixed | = SEC-1 |
-| MAP-10 | fixed | Assignees filtered on copy |
-| MAP-11 | fixed | `dbLimited`; read marker kept soft on purpose |
-| MAP-12 | fixed | Token misses and creations counted under locks |
-| MAP-13 | fixed | Running clocks moved; partial index |
-| MAP-14 | fixed | Column no longer written; drop needs owner approval |
-| MAP-15 | fixed | 409 in our `onError`; managed route upstream |
-| MAP-16 | fixed | = PRIV-5 |
-| MAP-17 | fixed | = REQ-5 |
-| MAP-18 | upstream | Managed core; hook replay not re-proved |
-| MAP-19 | fixed | = DATA-5 |
-| REQ-1 | fixed | Solo workspaces purged with the account |
-| REQ-2 | fixed | Deletes once cancelled; "End plan now" |
-| REQ-3 | fixed | = MAP-15 |
-| REQ-4 | fixed | Cap on restore |
-| REQ-5 | fixed | Owned-workspace cap on create, restore, transfer |
-| REQ-6 | fixed | Rename blocked when read-only |
-| REQ-7 | fixed | Self-lowering allowed; UI |
-| REQ-8 | owner action | Create `pro-monthly`, `team-monthly`; catalogue-gap remains |
-| REQ-9 | fixed | Fair-use caps stated |
-| REQ-10 | fixed | Copy says board admins |
-| REQ-11 | fixed | SPEC updated |
-| REQ-12 | fixed | HANDOFF and CHANGELOG updated |
-| API-1 | fixed | 400 `invalid_input` |
-| API-2 | partial | `/memberships/%00/cancel` open; `PATCH /auth/me` upstream |
-| API-3 | fixed | Chat, invites, join links, search atomic |
-| API-4 | fixed | Timeouts, shorter lock, 503 `busy` |
-| API-5 | fixed | `skipDuplicates` |
-| API-6 | partial | Confirmed routes fixed; 11 files still use the repair pattern |
-| API-7 | fixed | Comment `clientId` (server and client) |
-| API-8 | fixed | `>=` |
-| API-9 | open | Accepted (secure behaviour) |
-| SEC-1 | fixed | Path required; same 202 for everyone; behaviour change |
-| SEC-2 | fixed | = PRIV-3 (fixed subjects, defanged names) |
-| SEC-3 | fixed | All three upload paths verify the stored file |
-| DATA-1 | fixed | Actor check + FK SET NULL |
-| DATA-2 | fixed | 4-statement lock for card add |
-| DATA-3 | fixed | = API-3 |
-| DATA-4 | fixed | 400 / 365 / 30-day cleanup; activity lifetime decision open (owner) |
-| DATA-5 | fixed | Schema matches the DB; no CI to enforce |
-| DATA-6 | fixed | Paged export + UI; not measured on a Worker |
-| DATA-7 | fixed | = PRIV-5 |
-| DATA-8 | partial | Documented; released migrations unchanged; no CI lint |
-| DATA-9 | fixed | `jsonb` |
-| OPS-1 | fixed | = CODE-1 |
-| OPS-2 | fixed | 5-minute schedule |
-| OPS-3 | fixed | Covered by the schedule |
-| OPS-4 | fixed | DB-aware `/health`, 503s; owner adds an uptime monitor |
-| OPS-5 | open | Only the idle back-off (PERF-4) done |
-| OPS-6 | fixed | Sequential sends with retry + `emailed_at` |
-| OPS-7 | fixed | Literal keys; jobs check ok |
-| OPS-8 | fixed | `flow-events` + `notify-retry` jobs; watcher fan-out not retried |
-| OPS-9 | fixed | Docs rewritten; rollback rehearsal pending (owner) |
-| OPS-10 | fixed | `workerd` pin |
-| OPS-11 | fixed | 35 s budget |
-| OPS-12 | fixed | Due-only scan |
-| OPS-13 | fixed | Redacted path + cf-ray |
-| OPS-14 | fixed | 0.10.28 merged, store-check passes; regenerate `demo-login.sql` before a store submission |
-| PERF-1 | partial | CSS cut 40%; JS budget still over; not re-measured |
-| PERF-2 | partial | 49.8 KB gz, just under budget |
-| PERF-3 | upstream | Managed session check |
-| PERF-4 | fixed | Input-idle back-off |
-| PERF-5 | fixed | `/pricing/` prerendered |
-| FE-1 | fixed | `formatDay`; caller's zone wins |
-| FE-2 | fixed | `dueAt` end to end |
-| FE-3 | fixed | Unit-tested; manual browser check pending |
-| FE-4 | fixed | Names clipped visually, not hidden |
-| FE-5 | fixed | Ink ≥4.5:1 |
-| FE-6 | fixed | `--tl-muted` 74% |
-| FE-7 | fixed | 44 px coarse-pointer targets |
-| FE-8 | fixed | `var(--control-h)` |
-| FE-9 | fixed | Catalogues translated (machine drafts to review) |
-| FE-10 | fixed | `useDragStyle` |
-| FE-11 | fixed | Coarse-pointer rules |
-| FE-12 | fixed | Focus restored |
-| CODE-1 | fixed | `check` includes typecheck; tsc 0 errors |
-| CODE-2 | fixed | 503 "payment is safe" |
-| CODE-3 | fixed | Rev bumped |
-| CODE-4 | fixed | One `board-rev.ts` |
-| CODE-5 | open | Deferred refactor (about 20 copies) |
-| CODE-6 | fixed | Strict mask; managed part upstream |
-| CODE-7 | fixed | Dead code removed |
-| CODE-8 | fixed | Typed bodies and search |
-| CODE-9 | fixed | Log + retry |
-| CODE-10 | fixed | Key fallback |
-| CODE-11 | fixed | Codenames pinned |
-| CODE-12 | open | Deferred refactor (split files) |
-| CODE-13 | fixed | Comments and docs corrected |
-| CODE-14 | fixed | Fake timers and work counters |
-| PRIV-1 | owner action | Draft pages live; counsel review + contact |
-| PRIV-2 | fixed | One-click unsubscribe |
-| PRIV-3 | fixed | Caps, suppression, fixed subjects; bounce webhook needs the owner's secret |
-| PRIV-4 | fixed | `/account/export` |
-| PRIV-5 | fixed | 7 FKs |
-| PRIV-6 | fixed | Local images |
-| PRIV-7 | fixed | Localised digest with links |
-| PRIV-8 | owner action | Retention decisions; state them in `/privacy/` |
-| PRIV-9 | partial | OFL shipped; `prisma` dependency and licence check not done |
-| PRIV-10 | fixed | `peer: null` |
-| LEAD-1 | fixed | Export in board settings |
+| DATA-1 | open | |
+| DATA-2 | open | |
+| DATA-3 | open | |
+| SEC-1 | open | |
+| API-1 | open | |
+| CODE-1 | open | |
+| DATA-4 | open | |
+| DATA-6 | open | |
+| DATA-7 | open | |
+| FE-1 | open | |
+| FE-2 | open | |
+| FE-3 | open | |
+| FE-4 | open | |
+| OPS-2 | open | |
+| OPS-3 | open | |
+| OPS-4 | open | |
+| OPS-5 | open | |
+| OPS-6 | open | |
+| PERF-1 | open | |
+| PERF-2 | open | |
+| PRIV-1 | open | |
+| PRIV-2 | open | |
+| REQ-1 | open | |
+| REQ-2 | open | |
+| REQ-3 | open | |
+| REQ-4 | open | |
+| REQ-6 | open | |
+| REQ-7 | open | |
+| REQ-8 | open | |
+| API-2 | open | |
+| API-3 | open | |
+| API-4 | open | |
+| API-5 | open | |
+| API-6 | open | |
+| API-7 | open | |
+| BASE-1 | open | |
+| CODE-2 | open | |
+| CODE-3 | open | |
+| CODE-4 | open | |
+| DATA-8 | open | |
+| FE-6 | open | |
+| FE-7 | open | |
+| FE-8 | open | |
+| FE-9 | open | |
+| FE-10 | open | |
+| FE-11 | open | |
+| FE-12 | open | |
+| FE-13 | open | |
+| FE-14 | open | |
+| FE-15 | open | |
+| OPS-1 | open | |
+| OPS-7 | open | |
+| PERF-3 | open | |
+| PRIV-3 | open | |
+| PRIV-5 | open | |
+| PRIV-6 | open | |
+| PRIV-7 | open | |
+| REQ-11 | open | |
 
-### Remaining work, in priority order
+## Appendix A. Product summary and threat model
 
-1. ~~Commit the working tree~~ done (`1ff35c1`, `d9502b7`). The evidence `.sh` files were renamed `.sh.txt`, so store-check passes with them tracked.
-2. ~~Merge template 0.10.28~~ done (`f1ec444`, plus `5ca5e28` for cross-spawn). Remaining: generate `prisma/demo-login.sql` (`npm run platform -- demo-login`) before a store submission, then review and merge `audit-project` into `main` and publish.
-3. **Owner actions before launch:**
-   - Create sandbox prices `pro-monthly` and `team-monthly` (REQ-8).
-   - Have counsel review `/privacy/` and `/terms/`; add your identity and a contact address (PRIV-1).
-   - Decide retention: whether card activity lives as long as the board, purge of archived workspaces, chat retention. Then state it in `/privacy/` (PRIV-8 / DATA-4).
-   - Set up SPF, DKIM and DMARC for the `MAIL_FROM` domain in Resend.
-   - Add a Resend webhook signing secret, so bounces and complaints suppress addresses (PRIV-3).
-   - Point an uptime monitor at `/site-api/health` (OPS-4).
-   - Approve dropping `workspaces.member_limit` (MAP-14).
-   - Rehearse a rollback in the Preview before the first Publish (OPS-9).
-4. **Manual browser checks in the Preview:**
-   - keyboard drag and drop between lanes, including RTL (FE-3, steps in `fix-status/frontend.md`);
-   - board in light and dark mode after the CSS loading change;
-   - Lighthouse CLS and size on `/app/b/:id` (PERF-1);
-   - `/` makes no third-party requests (PRIV-6);
-   - `/thanks/` 503 page (CODE-2);
-   - the export button on a large board (LEAD-1).
-5. **Report upstream (managed core):**
-   - PERF-3, session check on every poll;
-   - MAP-18, payment event claim-first;
-   - API-2, `PATCH /auth/me` NUL check;
-   - MAP-15 / REQ-3, delete-account P0001 → 409;
-   - CODE-6, `/admin/users` mask keeps the domain;
-   - DATA-4, `audit_events` retention if the platform owns it.
-6. **Small open partials:**
-   - API-2: guard the `/memberships/:id/cancel` string id against NUL.
-   - API-6: refuse non-object bodies in the remaining `objectOf(value) ?? {}` validators.
-   - REQ-8: start grace only when the price is in the catalogue.
-   - OPS-8: retry for `notifyWatchers` and `notifyEveryone`.
-   - PRIV-9: move `prisma` to devDependencies if the platform Build allows it; add a licence allow-list script.
-   - FE-9: native review of the machine-drafted strings.
-   - PERF-1: make the `en` catalogue lazy, then re-measure.
-   - PERF-2: split the card panel further.
-7. **Cost:** OPS-5, one combined `/sync` poll and a slower chat pulse. This matters most once a workspace has about 100 active members.
-8. **Deferred refactors, on purpose:**
-   - **CODE-5:** one board-visibility SQL builder to replace about 20 copies.
-   - **CODE-12:** split the 1,400–1,600-line route files and move shared helpers into a board-core module.
+The product summary, the "must never go wrong" list, the threat model and the 20k context are in `docs/audit/brief.md` §1–3 (written for this audit; it is the reviewers' shared brief).
 
-   These are pure refactors with no live defect behind them, except the Inbox role label in CODE-5. Doing them in a hurry risks a privacy regression, so they were left for a separate, well-tested change with a truth-table test against `resolveBoardRole`.
-9. **Local gates the platform can't run in CI:** add a `migrate diff` empty check (DATA-5) and a migration BEGIN/COMMIT lint (DATA-8) to `npm run check`, or a pre-push hook.
+## Appendix B. System map
+
+- **Endpoints:** `docs/audit/evidence/2026-12-03/api/route-catalogue.json` (255 mounted routes, from the live Hono table) and `endpoint-matrix.md` (auth, permission and the result of each probe class per endpoint).
+- **State machines, endpoints exercised per flow, tables touched:** `docs/audit/areas/req.md` §5.
+- **Tables, constraints, indexes, migrations, EXPLAIN plans:** `docs/audit/areas/data.md` §5 and `evidence/2026-12-03/data/`.
+- **Jobs, schedules, outbound calls, timeouts, environment:** `docs/audit/areas/ops.md`.
+- **Personal-data inventory (what, where, why, how long, who sees it):** `docs/audit/areas/priv.md`.
+- **Pages, render mode, auth, cache headers, bundle sizes:** `docs/audit/areas/perf.md` and the first audit's `system-map.md` §1 (`git show 5fde51e:docs/audit/system-map.md`); the pages are unchanged since then except `/privacy/`, `/terms/` and `/account/unsubscribe/`, which are prerendered and public.
+- **Money flows:** `areas/req.md` §5 (billing state machine) and `areas/api.md` (checkout, end-now, memberships). Platform checkout is a code trace only.
