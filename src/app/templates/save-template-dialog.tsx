@@ -78,7 +78,7 @@ export function SaveTemplateDialog({open, cardId, defaultName, privateBoard = fa
       }>
       <form id="ctpl-save-form" noValidate onSubmit={submit}>
         <Field label={t('ctpl.nameLabel')} id="ctpl-name" error={form.error('name')}>
-          <input className="input" {...form.field('name')} autoComplete="off" />
+          <input className="input" {...form.field('name', 'ctpl-name')} autoComplete="off" />
         </Field>
         {warn && (
           <div className="ctpl-private">

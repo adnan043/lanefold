@@ -51,8 +51,10 @@ body:has(.auth-card) {
   font-size: 26px;
   letter-spacing: -0.03em;
 }
+/* FE-10: the one control height (--control-h: 40px, 44px under a coarse pointer), like every other input. */
 .auth-card input:not([type='checkbox']) {
-  min-block-size: 46px;
+  block-size: var(--control-h);
+  min-block-size: var(--control-h);
   border-radius: 12px;
 }
 .auth-card .btn,
@@ -232,7 +234,8 @@ body:has(.auth-card) {
 }
 
 .auth-split .field input {
-  min-block-size: 48px;
+  block-size: var(--control-h);
+  min-block-size: var(--control-h);
   padding-inline: 14px;
   border-color: var(--control-border);
   border-radius: 12px;

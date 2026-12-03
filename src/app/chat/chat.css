@@ -807,6 +807,17 @@
   margin: 0;
   padding: 0.75rem 0.875rem 0.25rem;
 }
+/* The composer's visible label (FE-15), a small caption at the top of the box, in line with the text below it. */
+.chat-composer-label {
+  padding: 0.5rem 0.875rem 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.chat-composer-label + textarea {
+  padding-block-start: 0.25rem;
+}
 .chat-composer-box textarea::placeholder {
   color: var(--subtle);
 }

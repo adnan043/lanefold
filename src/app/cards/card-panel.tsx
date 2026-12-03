@@ -486,7 +486,16 @@ function CardPanelFor() {
               {t('cd.goneBody')}
             </EmptyState>
           )}
-          {query.error && !gone && <ErrorNote error={query.error} title={t('states.loadError')} />}
+          {query.error && !gone && (
+            <>
+              <ErrorNote error={query.error} title={t('states.loadError')} />
+              {!data && (
+                <Button variant="secondary" icon="refresh" pending={query.isFetching} pendingLabel={t('common.loading')} onClick={() => void query.refetch()}>
+                  {t('common.retry')}
+                </Button>
+              )}
+            </>
+          )}
           {data && (
             <>
               {!data.canWrite && <Notice tone="info">{t('cd.readOnly')}</Notice>}

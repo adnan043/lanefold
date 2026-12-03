@@ -6,7 +6,7 @@ import {Avatar, Badge, Button, Checkbox, Icon, type IconName, IconButton, Search
 import {Chip} from '../../portal/ui/chips';
 import {addDays, parseISODate, todayISO} from '../../portal/ui/date';
 import {Calendar, Popover} from '../../portal/ui/popover';
-import {isOverdue} from '../due';
+import {dueLabel, instantAt, isDueSoon, isOverdue, minutesOf, timeExists} from '../due';
 import {useRecurrence, useRecurrenceActions} from '../recurrence/api';
 import {useAction} from './parts';
 import {LabelDialog, symbolOf, useColorblind} from './pickers';
@@ -300,16 +300,7 @@ export const REMINDERS = [0, 5, 10, 15, 60, 120, 1440, 2880] as const;
 /** A due time picked for the first time reminds the day before, like a card with a due day only. */
 export const DEFAULT_REMIND = 1440;
 export const NOON = 12 * 60;
-/** Minutes after local midnight of an ISO instant. */
-export const minutesOf = (iso: string) => {
-  const d = new Date(iso);
-  return d.getHours() * 60 + d.getMinutes();
-};
-/** The instant of a local day (`YYYY-MM-DD`) at a local time (minutes after midnight), as ISO. */
-export const instantAt = (day: string, minutes: number) => {
-  const [y, m, d] = day.split('-').map(Number) as [number, number, number];
-  return new Date(y, m - 1, d, Math.floor(minutes / 60), minutes % 60).toISOString();
-};
+export {instantAt, minutesOf, timeExists};
 
 /** The due time choices: every half hour, plus a saved time between them, labelled in the person's locale. */
 export function dueTimeOptions(locale: string, time: number) {
@@ -441,6 +432,7 @@ function DatesPop({detail, actions, anchor, onClose}: {detail: DetailT; actions:
     if (startOn && !numeric.parse(startText)) next.start = t('cd.dateInvalid', {example: numeric.pattern});
     if (dueOn && !numeric.parse(dueText)) next.due = t('cd.dateInvalid', {example: numeric.pattern});
     if (!next.start && !next.due && startOn && dueOn && start > due) next.start = t('cd.dateOrder');
+    if (!next.due && dueOn && !timeExists(due, time)) next.due = t('cd.timeSkipped');
     setErrors(next);
     if (next.start || next.due) return;
     setStatus('');
@@ -547,6 +539,7 @@ function DatesPop({detail, actions, anchor, onClose}: {detail: DetailT; actions:
             onChange={event => {
               setTime(Number(event.target.value));
               setTimeTouched(true);
+              setErrors(e => ({...e, due: undefined}));
             }}
             options={timeOptions}
           />
@@ -595,7 +588,7 @@ function DatesPop({detail, actions, anchor, onClose}: {detail: DetailT; actions:
 /** Members, labels and dates once the card has them, each with its own way back into the popover. */
 function Summary({detail, open}: {detail: DetailT; open: (kind: Kind, anchor: Anchor) => void}) {
   const t = useT();
-  const {formatDay} = useI18n();
+  const {formatDay, formatDate} = useI18n();
   const {card, canWrite, members} = detail;
   const membersAdd = useRef<HTMLButtonElement>(null);
   const labelsAdd = useRef<HTMLButtonElement>(null);
@@ -604,10 +597,12 @@ function Summary({detail, open}: {detail: DetailT; open: (kind: Kind, anchor: An
   const chosen = detail.labels.filter(l => detail.labelIds.includes(l.id));
   const start = day(card.startDate);
   const due = day(card.dueDate);
-  const today = todayISO();
   const fmt = (iso: string) => formatDay(iso);
-  const overdue = !!due && isOverdue({dueDate: due, dueAt: card.dueAt, completed: card.completed});
-  const soon = !card.completed && !!due && !overdue && due <= addDays(today, 1);
+  // A due TIME reads as the instant's day and time on this person's clock, like the board face and My Day.
+  const dueAs = {dueDate: due, dueAt: card.dueAt, completed: card.completed};
+  const dueText = dueLabel(dueAs, {formatDay, formatDate});
+  const overdue = !!due && isOverdue(dueAs);
+  const soon = isDueSoon(dueAs);
   if (members.length === 0 && chosen.length === 0 && !start && !due) return null;
   return (
     <div className="cd-summary">
@@ -644,7 +639,7 @@ function Summary({detail, open}: {detail: DetailT; open: (kind: Kind, anchor: An
           <span className="cd-label-text">{start && due ? t('cd.dates') : due ? t('card.due') : t('cd.startDate')}</span>
           <div className="cd-summary-row">
             <button ref={datesButton} type="button" className="cd-date-chip" disabled={!canWrite} aria-haspopup="dialog" onClick={() => open('dates', datesButton)}>
-              <span dir="auto">{start && due ? `${fmt(start)} – ${fmt(due)}` : fmt(due || start)}</span>
+              <span dir="auto">{start && due ? `${fmt(start)} – ${dueText}` : due ? dueText : fmt(start)}</span>
               {card.completed ? null : overdue ? (
                 <Badge tone="danger" icon="clock">{t('card.overdue')}</Badge>
               ) : soon ? (

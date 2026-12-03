@@ -187,11 +187,11 @@ function EmailSection({viewer}: {viewer: Viewer}) {
         {/* Side by side when both show; one field alone keeps the full width. Phones: one column (global.css). */}
         <div className={needsPassword ? 'form-grid' : undefined}>
           <Field id="f-newEmail" label="New email address" error={form.error('email')}>
-            <input {...form.field('email')} type="email" autoComplete="email" inputMode="email" placeholder="name@example.com" />
+            <input {...form.field('email', 'f-newEmail')} type="email" autoComplete="email" inputMode="email" placeholder="name@example.com" />
           </Field>
           {needsPassword && (
             <Field id="f-emailPassword" label="Current password" error={form.error('password')}>
-              <PasswordInput {...form.field('password')} autoComplete="current-password" placeholder="Your current password" />
+              <PasswordInput {...form.field('password', 'f-emailPassword')} autoComplete="current-password" placeholder="Your current password" />
             </Field>
           )}
         </div>
@@ -375,7 +375,7 @@ function TwoFactorSection({codes, setCodes}: {codes: string[] | null; setCodes: 
 
   const passwordField = needsPassword && (
     <Field id="f-2faPassword" label="Current password" error={passwordForm.error('password')}>
-      <PasswordInput {...passwordForm.field('password')} autoComplete="current-password" placeholder="Your current password" />
+      <PasswordInput {...passwordForm.field('password', 'f-2faPassword')} autoComplete="current-password" placeholder="Your current password" />
     </Field>
   );
   const failed = start.error ?? enable.error ?? disable.error ?? renew.error;
@@ -453,7 +453,7 @@ function TwoFactorSection({codes, setCodes}: {codes: string[] | null; setCodes: 
               Can't scan? Enter this key in the app: <code>{setup.secret}</code>
             </p>
             <Field id="f-2faCode" label="6-digit code" error={codeForm.error('code')}>
-              <input {...codeForm.field('code')} autoComplete="one-time-code" inputMode="numeric" maxLength={8} placeholder="123456" />
+              <input {...codeForm.field('code', 'f-2faCode')} autoComplete="one-time-code" inputMode="numeric" maxLength={8} placeholder="123456" />
             </Field>
             {formError(enable.error)}
             <div className="form-actions">
@@ -603,11 +603,11 @@ function DeleteSection() {
         <div className={needsPassword ? 'form-grid' : undefined}>
           {needsPassword && (
             <Field id="f-deletePassword" label="Current password" error={form.error('password')}>
-              <PasswordInput {...form.field('password')} autoComplete="current-password" placeholder="Your current password" />
+              <PasswordInput {...form.field('password', 'f-deletePassword')} autoComplete="current-password" placeholder="Your current password" />
             </Field>
           )}
           <Field id="f-deleteConfirm" label="Type DELETE to confirm" error={form.error('confirm')}>
-            <input {...form.field('confirm')} autoComplete="off" spellCheck={false} placeholder="DELETE" />
+            <input {...form.field('confirm', 'f-deleteConfirm')} autoComplete="off" spellCheck={false} placeholder="DELETE" />
           </Field>
         </div>
         {formError(remove.error)}

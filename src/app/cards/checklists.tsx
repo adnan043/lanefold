@@ -6,7 +6,7 @@ import {addDays, todayISO} from '../../portal/ui/date';
 import {Calendar, Popover} from '../../portal/ui/popover';
 import {useDraft, usePeekDraft} from '../use-draft';
 import {useWriteCooldown} from '../write-cooldown';
-import {DEFAULT_REMIND, DateField, NOON, PopHead, dueTimeOptions, instantAt, minutesOf, remindOptions, useNumericDate} from './card-bar';
+import {DEFAULT_REMIND, DateField, NOON, PopHead, dueTimeOptions, instantAt, minutesOf, remindOptions, timeExists, useNumericDate} from './card-bar';
 import {PeoplePopover} from './pickers';
 import {useAction} from './parts';
 import type {CardActions, ChecklistT, DetailT, ItemT, PersonT} from './use-card';
@@ -226,6 +226,7 @@ function ItemDuePop({
     if (!on) return void write('remove', NO_DUE);
     const iso = numeric.parse(text);
     if (!iso) return setError(t('cd.dateInvalid', {example: numeric.pattern}));
+    if (!timeExists(iso, time)) return setError(t('cd.timeSkipped'));
     void write('save', {
       dueDate: iso,
       dueAt: instantAt(iso, time),
@@ -279,7 +280,10 @@ function ItemDuePop({
             aria-label={t('cd.dueTime')}
             value={String(time)}
             disabled={!on}
-            onChange={event => setTime(Number(event.target.value))}
+            onChange={event => {
+              setTime(Number(event.target.value));
+              setError('');
+            }}
             options={dueTimeOptions(locale, time)}
           />
         </DateField>

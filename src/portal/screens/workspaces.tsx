@@ -3,7 +3,7 @@ import {useInfiniteQuery} from '@tanstack/react-query';
 import {formatBytes, PlanBadge} from '../billing-shared';
 import {type StaffWorkspace, staffWorkspacesQuery} from '../queries';
 import {when} from '../shared';
-import {Card, type Column, DataTable, EmptyState, LoadMore, Notice, PageHeader, StatusBadge} from '../ui';
+import {Button, Card, type Column, DataTable, EmptyState, LoadMore, Notice, PageHeader, StatusBadge} from '../ui';
 
 /** "20 Nov 2026": the day a workspace's grace period ends. */
 const dayFormat = new Intl.DateTimeFormat('en-GB', {dateStyle: 'medium'});
@@ -63,6 +63,11 @@ export function Workspaces() {
           empty={<EmptyState icon="layout-kanban" title="No workspaces yet">Workspaces show here as soon as people create them.</EmptyState>}
         />
       </Card>
+      {workspaces.error && !rows?.length && (
+        <Button variant="secondary" icon="refresh" pending={workspaces.isFetching} pendingLabel="Trying again…" onClick={() => void workspaces.refetch()}>
+          Try again
+        </Button>
+      )}
       <LoadMore query={workspaces} />
     </div>
   );

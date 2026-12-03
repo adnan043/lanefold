@@ -68,10 +68,10 @@ function LinkDialog({open, actions, onClose}: {open: boolean; actions: CardActio
       }>
       <form id="link-form" className="lf-form" noValidate onSubmit={form.submit(() => void save())}>
         <Field id="link-url" label={t('cd.linkUrl')} error={form.error('url')}>
-          <input {...form.field('url')} type="url" inputMode="url" autoComplete="off" placeholder="https://example.com/page" />
+          <input {...form.field('url', 'link-url')} type="url" inputMode="url" autoComplete="off" placeholder="https://example.com/page" />
         </Field>
         <Field id="link-name" label={t('cd.linkName')} optional error={form.error('name')}>
-          <input {...form.field('name')} autoComplete="off" maxLength={200} placeholder={t('cd.linkName')} />
+          <input {...form.field('name', 'link-name')} autoComplete="off" maxLength={200} placeholder={t('cd.linkName')} />
         </Field>
         {status && (
           <p className="field-error" role="alert">
@@ -128,7 +128,7 @@ function RenameDialog({target, actions, onClose}: {target: AttachmentT | null; a
       }>
       <form id="rename-form" className="lf-form" noValidate onSubmit={form.submit(() => void save())}>
         <Field id="rename-name" label={t('cd.attachmentName')} error={form.error('name')}>
-          <input {...form.field('name')} autoComplete="off" maxLength={400} placeholder={t('cd.attachmentName')} />
+          <input {...form.field('name', 'rename-name')} autoComplete="off" maxLength={400} placeholder={t('cd.attachmentName')} />
         </Field>
         {status && (
           <p className="field-error" role="alert">
