@@ -50,6 +50,8 @@ import {emailUnsubscribeRoutes} from './routes/email-unsubscribe';
 import {resendWebhookRoutes} from './routes/resend-webhook';
 import {accountExportRoutes} from './routes/account-export';
 import {userSearchRoutes} from './routes/user-search';
+import {realtimeRoutes} from './routes/realtime';
+import {liveEvents} from './live';
 import {BoardGone} from './board-rev';
 import {notFound} from './workspaces';
 
@@ -179,11 +181,16 @@ export const app = new Hono()
   .route('/dev-files', devFileRoutes)
   // One-click unsubscribe (RFC 8058): mail providers post it from their servers with no cookie or CSRF token; its signed token is its authentication.
   .route('/', emailUnsubscribeRoutes)
+  // The realtime token (PERF-1): the platform's browser helper posts it with no CSRF header; `formCsrf` on the route
+  // (Fetch Metadata same-origin, or the token) stands in for `csrf`. It writes nothing.
+  .route('/', realtimeRoutes)
   .use(csrf)
   // No route here takes a big body; uploads never pass through the Worker.
   .use(bodyLimit({maxSize: 64 * 1024, onError: c => c.json(problem('too_large', 'That request is too large.'), 413)}))
   // New catalogue codenames reach the `permissions` table (once per isolate; no migration).
   .use(syncPermissions(CATALOGUE))
+  // What a write changed (a board, a chat, someone's bell) is published to the browsers after the answer (PERF-1).
+  .use(liveEvents)
 
   // `ok` is false (503) when the database is configured but does not answer: an uptime monitor sees an outage (OPS-4).
   .get('/health', async c => {

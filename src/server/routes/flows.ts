@@ -4,6 +4,7 @@ import {validator} from 'hono/validator';
 import {Prisma, type PrismaClient} from '../../generated/prisma/client';
 import {audit} from '../../platform/auth';
 import {problem, requireAuth, requirePermission, withDb, withViewer} from '../../platform/guards';
+import {BOARD_LOCK_TIMEOUT} from '../board-rev';
 import {getEntitlements} from '../entitlements';
 import {flowRunsUsed} from '../flows/runs';
 import {
@@ -195,7 +196,10 @@ export const flowRoutes = new Hono()
     const made = await db.$transaction(async tx => {
       // The board row lock makes the per-board cap race-free (two parallel creates cannot both pass). Plans limit
       // flow RUNS a month (the engine counts them), not how many flows a workspace keeps.
-      await tx.$queryRaw`SELECT id FROM boards WHERE id = ${ctx.boardId} AND workspace_id = ${ctx.workspaceId} FOR UPDATE`;
+      // DATA-6: `lt` bounds the wait for that lock (board-rev.ts BOARD_LOCK_TIMEOUT) in the same statement.
+      await tx.$queryRaw`
+        WITH lt AS (SELECT set_config('lock_timeout', ${BOARD_LOCK_TIMEOUT}, true))
+        SELECT id FROM boards WHERE id = ${ctx.boardId} AND workspace_id = ${ctx.workspaceId} AND EXISTS (SELECT 1 FROM lt) FOR UPDATE`;
       const inBoard = await tx.flow.count({where: {boardId: ctx.boardId, workspaceId: ctx.workspaceId}});
       if (inBoard >= MAX_FLOWS_PER_BOARD) return 'board_limit' as const;
       return tx.flow.create({

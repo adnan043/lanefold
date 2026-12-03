@@ -17,6 +17,7 @@ import {ThemeToggle} from './settings/theme-toggle';
 import {Shortcuts} from './shortcuts';
 import {totalUnread, usePulse} from './chat/api';
 import {NotificationBell} from './notifications/bell';
+import {useLiveShell} from './live';
 import {TitleSetter, useWorkspace, WorkspaceProvider} from './workspace';
 import {guestBoardsQuery} from './queries';
 
@@ -177,6 +178,8 @@ function Shell() {
   const navigate = useNavigate();
   const {workspaces, pending, current} = useWorkspace();
   const unreadChat = totalUnread(usePulse(false).data, current?.id);
+  // PERF-1: the bell and the chat pulse are pushed while the realtime connection is up (src/app/live.ts).
+  useLiveShell(current?.id ?? null, current?.role ?? null);
   const titleKey = useScreenTitleKey();
   const [override, setOverride] = useState<string | null>(null);
   const siteName = site.data?.site?.name;

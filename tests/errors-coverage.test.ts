@@ -19,6 +19,8 @@ const INTERNAL = new Set<string>([
   'lane_full',
   'too_many_labels',
   'too_many_lanes',
+  'realtime_off', // POST /realtime/token: read by src/app/live.ts (keep polling), never shown to a person
+  'realtime_unavailable',
 ]);
 
 function sources(dir: string): string[] {

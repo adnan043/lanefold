@@ -1,4 +1,5 @@
 import {Prisma, type PrismaClient} from '../generated/prisma/client';
+import {noteNotified} from './live';
 
 /**
  * The helper other routes call to notify people in app (no emails in the MVP: SPEC §3).
@@ -113,6 +114,8 @@ export async function notifyOrThrow(db: PrismaClient, userIds: readonly number[]
       conversationId: input.conversationId ?? null,
     })),
   });
+  // PERF-1: their bells re-read the count after the answer (live.ts), instead of every bell polling every 30 s.
+  noteNotified(allowed.map(m => m.userId));
   return created.count;
 }
 
