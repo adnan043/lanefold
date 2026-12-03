@@ -1,7 +1,9 @@
 import {Hono} from 'hono';
+import {createMiddleware} from 'hono/factory';
 
 import {audit} from '../../platform/auth';
 import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
+import {dbLimited} from '../soft-limit';
 
 /**
  * PRIV-4: the signed-in person's own data, as one JSON download (right of access / portability, GDPR Art. 15/20).
@@ -11,8 +13,8 @@ import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
  * OWN rows only: every read is `where: {userId | authorId | senderId: viewer.id}`; no id from the request is used.
  * Never another person's email or name: memberships carry the workspace/board name, content carries only ids.
  * Bounded: each list is the newest `LIMIT` rows (`truncated` says when there were more), all reads in parallel
- * on indexed columns. Rate limited to one export per hour per person, counted on the person's own
- * `account_data_exported` audit rows (index `audit_events(actor_user_id, action, id)`); the export is audited.
+ * on indexed columns. Rate limited to one export per hour per person with `dbLimited` (taken before the reads, so it
+ * holds under a parallel burst: API-1); the export is audited (`account_data_exported`). HEAD is refused (405).
  */
 const HOUR_MS = 3600_000;
 const LIMIT = 2000;
@@ -28,17 +30,23 @@ function page<T>(rows: T[], limit: number): {items: T[]; truncated: boolean} {
 const plain = (value: unknown): unknown =>
   JSON.parse(JSON.stringify(value, (_key, v: unknown) => (typeof v === 'bigint' ? v.toString() : v)));
 
-export const accountExportRoutes = new Hono().get('/account/export', withViewer, requireAuth, withDb, async c => {
+/** Hono answers HEAD with the GET handler: a HEAD would run the whole export (and take the hour's slot). Refused first. */
+const getOnly = createMiddleware(async (c, next) => {
+  if (c.req.method !== 'GET') {
+    c.header('Allow', 'GET');
+    return c.json(problem('not_supported', 'Use GET to download your data.'), 405);
+  }
+  await next();
+});
+
+export const accountExportRoutes = new Hono().get('/account/export', getOnly, withViewer, requireAuth, withDb, async c => {
   const {db, viewer} = c.var;
   const me = viewer.id!;
   c.header('Cache-Control', 'private, no-store');
 
-  const recent = await db.auditEvent.findFirst({
-    where: {actorUserId: me, action: EXPORT_ACTION, createdAt: {gt: new Date(Date.now() - HOUR_MS)}},
-    orderBy: {id: 'desc'},
-    select: {id: true},
-  });
-  if (recent) {
+  // API-1: the hour's slot is TAKEN, atomically, before anything is read (soft-limit.ts dbLimited: a per-person lock and
+  // one counting insert), so a parallel burst gets exactly one export. The audit row below stays the record of it.
+  if (await dbLimited(db, me, 'export', 1, HOUR_MS / 1000)) {
     c.header('Retry-After', '3600');
     return c.json(problem('rate_limited', 'You can download your data once an hour. Try again later.'), 429);
   }

@@ -37,6 +37,7 @@ import {
 } from "../workspaces";
 import { linkOrigin } from "../site-origin";
 import { INVITE_CAP_MESSAGE, inviteEmailCapped, type InviteCap } from "../invite-caps";
+import { lockNamed } from "../soft-limit";
 
 /**
  * Phase 4: members, join links, invites, roles (docs/product/SPEC.md §7, HANDOFF.md §4: links only, no emails).
@@ -257,6 +258,15 @@ const TOKEN_TRY_LOCK = 7202;
  */
 export const lockInviteCap = (tx: Prisma.TransactionClient, workspaceId: number) =>
   tx.$executeRaw`SELECT pg_advisory_xact_lock(${INVITE_CAP_LOCK}::int, ${workspaceId}::int)`;
+
+/**
+ * DATA-4: the locks for the caps that reach BEYOND one workspace, taken right after lockInviteCap in the same transaction:
+ * the target address (its keyed hash: the per-recipient cap, counted across every workspace and board) and the inviter
+ * (emailLimited's per-inviter hour and inviteCapFor's per-inviter day, across all their workspaces). Without them a burst
+ * spread over several workspaces or boards passed every count at once. Order: workspace, address, inviter (soft-limit.ts).
+ */
+export const lockInviteEmail = (tx: Prisma.TransactionClient, emailHash: string | null, inviterId: number) =>
+  lockNamed(tx, [...(emailHash ? [`invite-addr|${emailHash}`] : []), `invite-by|${inviterId}`]);
 
 /** True when the workspace already made CREATE_PER_HOUR links + invites in the last hour (call under lockInviteCap). */
 export async function createdRecently(
@@ -994,9 +1004,11 @@ export const memberRoutes = new Hono()
         sha256Hex(token),
         email ? inviteEmailHash(email) : Promise.resolve(null),
       ]);
-      // Both caps are decided under the workspace's invite lock, in the same transaction as the insert.
+      // Every cap is decided under the workspace's invite lock (and, for an email, the address's and the inviter's:
+      // DATA-4), in the same transaction as the insert.
       const made = await db.$transaction(async (tx) => {
         await lockInviteCap(tx, workspaceId);
+        if (sendEmail) await lockInviteEmail(tx, emailHash, viewer.id!);
         if (await createdRecently(tx, workspaceId)) return "invites" as const;
         if (sendEmail && (await emailLimited(tx, workspaceId, viewer.id!))) return "emails" as const;
         if (sendEmail && email) {
@@ -1176,9 +1188,12 @@ export const memberRoutes = new Hono()
       const token = newToken("iv");
       const tokenHash = await sha256Hex(token);
       const configured = mailConfigured();
-      // The email cap and the claim of the resend in one transaction, under the workspace's invite lock.
+      const addrHash = await inviteEmailHash(email);
+      // The email caps and the claim of the resend in one transaction, under the workspace's, the address's and the
+      // inviter's locks (DATA-4).
       const rotated = await db.$transaction(async (tx) => {
         await lockInviteCap(tx, workspaceId);
+        await lockInviteEmail(tx, addrHash, viewer.id!);
         if (await emailLimited(tx, workspaceId, viewer.id!)) return null;
         const cap = await inviteCapFor(tx, email, viewer.id!);
         if (cap) return { cap };
