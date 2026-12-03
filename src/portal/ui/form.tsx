@@ -127,6 +127,20 @@ export function PasswordChecks({id, checks, tried}: {id: string; checks: Passwor
 // Pure rules live in `src/lib/rules.ts` (shared with the website's forms).
 export {rules, type Rule};
 
+/** What a field's blur tells: where focus went, and the field that lost it. */
+type BlurLike = {relatedTarget?: unknown; currentTarget?: unknown};
+
+/**
+ * FE-9: leaving a field FOR its own form's submit button shows no error yet. Shown on that blur, the error pushes the
+ * button down between mousedown and mouseup, the click lands beside it and is lost (nothing submits, focus stays on the
+ * button). The submit that follows validates everything and focuses the first wrong field anyway.
+ */
+export function blurIsIntoSubmit(event: BlurLike | undefined): boolean {
+  const next = event?.relatedTarget as {type?: unknown; form?: unknown} | null | undefined;
+  const from = event?.currentTarget as {form?: unknown} | null | undefined;
+  return !!next && next.type === 'submit' && next.form != null && next.form === from?.form;
+}
+
 type Values = Record<string, string | boolean>;
 type Schema<V extends Values> = Partial<Record<keyof V, Rule[]>>;
 type Errors<V extends Values> = Partial<Record<keyof V, string>>;
@@ -166,10 +180,12 @@ export function useForm<V extends Values>(initial: V, schema: Schema<V>) {
     setServer(current => ({...current, [name]: undefined}));
   };
 
-  /** Everything a text input, textarea or select needs. */
-  const field = (name: keyof V & string) => {
+  /**
+   * Everything a text input, textarea or select needs. Its id is `f-<name>`, or `id` when two forms on one page have a
+   * field of the same name: then give the `<Field>` the same id, so its label and error name this control.
+   */
+  const field = (name: keyof V & string, id: string = `f-${name}`) => {
     const error = errorOf(name);
-    const id = `f-${name}`;
     return {
       id,
       name,
@@ -178,7 +194,9 @@ export function useForm<V extends Values>(initial: V, schema: Schema<V>) {
         refs.current[name] = node;
       },
       onChange: (event: {target: {value: string}}) => set(name, event.target.value as V[typeof name]),
-      onBlur: () => setTouched(current => ({...current, [name]: true})),
+      onBlur: (event?: BlurLike) => {
+        if (!blurIsIntoSubmit(event)) setTouched(current => ({...current, [name]: true}));
+      },
       'aria-invalid': error ? true : undefined,
       'aria-describedby': error ? `${id}-error` : `${id}-hint`,
     };

@@ -53,6 +53,20 @@ describe('app CSS style guard', () => {
     for (const sel of [':root .site-nav a', '.site-header :is(.button, .small-button)', ':root .auth-tab']) expect(site, sel).toContain(sel);
     expect(site.slice(site.indexOf(':root .site-nav a'))).toMatch(/^[^}]*min-block-size: 44px/);
   });
+  // FE-11: the pencil covered the end (LTR) or the start (RTL) of the card title.
+  it('a card with the pencil keeps a logical inline-end strip free on its title row, larger on touch', () => {
+    const css = read('src/app/boards/trello.css');
+    const sel = '.app-shell .lf-card:has(.lf-card-tools) .lf-card-top {';
+    const desk = css.indexOf(sel);
+    expect(desk).toBeGreaterThanOrEqual(0);
+    const px = (from: number) => Number(/padding-inline-end: (\d+)px/.exec(css.slice(from, css.indexOf('}', from)))![1]);
+    const touch = css.indexOf(sel, desk + 1);
+    expect(touch).toBeGreaterThan(desk);
+    expect(css.slice(desk, touch)).toContain('@media (hover: none)');
+    // pencil size + its 8px inset - the card's 12px padding, at least
+    expect(px(desk)).toBeGreaterThanOrEqual(22 + 8 - 12);
+    expect(px(touch)).toBeGreaterThanOrEqual(28 + 8 - 12);
+  });
   it('the phone nav drawer moves focus in and Esc returns it to the menu button', () => {
     const src = read('src/app/shell.tsx');
     expect(src).toMatch(/\.app-sidebar \.app-nav-link'\)\?\.focus/);

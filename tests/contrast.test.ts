@@ -311,3 +311,20 @@ describe('dark board card tokens (src/app/boards/trello.css)', () => {
     }
   });
 });
+
+// FE-13: the "Confirmed" success badge (`.badge-success`: --success on --success-soft, 12px) was 4.46:1.
+describe('status badges (app.css .badge-*: --tone on --tone-soft)', () => {
+  const css = readFileSync('src/styles/global.css', 'utf8');
+  const tokens = (selector: string) => {
+    const i = css.indexOf(`${selector} {`);
+    expect(i, selector).toBeGreaterThanOrEqual(0);
+    const body = css.slice(i, css.indexOf('}', i));
+    return (name: string) => new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{6})`).exec(body)![1]!;
+  };
+  for (const [theme, selector] of [['light', ':root'], ['dark', ":root[data-theme='dark']"]] as const) {
+    it(`${theme}: every tone's text is AA (4.5:1) on its soft background`, () => {
+      const hex = tokens(selector);
+      for (const tone of ['success', 'warning', 'danger', 'info']) expect(contrastRatio(hex(tone), hex(`${tone}-soft`)), tone).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+});

@@ -35,7 +35,7 @@
   --accent-soft: #d6ebdd;
   --accent-text: #0b5640;
 
-  --success: #1f7a4d;
+  --success: #1d7449; /* 4.8:1 on --success-soft (the success badge; #1f7a4d was 4.46: FE-13) */
   --success-soft: #dcf0e3;
   --warning: #8a5a00;
   --warning-soft: #fbeccc;
@@ -58,7 +58,10 @@
   --radius-card: 10px;
   --radius-lane: 14px;
 
-  --font-sans: 'Inter Variable', Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  /* The Latin stack on its own: the script stacks in i18n.css end with it (ending them with --font-sans, which html.lang-xx
+     sets to them, was a custom-property cycle that left every script language in the browser's serif: FE-2). */
+  --font-latin: 'Inter Variable', Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-sans: var(--font-latin);
   --font-display: var(--font-sans);
   --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
 }

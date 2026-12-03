@@ -26,3 +26,29 @@ describe('card panel control height (FE-8)', () => {
     }
   });
 });
+
+// FE-10: the sign-in, sign-up and forgot pages used 46 / 48px inputs; every input is --control-h.
+describe('auth and search inputs use --control-h (FE-10)', () => {
+  const account = readFileSync('src/styles/account.css', 'utf8');
+  const app = readFileSync('src/styles/app.css', 'utf8');
+  const block = (text: string, selector: string) => {
+    const at = text.indexOf(`${selector} {`);
+    expect(at, selector).toBeGreaterThanOrEqual(0);
+    return text.slice(at, text.indexOf('}', at));
+  };
+  it('auth inputs are exactly --control-h', () => {
+    for (const selector of [".auth-card input:not([type='checkbox'])", '.auth-split .field input']) {
+      const r = block(account, selector);
+      expect(r).toMatch(/\bblock-size: var\(--control-h\)/);
+      expect(r).toMatch(/min-block-size: var\(--control-h\)/);
+    }
+  });
+  it('no input rule in account.css hard-codes a pixel height', () => {
+    for (const m of account.matchAll(/([^{}]*\binput\b[^{}]*)\{([^}]*)\}/g)) {
+      expect(m[2], m[1]!.trim()).not.toMatch(/(?:^|[\s;])(?:min-)?(?:block-size|height):\s*\d+px/);
+    }
+  });
+  it('the toolbar search box keeps a tight line height (1.6 made it 41px)', () => {
+    expect(block(app, '.search-input input')).toMatch(/line-height: 1\.25/);
+  });
+});

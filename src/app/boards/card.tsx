@@ -6,7 +6,7 @@ import {useI18n, useT} from '../../i18n';
 import {Icon, Menu, useToast} from '../../portal/ui';
 import {AvatarStack, Chip} from '../../portal/ui/chips';
 import type {CardT} from '../api';
-import {isOverdue} from '../due';
+import {dueLabel, isOverdue} from '../due';
 import {useDragStyle} from './dnd-style';
 import {useEnter} from '../motion';
 import {isTemp} from './actions';
@@ -29,7 +29,7 @@ type Handlers = {
 export const CardFace = memo(function CardFace({card, canWrite, handlers}: {card: CardT; canWrite: boolean; handlers?: Handlers}) {
   const t = useT();
   const toast = useToast();
-  const {formatDay} = useI18n();
+  const {formatDay, formatDate} = useI18n();
   // Bulk select: a tick on the card (people who can write), and a click on the card ticks it while select mode is on.
   const selection = useSelection();
   const selected = useIsSelected(card.id);
@@ -200,7 +200,7 @@ export const CardFace = memo(function CardFace({card, canWrite, handlers}: {card
             <span className="lf-card-icons">
               <span className="lf-meta" data-overdue={overdue ? '' : undefined}>
                 <Icon name="calendar" size={14} />
-                {formatDay(card.dueDate)}
+                {dueLabel(card, {formatDay, formatDate})}
                 {overdue && <span className="sr-only"> ({t("card.overdue")})</span>}
               </span>
             </span>

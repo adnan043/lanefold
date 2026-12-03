@@ -62,5 +62,23 @@ describe('i18n catalogs', () => {
     it('has no empty strings', () => {
       for (const [key, value] of Object.entries(catalog)) expect(typeof value === 'string' && value.trim().length > 0, key).toBe(true);
     });
+
+    // FE-4: ~116 strings (bulk bar, quick menu, Workload, shared filters…) were English copies in every language; the
+    // parity test above passed because the keys existed. In a non-Latin script any English text is a missed string.
+    const NON_LATIN = ['ar', 'bn', 'fa', 'hi', 'ja', 'ko', 'ru', 'th', 'ur', 'zh'];
+    // Allowed to equal English: examples, symbols, a key name, brand-like plan names and borrowed product terms.
+    const SAME_AS_EN = new Set([
+      'shell.searchHint', 'boards.share.emailExample', 'members.emailPlaceholder', 'onboarding.namePlaceholder', 'chat.namePlaceholder',
+      'account.capped', 'views.table.number', 'views.tl.barLabel', 'billing.plan.free', 'billing.plan.pro', 'billing.plan.team',
+      'cd.suggestStoryPoints', 'tpl.lane.backlog',
+    ]);
+    it.runIf(NON_LATIN.includes(code))('has no string left in English (non-Latin script)', () => {
+      const english = keys.filter(key => {
+        if (SAME_AS_EN.has(baseOf(key))) return false;
+        const source = isPlural(key, keys) ? [en[`${baseOf(key)}_one`], en[`${baseOf(key)}_other`]] : [en[key]];
+        return source.includes(catalog[key]);
+      });
+      expect(english).toEqual([]);
+    });
   });
 });

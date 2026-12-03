@@ -131,7 +131,7 @@ export function LabelDialog({target, actions, applyTo, onClose}: {target: LabelT
       }>
       <form id="label-form" className="lf-form" noValidate onSubmit={form.submit(() => void save())}>
         <Field id="label-name" label={t('cd.labelName')} optional error={form.error('name')}>
-          <input {...form.field('name')} autoComplete="off" maxLength={80} placeholder={t('cd.labelName')} />
+          <input {...form.field('name', 'label-name')} autoComplete="off" maxLength={80} placeholder={t('cd.labelName')} />
         </Field>
         <div className="field">
           <span className="cd-label-text">{t('cd.labelColor')}</span>

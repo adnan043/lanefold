@@ -200,6 +200,9 @@ button.app-nav-link {
   /* Solid, no backdrop-filter: a filter would become the containing block of the members' fixed popover and clip it. */
   background: var(--card);
   box-shadow: var(--shadow-sm);
+  /* PERF-2 (CLS 0.105): one height for this row, a control (--control-h) plus the filter bar's padding and border, which
+     the board skeleton's row has too, so the lanes do not jump down when the board paints. */
+  min-block-size: calc(var(--control-h) + 1rem + 2px);
 }
 .app-shell .lf-board-top > .lf-fb {
   flex: 1 1 auto;
@@ -533,6 +536,11 @@ button.app-nav-link {
    CSS load, so it lives here. Lanes as wide as the real ones (trello.css), so nothing shifts when the board paints. */
 .lf-skel-lanes {
   padding-inline: 0.75rem;
+}
+.lf-skel-bar {
+  inline-size: min(12rem, 50%);
+  block-size: 1rem;
+  margin-inline-start: 0.75rem;
 }
 .lf-skel-lane {
   flex: 0 0 272px;

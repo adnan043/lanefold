@@ -53,6 +53,40 @@ describe('a11y static guard', () => {
     expect(readFileSync('src/app/shell.tsx', 'utf8')).toContain("optional: t('common.optional')");
   });
 
+  // FE-3: `<Field id="f-newEmail">` around `form.field('email')` (id `f-email`) left the label pointing at nothing and
+  // the error unannounced. The control's id must be the Field's id: `f-<name>`, or the id passed as field()'s 2nd argument.
+  it('every <Field id> labels the control form.field() wires inside it', () => {
+    const bad: string[] = [];
+    let checked = 0;
+    for (const {path, text} of sources) {
+      for (const m of text.matchAll(/<Field\b[^>]*?\bid="([^"]+)"[^>]*>([\s\S]*?)<\/Field>/g)) {
+        const wired = /\.field\('([^']+)'(?:,\s*'([^']+)')?\)/.exec(m[2]);
+        if (!wired) continue;
+        checked++;
+        const id = wired[2] ?? `f-${wired[1]}`;
+        if (id !== m[1]) bad.push(`${path}:${line(text, m.index ?? 0)} Field id "${m[1]}" but control id "${id}"`);
+      }
+    }
+    expect(checked).toBeGreaterThan(10);
+    expect(bad).toEqual([]);
+  });
+
+  // FE-15: the comment box, the chat composer and the users search showed only a placeholder (which disappears on
+  // typing); each now has a visible <label> tied to its control.
+  it('the comment box, chat composer and users search have a visible label', () => {
+    const cases: [string, RegExp, RegExp][] = [
+      ['src/app/cards/comments.tsx', /<label className="cd-label-text" htmlFor=\{inputId\}>/, /<textarea[\s\S]{0,200}?id=\{inputId\}/],
+      ['src/app/chat/composer.tsx', /<label className="chat-composer-label" htmlFor=\{`\$\{id\}-text`\}>/, /<textarea\s+id=\{`\$\{id\}-text`\}/],
+      ['src/portal/screens/users.tsx', /<label className="toolbar-label" htmlFor="users-search-q">/, /<SearchInput\s+id="users-search-q"/],
+    ];
+    for (const [path, label, control] of cases) {
+      const text = readFileSync(path, 'utf8');
+      expect(text, path).toMatch(label);
+      expect(text, path).toMatch(control);
+    }
+    expect(readFileSync('src/app/chat/chat.css', 'utf8')).toMatch(/\.chat-composer-label \{/);
+  });
+
   it('toasts: errors are assertive alerts, others polite status', () => {
     const overlay = readFileSync('src/portal/ui/overlay.tsx', 'utf8');
     expect(overlay).toMatch(/role="alert" aria-live="assertive"/);
