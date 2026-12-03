@@ -79,7 +79,7 @@ Every route has a row in the authz matrix (section 11).
 
 ## 7. Background jobs (`background.json`, handlers `src/server/jobs/`, wiring `src/server/background.ts`)
 
-15 lists, 10 scheduled (corrected 2026-12-03; the full table with times is `RUNBOOK.md` section 8). Every handler in `background.ts` is keyed by its LITERAL list name, because `npm run platform -- jobs` (and Publish) find handlers by name in that file; `tests/background-handlers.test.ts` checks handlers, `background.json` and the `*_LIST` constants agree. Scheduled lists have `concurrency: 1` and are claim-based and safe to repeat; each run is bounded (keyset pages, and a time budget well inside the platform's 60 s).
+16 lists, 10 scheduled (corrected 2026-12-03; the full table with times is `RUNBOOK.md` section 8). Every handler in `background.ts` is keyed by its LITERAL list name, because `npm run platform -- jobs` (and Publish) find handlers by name in that file; `tests/background-handlers.test.ts` checks handlers, `background.json` and the `*_LIST` constants agree. Scheduled lists have `concurrency: 1` and are claim-based and safe to repeat; each run is bounded (keyset pages, and a time budget well inside the platform's 60 s).
 
 | Job | At (UTC) | What |
 | --- | --- | --- |

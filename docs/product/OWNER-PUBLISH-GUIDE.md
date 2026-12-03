@@ -78,7 +78,7 @@ New features may also bring new plan limits (for example how many flows a plan a
 
 ## 4c. Background jobs you should see after Publish
 
-Open the platform's Jobs tab (or ask the developer to run `npm run platform -- jobs`, which must say "ok"). There are 15 lists; 10 run on a schedule (times UTC):
+Open the platform's Jobs tab (or ask the developer to run `npm run platform -- jobs`, which must say "ok"). There are 16 lists; 10 run on a schedule (times UTC):
 
 | List | When (UTC) | What |
 |---|---|---|
@@ -97,6 +97,7 @@ Open the platform's Jobs tab (or ask the developer to run `npm run platform -- j
 | `due-reminder-at` | no schedule | Nothing sends it any more; kept only to finish reminder jobs queued by an older version (`due-reminders` sends these reminders now). It may never appear |
 | `flow-events` | no schedule | Runs Flows after a bulk move of many cards |
 | `notify-retry` | no schedule | Makes a notification again when making it right after a change failed |
+| `billing-alert-emails` | no schedule | Emails a billing alert to the address saved on the Billing screen |
 
 A list with no schedule appears once something has been sent to it. A scheduled list that never runs, or runs and fails every time, is the one thing to report. (The list in `RUNBOOK.md` section 8 is the developer's copy of this table.)
 

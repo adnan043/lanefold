@@ -132,7 +132,7 @@ opts an address out, restores the rows as a backup would, replays the ledger and
 - Owner steps: (1) create sandbox prices `npm run platform -- prices add --key pro-monthly ...` and `--key team-monthly ...` (see `docs/agent/payments.md`); until both exist, billing shows "Payments are not set up yet" and checkout answers 404 `e_price_not_found`. (2) Turn on Storage and a Storage pack (uploads answer `E_STORAGE_NEEDS_PACK` before). (3) The owner opens the admin with "View as admin" in the platform dashboard (nothing to set). (4) Move the owner's own test workspace to Team via the sandbox checkout. Show `TestModeBadge` wherever checkout appears. Going live later = connect a gateway.
 
 ## 8. Background jobs (`background.json`; wired in `src/server/background.ts`, handlers in `src/server/jobs/`)
-15 lists, 10 of them scheduled (checked 2026-12-03 against `background.json`; `npm run platform -- jobs` prints "ok (15 list(s), 10 schedule(s))"; `tests/background-handlers.test.ts` checks this table names every list).
+16 lists, 10 of them scheduled (checked 2026-12-03 against `background.json`; `npm run platform -- jobs` prints "ok (16 list(s), 10 schedule(s))"; `tests/background-handlers.test.ts` checks this table names every list).
 | Job | Schedule (UTC) | What |
 |---|---|---|
 | `notification-emails` | every 5 min | Email mentions and assignments to people who switched it on. |
@@ -150,6 +150,7 @@ opts an address out, restores the rows as a backup would, replays the ledger and
 | `due-reminder-at` | not scheduled; nothing sends it any more | Kept only to finish timed-reminder jobs queued before `due-reminders` took them over (`jobs/due-reminders.ts`). |
 | `flow-events` | not scheduled; sent after a bulk move of more than 20 cards on a board that has a Flow for it (`src/server/after-response.ts`) | Run those Flows on the job runner (60 s, retried, visible in the Jobs tab) instead of after the answer. |
 | `notify-retry` | not scheduled; sent when a notification a route made after its answer failed (`src/server/after-response.ts`) | Make that one notification again (retried by the platform). |
+| `billing-alert-emails` | not scheduled; sent when a billing alert is recorded (`src/server/billing-alerts.ts`) | Email the alert (ids only) to the address saved on the dashboard's Billing screen; a problem is shown on the alert (`src/server/jobs/billing-alert-email.ts`). |
 Handlers are idempotent and bounded (keyset pages and a time budget inside the 60 s run). Check with `npm run platform -- jobs`. Work a route does after its answer (`afterResponse`) logs a failure as `E_AFTER_RESPONSE_FAILED <label>`; search the Worker log for that code.
 
 ## 8b. Invite emails (Phase 11; optional, links always work)
