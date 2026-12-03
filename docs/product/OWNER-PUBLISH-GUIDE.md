@@ -54,7 +54,7 @@ Do these in order. Tick each one.
    Details are in `docs/agent/payments.md`. The names must be exactly `pro-monthly` and `team-monthly`. Until both exist, billing says "Payments are not set up yet" and checkout fails with `e_price_not_found`.
 6. **Know how you open the admin.** You open `/dashboard` with **"View as admin"** on the app's page in the platform dashboard. That is the only way in: there is no owner email, code or password to set. (Older notes mention `SITE_OWNER_EMAILS`: nothing reads it, so setting it does nothing.)
 7. **Pick a quiet time.** Some migrations briefly pause saving on users, cards, messages and the activity log (seconds on a small site). Avoid a sign-up campaign or busy hour.
-8. **Optional now, needed later:** switch on Storage and a pack (uploads). Add `RESEND_API_KEY` and `MAIL_FROM` as owner secrets in the dashboard (names only, never paste the values into a chat or a file): they switch on BOTH invite emails and notification emails. Without them nothing breaks: invites still give a link and nobody is emailed.
+8. **Optional now, needed later:** switch on Storage and a pack (uploads). Add `RESEND_API_KEY` and `MAIL_FROM` as owner secrets in the dashboard (names only, never paste the values into a chat or a file): they switch on invite emails, access-approved emails, notification emails and the morning digest email. Without them nothing breaks: invites still give a link and nobody is emailed. When you add them, also set up bounce handling and DMARC (`owner-actions.md` "Bounces, complaints and DMARC"): without the `RESEND_WEBHOOK_SECRET` the app keeps emailing addresses that bounced or marked its mail as spam.
 9. **Check the site address.** `SITE_URL` (the site's own address), `DATABASE_URL`, `JWT_SECRET` and `SITE_KEY` are set by the platform (you cannot and must not add them). Nothing else is required. Full list: `RUNBOOK.md` section 3b.
 10. **Ask the developer for a green `npm run check`** on the commit you publish (typecheck, tests and build; `RUNBOOK.md` section 4). The Publish build alone does not check types.
 11. **Developer note (not for you):** after Publish, new database changes must have 26 lines about foreign keys and the 4 search indexes removed by hand. See `owner-actions.md` item 18.7.
@@ -70,7 +70,7 @@ Each of these arrives with its own database change (a plain `CREATE TABLE`, noth
 | Card dependencies ("blocked by") | `20261104130000_card_dependencies` (new table, two counters on cards) | No |
 | Recurring cards | `20261104140000_recurring_templates` (new table) | No. The scheduled `recurring-cards` list makes the copies (section 4c) |
 | Card and board templates | same migration (`card_templates`) | No |
-| Flows (simple automations) | `20261104150000_flows` (new table) | No for the screens. Flows that email people use `RESEND_API_KEY` and `MAIL_FROM` (section 4, step 8) |
+| Flows (simple automations) | `20261104150000_flows` (new table) | No. No Flow action sends email |
 | Saved filters | table already exists (since the first Lanefold migration) | No |
 | Share-link expiry for the public board page | none found yet (check `RUNBOOK.md` section 3c) | Decide the default (`owner-actions.md` item 19.3, recommended 30 days; Team may choose never). Old links keep working: expiry applies to links made after Publish |
 
@@ -78,24 +78,25 @@ New features may also bring new plan limits (for example how many flows a plan a
 
 ## 4c. Background jobs you should see after Publish
 
-Open the platform's Jobs tab (or ask the developer to run `npm run platform -- jobs`, which must say "ok"). There are 14 lists; 10 run on a schedule (times UTC):
+Open the platform's Jobs tab (or ask the developer to run `npm run platform -- jobs`, which must say "ok"). There are 15 lists; 10 run on a schedule (times UTC):
 
 | List | When (UTC) | What |
 |---|---|---|
-| `notification-emails` | every 15 minutes | Emails mentions and assignments, only to people who switched it on |
-| `due-reminders` | every 5 minutes | Reminds people of cards due soon |
+| `notification-emails` | every 5 minutes | Emails mentions and assignments, only to people who switched it on |
+| `due-reminders` | every 5 minutes | Reminds people of cards and checklist items due soon |
 | `flows-daily` | hourly | Runs today's due-date Flows |
 | `recurring-cards` | hourly | Makes the next copy of repeating cards |
-| `morning-digest` | hourly | The morning digest of people who turned it on |
+| `morning-digest` | every 15 minutes | The morning digest of people who turned it on |
 | `file-cleanup` | hourly | Deletes stored files whose card, board or workspace is gone |
 | `plan-sweep` | daily 04:00 | Paid plans that ended go back to Free |
 | `grace-sweep` | daily 04:20 | Starts or clears over-limit grace periods |
-| `old-data-cleanup` | daily 04:40 | Deletes old invites, join links and read notifications |
+| `old-data-cleanup` | hourly | Deletes old invites, join links, old notifications, security-log rows older than 365 days and card board-move rows older than 30 days |
 | `stale-cards` | daily 05:00 | Reminds people of cards that sat too long in one lane |
 | `invite-emails` | no schedule | Sends invite emails when an admin asks |
 | `access-request-emails` | no schedule | Tells someone their board access request was approved |
-| `due-reminder-at` | no schedule | One reminder at a card's or checklist item's due time |
+| `due-reminder-at` | no schedule | Nothing sends it any more; kept only to finish reminder jobs queued by an older version (`due-reminders` sends these reminders now). It may never appear |
 | `flow-events` | no schedule | Runs Flows after a bulk move of many cards |
+| `notify-retry` | no schedule | Makes a notification again when making it right after a change failed |
 
 A list with no schedule appears once something has been sent to it. A scheduled list that never runs, or runs and fails every time, is the one thing to report. (The list in `RUNBOOK.md` section 8 is the developer's copy of this table.)
 

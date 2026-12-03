@@ -68,8 +68,6 @@ export function BoardCanvas({
   onUndoable,
   match = null,
   collapseEmpty = false,
-  swimlane = false,
-  dndId,
 }: {
   data: BoardData;
   actions: BoardActions;
@@ -78,9 +76,6 @@ export function BoardCanvas({
   /** Board filter predicate (null: none). Only HIDES cards: drop positions are still computed from the full lanes. */
   match?: ((card: CardT) => boolean) | null;
   collapseEmpty?: boolean;
-  /** One row of the swimlane view: `data` holds only this row's cards; no "add lane" tile, own DndContext id. */
-  swimlane?: boolean;
-  dndId?: string;
 }) {
   const t = useT();
   const {errorMessage} = useI18n();
@@ -346,7 +341,6 @@ export function BoardCanvas({
 
   return (
     <DndContext
-      id={dndId}
       sensors={sensors}
       collisionDetection={collision}
       onDragStart={onDragStart}
@@ -360,8 +354,8 @@ export function BoardCanvas({
             <LaneColumn key={lane.id} lane={lane} canWrite={canWrite} handlers={laneHandlers} drag={overLane === lane.id ? dragOver : dragIdle} loadFailed={actions.failedLanes.has(lane.id)} match={match} collapseEmpty={collapseEmpty} />
           ))}
         </SortableContext>
-        {!swimlane && lanes.length === 0 && !canWrite && <p className="lf-empty">{t('bx.wip.noLanes')}</p>}
-        {canWrite && !swimlane && <LaneComposer onAdd={actions.addLane} />}
+        {lanes.length === 0 && !canWrite && <p className="lf-empty">{t('bx.wip.noLanes')}</p>}
+        {canWrite && <LaneComposer onAdd={actions.addLane} />}
       </div>
       <DragOverlay>
         {activeCard ? (

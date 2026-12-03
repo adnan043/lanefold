@@ -29,3 +29,38 @@ export const hasMoreMembers = (otherMembers: number, candidates: number) => othe
 /** A stable list key: one blocker per workspace, except paying_subscription (one per subscription, workspace optional). */
 export const blockerKey = (b: {reason: BlockerReason; workspaceId: number | null; subscriptionId?: string | null}) =>
   b.reason === 'paying_subscription' ? `sub:${b.subscriptionId ?? ''}` : `ws:${b.workspaceId ?? ''}`;
+
+/** One list of the data export (`GET /account/export`): a page, and the cursor of the next (older) one. */
+type ExportPage = {items: unknown[]; truncated: boolean; nextBefore: string | null};
+const isPage = (v: unknown): v is ExportPage =>
+  typeof v === 'object' && v !== null && Array.isArray((v as ExportPage).items) && 'nextBefore' in v;
+
+/**
+ * PRIV-1 / DATA-5: fills in every list the export cut at a page (`nextBefore`), with `GET /account/export/more`, so the
+ * downloaded file holds everything. Lists are walked one page at a time; `maxPages` (the server allows 300 an hour)
+ * bounds the walk, a failed page ends it, and a list it could not finish keeps `truncated: true` and its `nextBefore`. Mutates `data`.
+ */
+export async function fillExportPages(
+  data: Record<string, unknown>,
+  fetchPage: (list: string, before: string) => Promise<ExportPage>,
+  maxPages = 300,
+): Promise<{pages: number; complete: boolean}> {
+  let pages = 0;
+  walk: for (const [list, value] of Object.entries(data)) {
+    if (!isPage(value)) continue;
+    while (value.nextBefore !== null && pages < maxPages) {
+      let next: ExportPage;
+      try {
+        next = await fetchPage(list, value.nextBefore);
+      } catch {
+        break walk; // a refused or failed page: the file still downloads, with that list marked `truncated`
+      }
+      pages += 1;
+      value.items.push(...next.items);
+      value.nextBefore = next.nextBefore;
+      value.truncated = next.nextBefore !== null;
+    }
+  }
+  const complete = Object.values(data).every(v => !isPage(v) || v.nextBefore === null);
+  return {pages, complete};
+}

@@ -7,7 +7,7 @@ import {Badge, Button, buttonClass, Card, Icon, initials, LoadingBlock, Notice, 
 import {api, type ApiError, call} from '../api';
 import {useWorkspace} from '../workspace';
 import {useWriteCooldown} from '../write-cooldown';
-import {blockerAction, blockerKey, type BlockerReason, canEndPlanNow, hasMoreMembers, isCapped} from './account-logic';
+import {blockerAction, blockerKey, type BlockerReason, canEndPlanNow, fillExportPages, hasMoreMembers, isCapped} from './account-logic';
 import {SettingsNav} from './nav';
 
 type Reason = BlockerReason;
@@ -44,12 +44,21 @@ type Preflight = {
   };
 };
 
-/** PRIV-4: the person's own data as a JSON download (`GET /site-api/account/export`, once an hour). */
+/**
+ * PRIV-4: the person's own data as a JSON download (`GET /site-api/account/export`, once an hour). PRIV-1: a list longer
+ * than one page is completed here, page by page (`GET /account/export/more`), so the file holds everything.
+ */
 function ExportCard() {
   const t = useT();
   const toast = useToast();
   const download = useMutation({
-    mutationFn: () => call<Record<string, unknown>>('GET', '/account/export'),
+    mutationFn: async () => {
+      const data = await call<Record<string, unknown>>('GET', '/account/export');
+      await fillExportPages(data, (list, before) =>
+        call('GET', `/account/export/more?list=${encodeURIComponent(list)}&before=${encodeURIComponent(before)}`),
+      );
+      return data;
+    },
     onSuccess: data => {
       const blob = new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'});
       const url = URL.createObjectURL(blob);

@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 
-import {blockerAction, blockerKey, canEndPlanNow, hasMoreMembers, isCapped} from '../src/app/settings/account-logic';
+import {blockerAction, blockerKey, canEndPlanNow, fillExportPages, hasMoreMembers, isCapped} from '../src/app/settings/account-logic';
 
 describe('account deletion preflight rules', () => {
   it('restores an archived workspace first, whatever the workspace reason', () => {
@@ -35,5 +35,40 @@ describe('account deletion preflight rules', () => {
     expect(isCapped(999, 1000)).toBe(false);
     expect(hasMoreMembers(6, 5)).toBe(true);
     expect(hasMoreMembers(3, 3)).toBe(false);
+  });
+});
+
+describe('data export: every page into one file (PRIV-1 / DATA-5)', () => {
+  const pageOf = (from: number, n: number, next: string | null) => ({items: Array.from({length: n}, (_, i) => from - i), truncated: next !== null, nextBefore: next});
+
+  it('walks each cut list to its end and leaves complete lists and other keys alone', async () => {
+    const data: Record<string, unknown> = {
+      account: {id: 1},
+      comments: pageOf(100, 2, '99'),
+      cards: pageOf(5, 1, null),
+    };
+    const seen: string[] = [];
+    const out = await fillExportPages(data, async (list, before) => {
+      seen.push(`${list}<${before}`);
+      return before === '99' ? pageOf(98, 2, '97') : pageOf(96, 1, null);
+    });
+    expect(seen).toEqual(['comments<99', 'comments<97']);
+    expect(out).toEqual({pages: 2, complete: true});
+    expect(data.comments).toEqual({items: [100, 99, 98, 97, 96], truncated: false, nextBefore: null});
+    expect(data.account).toEqual({id: 1});
+  });
+
+  it('stops at the page budget or a failed page, and the cut list says so', async () => {
+    const data: Record<string, unknown> = {messages: pageOf(10, 1, '10')};
+    const out = await fillExportPages(data, async (_l, before) => pageOf(Number(before) - 1, 1, String(Number(before) - 1)), 3);
+    expect(out).toEqual({pages: 3, complete: false});
+    expect(data.messages).toMatchObject({truncated: true, nextBefore: '7'});
+
+    const failing: Record<string, unknown> = {messages: pageOf(10, 1, '10')};
+    const res = await fillExportPages(failing, async () => {
+      throw new Error('429');
+    });
+    expect(res).toEqual({pages: 0, complete: false});
+    expect(failing.messages).toMatchObject({truncated: true, nextBefore: '10'});
   });
 });
