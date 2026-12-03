@@ -195,8 +195,9 @@ describe.skipIf(!DATABASE_URL)('api edge fixes (integration, real Postgres)', ()
   it('a stranger asking for a board stores and notifies nothing; real and missing boards answer the same (SEC-1 / MAP-9)', async () => {
     const real = await bob.post(`/site-api/boards/${board}/access-request`, {});
     const missing = await bob.post('/site-api/boards/999999/access-request', {});
-    expect([real.status, real.json]).toEqual([202, {status: 'pending'}]);
-    expect([missing.status, missing.json]).toEqual([202, {status: 'pending'}]);
+    // REQ-6: the answer says no request was sent (and is the same for a real and a missing board).
+    expect([real.status, real.json]).toEqual([200, {status: 'needs_invite'}]);
+    expect([missing.status, missing.json]).toEqual([200, {status: 'needs_invite'}]);
     expect(await db.boardAccessRequest.count()).toBe(0);
     expect(await db.notification.count({where: {kind: 'access_request'}})).toBe(0);
     expect((await bob.get(`/site-api/boards/${board}/access-request`)).json).toEqual((await bob.get('/site-api/boards/999999/access-request')).json);
@@ -208,7 +209,7 @@ describe.skipIf(!DATABASE_URL)('api edge fixes (integration, real Postgres)', ()
     expect(await db.notification.count({where: {userId: ids.ann!, kind: 'access_request'}})).toBe(1);
     const link = await ann.post(`/site-api/boards/${board}/invite-link`, {role: 'member'});
     const token = String(link.json.url).split('/').pop()!;
-    expect((await bob.post(`/site-api/boards/${board}/access-request`, {token: 'x'.repeat(40)})).status).toBe(202);
+    expect((await bob.post(`/site-api/boards/${board}/access-request`, {token: 'x'.repeat(40)})).json).toEqual({status: 'needs_invite'});
     expect(await db.boardAccessRequest.count({where: {userId: ids.bob!}})).toBe(0);
     expect((await bob.post(`/site-api/boards/${board}/access-request`, {token})).status).toBe(202);
     expect(await db.boardAccessRequest.count({where: {boardId: board, userId: ids.bob!}})).toBe(1);
