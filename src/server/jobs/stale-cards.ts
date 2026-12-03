@@ -1,5 +1,5 @@
-import type {PrismaClient} from '../../generated/prisma/client';
-import {frozenWorkspaces} from '../entitlements';
+import {Prisma, type PrismaClient} from '../../generated/prisma/client';
+import {frozenWorkspaces, getAppSettings, notReadOnlySql} from '../entitlements';
 
 /**
  * Stale card warning: the job behind the daily schedule `stale-cards` (background.json).
@@ -18,8 +18,9 @@ import {frozenWorkspaces} from '../entitlements';
  *
  * BUDGET RULE (as in due-reminders): the page query only returns cards that still have at least one eligible person
  * without a key for the card's current lane entry, so reminded cards never consume the per-run budget and a card that
- * gains a follower later is picked up again. Cards of a frozen workspace pass the filter (the plan check is not SQL)
- * and count as scanned.
+ * gains a follower later is picked up again. Cards of a read-only workspace are left out in the page query too
+ * (OPS-5, `notReadOnlySql`): they are never claimed, so counting them let 500 of them use up every run's budget and
+ * starve every other workspace. `frozenWorkspaces` still checks the cards that pass.
  *
  * Safe to repeat and to overlap: ONE statement per page claims the keys (`ON CONFLICT DO NOTHING ... RETURNING`) and
  * inserts the notifications for exactly the keys it claimed.
@@ -38,6 +39,7 @@ export async function runStaleCards(db: PrismaClient, now: Date = new Date(), ma
   const started = Date.now();
   const result: StaleCardsResult = {scanned: 0, sent: 0, skipped: 0, pruned: 0};
   const readOnly = new Map<number, boolean>();
+  const writable = notReadOnlySql(Prisma.sql`w.id`, (await getAppSettings(db)).billingMode, now);
   // Keyset on (board id, card id): the walk is driven by the boards that turned the warning on, and each board's
   // stale cards come from the index cards(board_id, lane_entered_at), never a walk of every card by id.
   let cursorBoard = 0;
@@ -47,7 +49,7 @@ export async function runStaleCards(db: PrismaClient, now: Date = new Date(), ma
     const page = await db.$queryRaw<{id: number; workspace_id: number; board_id: number}[]>`
       SELECT c.id, c.workspace_id, b.id AS board_id
       FROM boards b
-      JOIN workspaces w ON w.id = b.workspace_id AND w.archived_at IS NULL
+      JOIN workspaces w ON w.id = b.workspace_id AND w.archived_at IS NULL AND ${writable}
       CROSS JOIN LATERAL (
         SELECT c.id, c.workspace_id, c.lane_id, c.lane_entered_at
         FROM cards c

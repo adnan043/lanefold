@@ -1,5 +1,5 @@
 import {Prisma, type PrismaClient} from '../../generated/prisma/client';
-import {frozenWorkspaces, getEntitlements} from '../entitlements';
+import {frozenWorkspaces, getAppSettings, getEntitlements, notReadOnlySql} from '../entitlements';
 
 /**
  * Due date reminders: the job behind the schedule `due-reminders` (background.json, every 5 minutes).
@@ -17,8 +17,9 @@ import {frozenWorkspaces, getEntitlements} from '../entitlements';
  *
  * BUDGET RULE: the page query only returns cards that still have at least one eligible person without a key for the
  * card's due date (same seat rules as `remindPage`), so reminded cards never consume the per-run card budget and a
- * card that gains a follower later is picked up again. Cards of a frozen workspace still pass the filter (the plan
- * check is not SQL) and are counted as scanned.
+ * card that gains a follower later is picked up again. Cards (and items) of a read-only workspace are left out in the
+ * page query too (OPS-5, `notReadOnlySql`): they are never claimed, so counting them let 500 of them use up every
+ * run's budget and starve every other workspace. `frozenWorkspaces` still checks the cards that pass.
  *
  * TIMED CARDS (a due time picked in the dates popup, `due_at`): the day rule above skips them. Each one reminds at
  * `due_at - due_remind_minutes` (no reminder when that is null). NO job is sent per card or item (SPEC §4.2; OPS-2,
@@ -90,6 +91,7 @@ export async function runDueReminders(db: PrismaClient, now: Date = new Date(), 
   const started = Date.now();
   const result: DueRemindersResult = {scanned: 0, sent: 0, skipped: 0, pruned: 0};
   const readOnly = new Map<number, boolean>();
+  const writable = notReadOnlySql(Prisma.sql`w.id`, (await getAppSettings(db)).billingMode, now);
   let cursor = 0;
   while (result.scanned < maxCards && Date.now() - started < RUN_BUDGET_MS) {
     // One query per page: the live cards due today or tomorrow, keyset on the id.
@@ -97,7 +99,7 @@ export async function runDueReminders(db: PrismaClient, now: Date = new Date(), 
       SELECT c.id, c.workspace_id
       FROM cards c
       JOIN boards b ON b.id = c.board_id AND b.workspace_id = c.workspace_id AND b.archived_at IS NULL
-      JOIN workspaces w ON w.id = c.workspace_id AND w.archived_at IS NULL
+      JOIN workspaces w ON w.id = c.workspace_id AND w.archived_at IS NULL AND ${writable}
       WHERE ${dueNow(w, now)}
         AND c.id > ${cursor}::int
         AND EXISTS (
@@ -166,6 +168,7 @@ const itemPeople = Prisma.sql`
 async function runItemReminders(db: PrismaClient, now: Date, maxItems: number, started: number): Promise<{scanned: number; sent: number; skipped: number}> {
   const result = {scanned: 0, sent: 0, skipped: 0};
   const readOnly = new Map<number, boolean>();
+  const writable = notReadOnlySql(Prisma.sql`w.id`, (await getAppSettings(db)).billingMode, now);
   let cursor = 0;
   while (result.scanned < maxItems && Date.now() - started < RUN_BUDGET_MS) {
     // One query per page, keyset on the id: timed items with someone still to remind.
@@ -175,7 +178,7 @@ async function runItemReminders(db: PrismaClient, now: Date, maxItems: number, s
       JOIN checklists l ON l.id = i.checklist_id
       JOIN cards c ON c.id = l.card_id AND c.workspace_id = i.workspace_id
       JOIN boards b ON b.id = c.board_id AND b.workspace_id = c.workspace_id AND b.archived_at IS NULL
-      JOIN workspaces w ON w.id = c.workspace_id AND w.archived_at IS NULL
+      JOIN workspaces w ON w.id = c.workspace_id AND w.archived_at IS NULL AND ${writable}
       WHERE ${itemDueNow(now)}
         AND i.id > ${cursor}::int
         AND EXISTS (

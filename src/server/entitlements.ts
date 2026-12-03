@@ -354,6 +354,23 @@ export async function frozenWorkspaces(db: PrismaClient, workspaceIds: Iterable<
 }
 
 /**
+ * For the scheduled jobs' page queries (OPS-5): a SQL condition that is false for a workspace that is surely READ-ONLY
+ * (the `readOnly` rule of computeEntitlements in SQL: PAID mode, over the member limit, a bigger plan to buy, grace
+ * over). A job's page skips those cards in the query, so a read-only workspace's cards never use up a run's budget
+ * and starve everyone else's. `frozenWorkspaces` still decides for the cards that pass (the rare states that need a
+ * write, a plan row gone); this only has to never call a workspace read-only that is not. `workspaceId` is a fixed
+ * column reference from the caller's query (never input). `mode` from `getAppSettings`.
+ */
+export function notReadOnlySql(workspaceId: Prisma.Sql, mode: BillingMode, now: Date): Prisma.Sql {
+  if (mode === 'FREE_FOR_ALL') return Prisma.sql`TRUE`;
+  return Prisma.sql`NOT EXISTS (
+    SELECT 1 FROM workspaces ro LEFT JOIN plan_limits p ON p.plan = ro.plan
+    WHERE ro.id = ${workspaceId} AND ro.grace_until <= ${now}::timestamptz
+      AND ro.member_count > LEAST(COALESCE(p.max_members, ${FALLBACK_LIMITS.maxMembers}::int), ${SAFETY_CAPS.maxMembers}::int)
+      AND ${UPGRADABLE_ANY})`;
+}
+
+/**
  * Starts the grace clock (once) for PAID workspaces now over a limit: after a switch to PAID, a plan's limits
  * lowered, or a downgrade. One statement; `plan` narrows it to one plan's workspaces.
  * `restartExpired`: the call follows a PLAN CHANGE (a new over-limit event), so a clock that already ran out (left
