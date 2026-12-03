@@ -1,12 +1,16 @@
 import {type QueryClient, useQueryClient} from '@tanstack/react-query';
-import {useEffect} from 'react';
+import {useEffect, useRef} from 'react';
 
 import {ApiError, type BoardData, call, type Delta} from './api';
-import {applyChanges} from './board-state';
+import {applyChanges, isOlderRev} from './board-state';
+import {type LiveBoard, SAFETY_POLL_MS, useLiveBoard} from './live';
 
 /**
- * Board sync by polling (SPEC §8). The ONLY place that knows the transport: a future push channel replaces this
- * hook and no screen changes.
+ * Board sync (SPEC §8). The ONLY place that knows the transport.
+ *
+ * PERF-1: while the board's realtime channel is joined (src/app/live.ts), a `board.changed` event newer than what we
+ * hold fetches the delta at once and the poll below runs only every SAFETY_POLL_MS as a safety net; when realtime is
+ * off or down, the board polls exactly as described here.
  *
  * Every ~5 s (while the tab is visible) ask `GET /boards/:id/changes?since=<our rev>`: when nothing moved the server
  * answers an empty delta from its one access read; otherwise merge the delta into the cached board. Never applies a poll
@@ -79,6 +83,8 @@ export async function syncBoardNow(queryClient: QueryClient, boardId: number) {
 }
 
 const BASE_MS = 5000;
+/** PERF-1: the shortest gap between two event-driven checks of one board. */
+const MIN_EVENT_GAP_MS = 1000;
 const MAX_MS = 60_000;
 const MINUTE = 60_000;
 /**
@@ -94,8 +100,24 @@ export function idleBaseMs(idlePolls: number, inputIdleMs = 0): number {
 /** Input that ends an away spell at once when the poll had slowed down for it. */
 const INPUT_EVENTS = ['pointerdown', 'keydown', 'pointermove', 'wheel', 'touchstart'] as const;
 
-export function useBoardSync(boardId: number) {
+export function useBoardSync(boardId: number, board: LiveBoard | null = null) {
   const queryClient = useQueryClient();
+  /** The newest rev an event announced; the poll is owed until the cached board has it. */
+  const announced = useRef<string | null>(null);
+  /** Set by the effect: check now (an event, or live switching on or off). */
+  const kick = useRef<() => void>(() => undefined);
+  const live = useLiveBoard(board, rev => {
+    const held = queryClient.getQueryData<BoardData>(['board', boardId])?.board.rev;
+    if (held !== undefined && !isOlderRev(held, rev)) return; // already have it (our own write, or a delta raced it)
+    if (announced.current === null || isOlderRev(announced.current, rev)) announced.current = rev;
+    kick.current();
+  });
+  const liveRef = useRef(live);
+  liveRef.current = live;
+  useEffect(() => {
+    // Back on the push (catch up what the socket missed) or off it (back to the normal pace): check now.
+    kick.current();
+  }, [live]);
   useEffect(() => {
     const key = ['board', boardId];
     let timer: number | undefined;
@@ -104,13 +126,29 @@ export function useBoardSync(boardId: number) {
     let running = false;
     let idle = 0;
     let lastInput = Date.now();
+    /** An event came while a check was running: check again right after it. */
+    let again = false;
     /** When the last poll started: a wake right after it (visibilitychange then focus, or focus from devtools) is skipped. */
     let lastRun = 0;
 
+    /** An announced rev the cached board does not have yet. */
+    const owed = () => {
+      const want = announced.current;
+      if (want === null) return false;
+      const held = queryClient.getQueryData<BoardData>(key)?.board.rev;
+      if (held !== undefined && !isOlderRev(held, want)) {
+        announced.current = null;
+        return false;
+      }
+      return true;
+    };
     const schedule = () => {
       if (stopped) return;
       window.clearTimeout(timer);
-      const delay = Math.min(MAX_MS, idleBaseMs(idle, Date.now() - lastInput) * 2 ** failures) + Math.random() * 1000;
+      const normal = Math.min(MAX_MS, idleBaseMs(idle, Date.now() - lastInput) * 2 ** failures) + Math.random() * 1000;
+      // Pushed and nothing owed: the safety poll. Owed (a write or a drag held the event back): the normal pace.
+      const delay = again && owed() ? MIN_EVENT_GAP_MS : liveRef.current && !owed() ? Math.max(normal, SAFETY_POLL_MS + Math.random() * 5000) : normal;
+      again = false;
       timer = window.setTimeout(tick, delay);
     };
 
@@ -164,6 +202,22 @@ export function useBoardSync(boardId: number) {
       idle = 0;
       void tick();
     };
+    // An event (or live switching): now, unless a check is running (it re-schedules when done, owed or not). A hidden
+    // tab reads nothing; coming back wakes it.
+    kick.current = () => {
+      if (stopped) return;
+      if (running) {
+        again = true; // the running check may predate the event: one more right after it, if still owed
+        return;
+      }
+      window.clearTimeout(timer);
+      if (document.hidden) return schedule();
+      // A busy board (an import, a bulk action, many hands) sends many events: at most one check a second, so every
+      // viewer's reads stay bounded however fast the board changes.
+      const wait = lastRun + MIN_EVENT_GAP_MS - Date.now();
+      if (wait > 0) timer = window.setTimeout(tick, wait);
+      else void tick();
+    };
     // Back at the screen after an away spell (the poll had slowed for it): check at once, then the normal pace.
     const onInput = () => {
       const away = Date.now() - lastInput >= 5 * MINUTE;
@@ -176,6 +230,7 @@ export function useBoardSync(boardId: number) {
     schedule();
     return () => {
       stopped = true;
+      kick.current = () => undefined;
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', wake);
       window.removeEventListener('focus', wake);

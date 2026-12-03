@@ -1,4 +1,4 @@
-import type {FieldError} from '../validation';
+import {hasUnstorableChars, UNSTORABLE_MESSAGE, type FieldError} from '../validation';
 
 /**
  * The shape of a Flow's `config` (docs/product/flows-api.md) and its PURE validation: no database here.
@@ -44,6 +44,7 @@ const bad = (errors: Errors, field: string, code: string, message: string): null
 
 export function parseName(v: unknown, errors: Errors): string | null {
   if (typeof v !== 'string' || !v.trim()) return bad(errors, 'name', 'required', 'Give the flow a name.');
+  if (hasUnstorableChars(v)) return bad(errors, 'name', 'invalid', UNSTORABLE_MESSAGE);
   const name = v.trim();
   if (name.length > MAX_NAME) return bad(errors, 'name', 'too_long', `Use at most ${MAX_NAME} characters.`);
   return name;
@@ -114,6 +115,7 @@ export function parseActions(v: unknown, errors: Errors): FlowAction[] | null {
       case 'comment': {
         const body = typeof a.body === 'string' ? a.body.trim() : '';
         if (!body) return void bad(errors, f('body'), 'required', 'Write the comment.');
+        if (hasUnstorableChars(body)) return void bad(errors, f('body'), 'invalid', UNSTORABLE_MESSAGE);
         if (body.length > MAX_COMMENT) return void bad(errors, f('body'), 'too_long', `Use at most ${MAX_COMMENT} characters.`);
         return void out.push({type: 'comment', body});
       }

@@ -133,6 +133,35 @@ describe.skipIf(!DATABASE_URL)('due reminders (integration, real Postgres)', () 
     expect((await run()).sent).toBe(1);
   });
 
+  it('600 cards of a read-only workspace never starve another workspace of its reminder (OPS-5)', async () => {
+    // Ann's workspace (lower ids, walked first) goes read-only with 600 more cards due tomorrow, Cat on each.
+    const lane = (await ann.get(`/site-api/boards/${board}`)).json.lanes[0].id as number;
+    await db.$executeRaw`
+      INSERT INTO cards (board_id, lane_id, workspace_id, title, position, due_date, updated_at)
+      SELECT ${board}::int, ${lane}::int, ${ws}::int, 'Frozen ' || g, lpad(g::text, 8, '0'), ${day(1)}::date, now() FROM generate_series(1, 600) g`;
+    await due(day(1));
+    await db.$executeRaw`
+      INSERT INTO card_members (card_id, user_id, workspace_id)
+      SELECT id, ${cat}::int, ${ws}::int FROM cards WHERE board_id = ${board}::int AND id <> ${card}::int`;
+    await db.workspace.update({where: {id: ws}, data: {plan: 'free', memberCount: 9999, graceUntil: new Date(Date.now() - 86_400_000)}});
+    forgetEntitlements(db, ws);
+    // Bob's workspace is fine: one card due tomorrow, Bob on it (created last: the highest ids).
+    const bobWs = (await db.workspace.findFirstOrThrow({where: {name: 'Beta'}, select: {id: true}})).id;
+    const bobBoard = (await bob.post(`/site-api/workspaces/${bobWs}/boards`, {name: 'Live', lanes: ['To do']})).json.board.id as number;
+    const bobLane = (await bob.get(`/site-api/boards/${bobBoard}`)).json.lanes[0].id as number;
+    const live = (await bob.post(`/site-api/lanes/${bobLane}/cards`, {title: 'Live'})).json.items[0].id as number;
+    await due(day(1), live);
+    await db.cardMember.create({data: {cardId: live, userId: bobId, workspaceId: bobWs}});
+    await db.notification.deleteMany();
+
+    const result = await run();
+    expect(result.sent).toBe(1);
+    expect(await bells(bobId)).toEqual([{cardId: live, actorId: null, boardId: bobBoard, workspaceId: bobWs}]);
+    expect(await bells(cat)).toEqual([]);
+    // The frozen cards were left out by the page query, not scanned and skipped one by one.
+    expect(result.scanned).toBe(1);
+  });
+
   it('forgets reminder keys a week after the due day', async () => {
     await db.dueReminder.create({data: {cardId: card, userId: cat, dueOn: day(-20)}});
     await db.dueReminder.create({data: {cardId: card, userId: annId, dueOn: day(-2)}});

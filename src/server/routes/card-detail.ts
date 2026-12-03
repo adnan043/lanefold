@@ -13,12 +13,13 @@ import {addWatcher, notifyWatchers} from '../card-watch';
 import {FIELD_LIMITS, FIELD_ORDER, fieldCols, fieldShape, valueCols, valueMap} from '../field-shapes';
 import {boardAccess, notFound, boardReachable} from '../workspaces';
 import {isEmoji} from './chat';
-import {HEX_RE, idOf, intField, invalid, likeEscape, objectOf, storedDiffers, textField, type FieldError} from '../validation';
+import {HEX_RE, idOf, intField, invalid, likeEscape, objectOf, queryText, storedDiffers, textField, type FieldError} from '../validation';
 import {afterResponse, notifyAfterResponse, type WithExecutionCtx} from '../after-response';
 import {cardWithAccess, workspaceReadOnly} from '../board-access-via';
 import {CARD_ESTIMATE} from '../../lib/rules';
 import {FILE_CEILING_BYTES, FILE_CEILING_LABEL} from '../../lib/file-limits';
 import {WRITE_TX} from './boards';
+import {lockNamed} from '../soft-limit';
 
 /**
  * Phase 2: everything inside a card. Mounted ONCE at `/` in `app.ts`.
@@ -118,7 +119,7 @@ export {bumpRev};
 export class Gone extends Error {}
 /** Thrown inside a transaction to roll it back (the board rev bump too) and answer with a named refusal. */
 class Abort extends Error {
-  constructor(readonly why: 'stale' | 'dates' | 'time') {
+  constructor(readonly why: 'stale' | 'dates' | 'time' | 'too_fast') {
     super(why);
   }
 }
@@ -246,7 +247,9 @@ export async function atomically<T>(db: PrismaClient, fn: (tx: Tx) => Promise<T>
 export type Parsed<T> = {ok: true; value: T} | {ok: false; errors: Record<string, FieldError>};
 export const body = <T>(parse: (v: Record<string, unknown>) => Parsed<T>) =>
   validator('json', (value, c) => {
-    const result = parse(objectOf(value) ?? {});
+    const v = objectOf(value);
+    if (!v) return invalid(c, {});
+    const result = parse(v);
     return result.ok ? result.value : invalid(c, result.errors);
   });
 
@@ -533,7 +536,7 @@ const coverBody = body(v => {
 
 const pageQuery = validator('query', value => ({
   before: typeof value.before === 'string' ? value.before : '',
-  q: typeof value.q === 'string' ? value.q.trim().slice(0, 80) : '',
+  q: queryText(value.q, 80),
 }));
 
 /* --------------------------------------------------------------- helpers */
@@ -1126,12 +1129,10 @@ export const cardDetailRoutes = new Hono()
       const [shownNames, reactions] = await Promise.all([namesOf(db, [userId, ...row.mentions.map(m => m.userId)]), commentReactions(db, [row.id], userId)]);
       return c.json({card: summary(card), rev: String(board.rev), comment: commentShape(row, shownNames, userId, reactions.get(row.id)), repeated: true}, 200);
     };
-    // Independent reads in ONE round trip: the rate limit (security.md A06: a bounded count on the
-    // (author_id, created_at) index), who of the mentioned may be mentioned, the names the answer shows
+    // Independent reads in ONE round trip: who of the mentioned may be mentioned, the names the answer shows
     // (read for every asked id, used only for the eligible ones; the validator caps the list), and a comment already
-    // made with this clientId (unique (card_id, client_id)).
-    const [recent, allowed, names, already] = await Promise.all([
-      db.comment.count({where: {authorId: userId, createdAt: {gte: new Date(Date.now() - 60_000)}}}),
+    // made with this clientId (unique (card_id, client_id)). The rate limit is decided in the write's transaction.
+    const [allowed, names, already] = await Promise.all([
       eligible(db, ctx, input.mentions),
       namesOf(db, [userId, ...input.mentions]),
       input.clientId === null
@@ -1142,13 +1143,21 @@ export const cardDetailRoutes = new Hono()
       const again = already.authorId === userId ? await repeat() : null;
       return again ?? c.json(problem('conflict', 'Send the comment again.'), 409);
     }
-    if (recent >= LIMITS.commentsPerMinute) return c.json(problem('rate_limited', 'Too many comments. Wait a moment and try again.'), 429);
     const mentioned = allowed.filter(id => id !== userId);
     // Only new rows before the board lock (the comment, its mentions, the watcher), then finishLate takes the lock for
     // the rev and the counter: a burst of comments on one board holds it for two statements each (API-4).
+    // The rate limit holds under a parallel burst (second audit API-4): FIRST, before any board lock, a lock per author
+    // (soft-limit.ts lockNamed) makes one person's comments take turns, then the bounded count on the
+    // (author_id, created_at) index (security.md A06) sees every comment the ones before committed. Others never wait on it.
     let out;
     try {
       out = await atomically(db, async tx => {
+        await lockNamed(tx, [`comment-by|${userId}`]);
+        const recent = await tx.comment.count({
+          where: {authorId: userId, createdAt: {gte: new Date(Date.now() - 60_000)}},
+          take: LIMITS.commentsPerMinute,
+        });
+        if (recent >= LIMITS.commentsPerMinute) throw new Abort('too_fast');
         const created = await tx.comment.create({
           data: {
             workspaceId: ctx.workspaceId,
@@ -1171,6 +1180,7 @@ export const cardDetailRoutes = new Hono()
       return (await repeat()) ?? c.json(problem('conflict', 'Send the comment again.'), 409);
     }
     if (!out) return notFound(c, 'card');
+    if ((out as unknown) === 'too_fast') return c.json(problem('rate_limited', 'Too many comments. Wait a moment and try again.'), 429);
     // After the answer, and never failing the request: who hears about it.
     await notifyAfterResponse(c, db, 'comment notifications', async () => {
       const [members, watchers] = await Promise.all([

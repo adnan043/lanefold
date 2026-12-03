@@ -1422,6 +1422,7 @@
   color: var(--ink);
   font: inherit;
   font-size: 0.9rem;
+  line-height: 1.25;
 }
 
 .search-input {
@@ -1449,6 +1450,8 @@
   color: var(--ink);
   font: inherit;
   font-size: 0.9rem;
+  /* `font: inherit` brings 1.6: with the padding that is 41px, not --control-h (FE-10). */
+  line-height: 1.25;
 }
 
 .search-input input:focus-visible,
@@ -2395,6 +2398,18 @@
 
 .screen-users .users-search .search-input {
   min-width: 0;
+}
+
+/* A toolbar field's visible label (the users search): a caption above it, the filters beside it aligned to the box. */
+.toolbar-label {
+  display: block;
+  margin-block-end: 0.25rem;
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+.screen-users .toolbar {
+  align-items: flex-end;
 }
 
 .screen-users .users-person {
@@ -3364,6 +3379,14 @@
 
 .screen-billing .billing-pad {
   padding: 1rem 1.25rem 1.25rem;
+}
+
+/* REQ-8: the alert address form under the alerts list. */
+.screen-billing .billing-alert-email {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+  max-width: 32rem;
 }
 
 .screen-billing .billing-list {

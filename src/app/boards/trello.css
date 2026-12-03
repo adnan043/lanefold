@@ -462,6 +462,17 @@
     block-size: 14px;
   }
 }
+/* FE-11: the pencil sits over the title row's inline end (right in LTR, left in RTL). Keep that strip free on a card
+   that has the pencil, always (not only on hover, so the title never reflows): the pencil (22px, 8px from the corner)
+   minus the card's 12px padding, plus a 2px gap; a touch screen's 28px pencil, always shown, needs 6px more. */
+.app-shell .lf-card:has(.lf-card-tools) .lf-card-top {
+  padding-inline-end: 20px;
+}
+@media (hover: none) {
+  .app-shell .lf-card:has(.lf-card-tools) .lf-card-top {
+    padding-inline-end: 26px;
+  }
+}
 /* While a card is held, no pencil on the others. */
 .app-shell .lf-lane[data-card-drag] .lf-card-tools .menu-trigger:not([aria-expanded='true']) {
   opacity: 0;

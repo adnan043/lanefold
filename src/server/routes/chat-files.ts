@@ -37,7 +37,8 @@ const TERMINAL_UPLOAD_CODES = new Set(['E_FILE_TYPE', 'E_FILE_EMPTY', 'E_FILE_TO
 class WorkspaceGone extends Error {}
 
 const uploadBody = validator('json', (value, c) => {
-  const v = objectOf(value) ?? {};
+  const v = objectOf(value);
+  if (!v) return invalid(c, {});
   const name = textField(v.name, 1, 200);
   if (!name.ok) return invalid(c, {name: name.error});
   const contentType = typeof v.contentType === 'string' ? v.contentType.toLowerCase().slice(0, 127) : '';

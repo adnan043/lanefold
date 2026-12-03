@@ -1,6 +1,6 @@
 {
   "name": "site-app",
-  "version": "0.10.28",
+  "version": "0.10.33",
   "private": true,
   "type": "module",
   "engines": {
@@ -11,13 +11,14 @@
     "build": "prisma generate && astro build",
     "preview": "astro preview",
     "test": "prisma generate && vitest run",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "prisma generate && astro sync && tsc --noEmit -p tsconfig.json",
     "studio": "prisma studio --browser none --port 5555",
     "platform": "node scripts/platform.mjs",
     "seed:demo": "node --env-file-if-exists=.env scripts/seed-demo.ts",
     "check": "npm run typecheck && npm test && npm run build",
     "setup": "node scripts/platform.mjs setup",
     "db:migrate": "prisma migrate deploy",
+    "db:lint": "node scripts/migration-lint.ts",
     "db:seed": "prisma db seed",
     "dev-admin": "node scripts/platform.mjs dev-admin"
   },
@@ -45,6 +46,7 @@
     "fractional-indexing": "4.0.0",
     "hono": "^4.13.18",
     "pg-types": "4.0.2",
+    "phoenix": "1.8.17",
     "postgres-array": "3.0.4",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
@@ -53,6 +55,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
+    "@types/phoenix": "1.6.8",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "prisma": "7.10.1",
@@ -67,6 +70,7 @@
     "fsevents": false
   },
   "overrides": {
-    "effect": "3.22.5"
+    "effect": "3.22.5",
+    "ws": "^8.23.0"
   }
 }

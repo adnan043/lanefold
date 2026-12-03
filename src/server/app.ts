@@ -1,6 +1,7 @@
-import {Hono} from 'hono';
+import {Hono, type Context} from 'hono';
 import {bodyLimit} from 'hono/body-limit';
 import {HTTPException} from 'hono/http-exception';
+import {TrieRouter} from 'hono/router/trie-router';
 import type {ContentfulStatusCode} from 'hono/utils/http-status';
 
 import {isPreview} from '../platform/api';
@@ -47,10 +48,15 @@ import {boardAccessRequestRoutes} from './routes/board-access-requests';
 import {flowRoutes} from './routes/flows';
 import {publicBoardRoutes} from './routes/public-board';
 import {emailUnsubscribeRoutes} from './routes/email-unsubscribe';
-import {resendWebhookRoutes} from './routes/resend-webhook';
+import {emailSetupRoutes, resendWebhookRoutes} from './routes/resend-webhook';
 import {accountExportRoutes} from './routes/account-export';
 import {userSearchRoutes} from './routes/user-search';
+import {realtimeRoutes} from './routes/realtime';
+import {liveEvents} from './live';
+import {restoreLedgerRoutes} from './routes/restore-ledger';
+import {adminUserIdGuard, ownNameGuard} from './upstream-guards';
 import {BoardGone} from './board-rev';
+import {jsonBodies} from './validation';
 import {notFound} from './workspaces';
 
 /**
@@ -105,10 +111,12 @@ async function databaseAnswers(): Promise<boolean> {
   return up;
 }
 
-/** The reason codes the account-deletion trigger raises (migration 20261103130000_account_deletion_cleanup). */
+/** The reason codes the account-deletion trigger raises (current: migration 20261203100700_account_deletion_guests_and_subscriptions). */
 const DELETE_BLOCKED = {
   last_workspace_owner: 'Make someone else an owner of your shared workspaces first.',
+  workspace_has_guests: 'Guests use the boards of a workspace that would be deleted with your account. Remove them from its boards first.',
   paid_workspace: 'Cancel the plan of your paid workspaces first.',
+  paying_subscription: 'Cancel the plans you pay for first.',
   workspace_needs_action: 'Delete or move the boards, cards, files and messages in your workspaces first.',
 } as const;
 type DeleteBlocked = keyof typeof DELETE_BLOCKED;
@@ -129,7 +137,7 @@ export function dbFailure(err: unknown): {busy: boolean; unreachable: boolean; b
   const kind = typeof cause.kind === 'string' ? cause.kind : '';
   const message = typeof e.message === 'string' ? e.message : '';
   const raised = typeof cause.originalMessage === 'string' ? cause.originalMessage : message;
-  const prefix = /\b(last_workspace_owner|paid_workspace|workspace_needs_action):/.exec(raised)?.[1] as DeleteBlocked | undefined;
+  const prefix = /\b(last_workspace_owner|workspace_has_guests|paid_workspace|paying_subscription|workspace_needs_action):/.exec(raised)?.[1] as DeleteBlocked | undefined;
   const blocked = prefix && (sqlState === 'P0001' || /\bP0001\b/.test(message)) ? prefix : null;
   const isPrisma = /^P\d{4}$/.test(code);
   const target = e.meta?.target;
@@ -162,6 +170,32 @@ export function redactPath(path: string): string {
     .join('/');
 }
 
+/** Which methods each route path answers, built once per isolate from the app's own routes (middleware excluded). */
+let routesByMethod: {router: TrieRouter<true>; methods: string[]} | null = null;
+
+/**
+ * No handler answered. A path that exists for other methods is a 405 with `Allow` (RFC 9110 §15.5.6), so a client can
+ * tell "wrong method" from "wrong URL" (API-7); anything else is the API's 404.
+ */
+function noRoute(c: Context): Response {
+  if (!routesByMethod) {
+    const router = new TrieRouter<true>();
+    const methods = new Set<string>();
+    for (const r of app.routes) {
+      if (r.method === 'ALL') continue;
+      router.add(r.method, r.path, true);
+      methods.add(r.method);
+    }
+    routesByMethod = {router, methods: [...methods]};
+  }
+  const {router, methods} = routesByMethod;
+  const allowed = methods.filter(m => router.match(m, c.req.path)[0].length > 0);
+  if (allowed.length === 0) return c.json(problem('not_found', 'No such Site API route.'), 404);
+  if (allowed.includes('GET')) allowed.push('HEAD');
+  c.header('Allow', allowed.sort().join(', '));
+  return c.json(problem('method_not_allowed', `This address answers ${allowed.join(', ')} only.`), 405);
+}
+
 export const app = new Hono()
   .basePath('/site-api')
   // The editor Preview only: auth cookies carried in headers (its gateway drops cookies).
@@ -177,11 +211,18 @@ export const app = new Hono()
   .route('/dev-files', devFileRoutes)
   // One-click unsubscribe (RFC 8058): mail providers post it from their servers with no cookie or CSRF token; its signed token is its authentication.
   .route('/', emailUnsubscribeRoutes)
+  // The realtime token (PERF-1): the platform's browser helper posts it with no CSRF header; `formCsrf` on the route
+  // (Fetch Metadata same-origin, or the token) stands in for `csrf`. It writes nothing.
+  .route('/', realtimeRoutes)
   .use(csrf)
   // No route here takes a big body; uploads never pass through the Worker.
   .use(bodyLimit({maxSize: 64 * 1024, onError: c => c.json(problem('too_large', 'That request is too large.'), 413)}))
+  // Every body after this point is JSON: any other type is a 415, never read as `{}` and filled with defaults (API-3).
+  .use(jsonBodies)
   // New catalogue codenames reach the `permissions` table (once per isolate; no migration).
   .use(syncPermissions(CATALOGUE))
+  // What a write changed (a board, a chat, someone's bell) is published to the browsers after the answer (PERF-1).
+  .use(liveEvents)
 
   // `ok` is false (503) when the database is configured but does not answer: an uptime monitor sees an outage (OPS-4).
   .get('/health', async c => {
@@ -210,9 +251,14 @@ export const app = new Hono()
     return c.json({viewer, roles: access.roles, abilities});
   })
 
+  // API-6: two inputs the managed routes answer with a 500, refused here first (upstream-guards.ts; reported upstream).
+  .use('/auth/me', ownNameGuard)
+  .use('/admin/users/:id', adminUserIdGuard)
+  .use('/admin/users/:id/*', adminUserIdGuard)
   .route('/auth', authRoutes(authSettings))
   .route('/admin', adminRoutes)
   .route('/site', siteRoutes)
+  .route('/', emailSetupRoutes)
   .route('/memberships', membershipRoutes)
   .route('/', boardRoutes)
   .route('/', laneActionRoutes)
@@ -238,6 +284,7 @@ export const app = new Hono()
   .route('/', searchRoutes)
   .route('/', savedFilterRoutes)
   .route('/', userSearchRoutes)
+  .route('/', restoreLedgerRoutes)
   .route('/', importExportRoutes)
   .route('/', accountPreflightRoutes)
   .route('/', accountExportRoutes)
@@ -249,7 +296,7 @@ export const app = new Hono()
   .route('/', flowRoutes)
   .route('/', publicBoardRoutes)
 
-  .notFound(c => c.json(problem('not_found', 'No such Site API route.'), 404))
+  .notFound(noRoute)
   .onError((err, c) => {
     const route = `${c.req.method} ${redactPath(c.req.path)}`;
     const ray = c.req.header('cf-ray');

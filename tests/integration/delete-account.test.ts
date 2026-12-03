@@ -288,6 +288,8 @@ describe.skipIf(!DATABASE_URL)('delete account cleanup (integration, real Postgr
         subscriptionId: 'sub_ann',
         priceKey: 'pro',
         status: 'active',
+        // Cancelled at period end: a plan that still renews blocks deletion (REQ-2, account-deletion-solo.test.ts).
+        accessEndsAt: new Date(Date.now() + 7 * 86_400_000),
         email: 'ann@example.test',
         userId: annId,
       },

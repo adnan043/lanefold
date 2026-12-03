@@ -149,7 +149,8 @@ const scopeField = (value: unknown): {ok: true; value: Scope | undefined} | {ok:
 };
 
 const createBody = validator('json', (value, c) => {
-  const v = objectOf(value) ?? {};
+  const v = objectOf(value);
+  if (!v) return invalid(c, {});
   const errors: Record<string, FieldError> = {};
   const name = textField(v.name, 1, NAME_MAX);
   if (!name.ok) errors.name = name.error;
@@ -162,7 +163,8 @@ const createBody = validator('json', (value, c) => {
 });
 
 const patchBody = validator('json', (value, c) => {
-  const v = objectOf(value) ?? {};
+  const v = objectOf(value);
+  if (!v) return invalid(c, {});
   const errors: Record<string, FieldError> = {};
   let name: string | undefined;
   if (v.name !== undefined) {

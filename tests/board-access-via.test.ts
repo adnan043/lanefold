@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 
 import type {PrismaClient} from '../src/generated/prisma/client';
-import {accessSelect, resolveAccess, workspaceReadOnly, type AccessRow} from '../src/server/board-access-via';
+import {accessSelect, boardReadable, resolveAccess, workspaceReadOnly, type AccessRow} from '../src/server/board-access-via';
 import {boardAccess} from '../src/server/workspaces';
 
 /**
@@ -63,6 +63,52 @@ describe('resolveAccess matches boardAccess', () => {
     expect(select.workspace.select).toHaveProperty('graceUntil', true);
     expect(select.boardMembers.where).toEqual({userId: ME});
     expect(select.workspace.select.members.where).toEqual({userId: ME});
+  });
+});
+
+/**
+ * A tiny evaluator for the Prisma `where` shapes boardReadable() uses (AND, OR, relation `some`, `not`, `in`, equality),
+ * on a board row with its relations as arrays: enough to check the filter against resolveAccess without a database.
+ */
+function matches(where: Record<string, unknown>, rowValue: Record<string, unknown>): boolean {
+  return Object.entries(where).every(([key, cond]) => {
+    if (key === 'AND') return (cond as Record<string, unknown>[]).every(w => matches(w, rowValue));
+    if (key === 'OR') return (cond as Record<string, unknown>[]).some(w => matches(w, rowValue));
+    const value = rowValue[key];
+    if (cond !== null && typeof cond === 'object' && !(cond instanceof Date)) {
+      const c = cond as Record<string, unknown>;
+      if ('some' in c) return (value as Record<string, unknown>[]).some(v => matches(c.some as Record<string, unknown>, v));
+      if ('not' in c) return value !== c.not;
+      if ('in' in c) return (c.in as unknown[]).includes(value);
+      return matches(c, value as Record<string, unknown>);
+    }
+    return value === cond;
+  });
+}
+
+describe('boardReadable (the export filter) matches resolveAccess', () => {
+  // Roles outside these sets cannot be stored (CHECK constraints on workspace_members.role and board_members.role).
+  const wsRoles = [null, 'viewer', 'member', 'admin', 'owner'];
+  const seats = [null, 'viewer', 'member', 'admin'];
+  const cases: {wsRole: string | null; seat: string | null; visibility: string; inboxOf: number | null}[] = [];
+  for (const wsRole of wsRoles)
+    for (const seat of seats)
+      for (const visibility of ['private', 'workspace', 'public'])
+        for (const inboxOf of [null, ME, OTHER]) cases.push({wsRole, seat, visibility, inboxOf});
+
+  it(`gives the same answer on all ${cases.length} combinations, and never on an archived workspace`, () => {
+    for (const k of cases) {
+      const expected = resolveAccess(row(k), ME) !== null;
+      for (const archivedAt of [null, new Date(0)]) {
+        const board = {
+          inboxOf: k.inboxOf,
+          visibility: k.visibility,
+          boardMembers: k.seat ? [{userId: ME, role: k.seat}, {userId: OTHER, role: 'admin'}] : [{userId: OTHER, role: 'admin'}],
+          workspace: {archivedAt, members: [{userId: OTHER, role: 'owner'}, ...(k.wsRole ? [{userId: ME, role: k.wsRole}] : [])]},
+        };
+        expect(matches(boardReadable(ME), board), JSON.stringify({...k, archivedAt})).toBe(archivedAt === null && expected);
+      }
+    }
   });
 });
 

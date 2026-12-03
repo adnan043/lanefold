@@ -3,9 +3,10 @@ import {Link} from '../nav';
 import {useEffect, useState} from 'react';
 
 import {useI18n, useT, type MessageKey} from '../../i18n';
-import {Badge, Button, buttonClass, Card, EmptyState, ErrorNote, IconButton, LoadingBlock, PageHeader, useToast} from '../../portal/ui';
+import {Badge, Button, buttonClass, Card, EmptyState, ErrorNote, IconButton, LoadingBlock, Notice, PageHeader, useToast} from '../../portal/ui';
 import {todayISO} from '../../portal/ui/date';
 import {call} from '../api';
+import {dueLabel} from '../due';
 import {useWriteCooldown} from '../write-cooldown';
 import {type DayCard, type DayGroup, type MyDayData, myDayQuery, shownGroup} from './queries';
 import phase3Css from '../phase3.css?url';
@@ -112,10 +113,14 @@ export function MyDay() {
     );
   }
   const items = query.data?.items ?? [];
+  // A wrong device clock: group by the server's day, the one the list was read for (FE-7).
+  const clockOff = query.data?.clockOff === true;
+  const groupDay = clockOff && query.data ? query.data.today : today;
   const many = new Set(items.map(i => i.workspaceId)).size > 1;
   return (
     <div className="app-page lf-my-day">
       {header}
+      {clockOff && <Notice tone="warning">{t('myDay.clockOff')}</Notice>}
       {items.length === 0 ? (
         <EmptyState
           icon="calendar"
@@ -130,7 +135,7 @@ export function MyDay() {
       ) : (
         <div className="lf-day">
           {GROUPS.map(group => {
-            const rows = items.filter(item => shownGroup(item, today, now) === group.id);
+            const rows = items.filter(item => shownGroup(item, groupDay, now) === group.id);
             if (rows.length === 0) return null;
             return (
               <Card key={group.id} title={t(group.title)}>
@@ -160,7 +165,7 @@ export function MyDay() {
                       )}
                       {card.dueDate && (
                         <Badge tone={group.id === 'overdue' && !card.completed ? 'danger' : 'neutral'} icon="clock">
-                          {card.dueAt ? formatDate(card.dueAt, {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}) : formatDay(card.dueDate)}
+                          {dueLabel(card, {formatDay, formatDate})}
                         </Badge>
                       )}
                       {card.completed && (

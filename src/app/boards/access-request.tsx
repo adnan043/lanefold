@@ -23,7 +23,8 @@ void loadStyles(accessRequestCss);
  * The admins' "Access requests" button shows only for those who may add people, when requests wait.
  */
 
-type MyRequest = {status: 'none' | 'pending' | 'member'};
+/** `needs_invite` (POST only): nothing was sent, the visitor has no way to this board (or it does not exist: the same answer). */
+type MyRequest = {status: 'none' | 'pending' | 'member' | 'needs_invite'};
 type RequestRow = {id: number; userId: number; name: string; guest: boolean; requestedAt: string};
 
 const myRequestQuery = (boardId: number) =>
@@ -52,14 +53,14 @@ export function RequestAccess({boardId, onGranted}: {boardId: number; onGranted:
   const {errorMessage} = useI18n();
   const me = useMe().data?.viewer;
   const queryClient = useQueryClient();
-  // Sent from this screen (202): stays "sent" here even when GET answers `none` (SEC-1: a request without a way in is
-  // not stored, and the answer never says so).
-  const [sent, setSent] = useState(false);
+  // The POST's answer on this screen: `needs_invite` (REQ-6: no way in, nothing was sent; the server answers the same
+  // for a board that does not exist) is said as it is, never as "sent". The GET then answers `none`.
+  const [answered, setAnswered] = useState<MyRequest['status'] | null>(null);
   // While a request waits, look again now and then: the board opens here once someone approves it.
-  const mine = useQuery({...myRequestQuery(boardId), refetchInterval: q => (sent || q.state.data?.status === 'pending' ? 60_000 : false)});
+  const mine = useQuery({...myRequestQuery(boardId), refetchInterval: q => (q.state.data?.status === 'pending' ? 60_000 : false)});
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
-  const status = mine.data?.status === 'none' && sent ? 'pending' : mine.data?.status;
+  const status = answered === 'needs_invite' && mine.data?.status === 'none' ? 'needs_invite' : mine.data?.status;
   // Let in meanwhile (approved, or added another way): load the board.
   useEffect(() => {
     if (status === 'member') onGranted();
@@ -71,9 +72,9 @@ export function RequestAccess({boardId, onGranted}: {boardId: number; onGranted:
       // The invite link or invite this tab was opened with, if any (the server checks it against this board).
       const token = boardToken();
       const out = await call<MyRequest>('POST', `/boards/${boardId}/access-request`, token ? {token} : {});
-      queryClient.setQueryData(myRequestQuery(boardId).queryKey, out);
+      setAnswered(out.status);
+      if (out.status !== 'needs_invite') queryClient.setQueryData(myRequestQuery(boardId).queryKey, out);
       if (out.status === 'member') onGranted();
-      else setSent(true);
     } catch (e) {
       setError(errorMessage(e as ApiError));
     } finally {
@@ -87,7 +88,9 @@ export function RequestAccess({boardId, onGranted}: {boardId: number; onGranted:
           <Icon name="lock" size={28} />
         </span>
         <h2 id="lf-access-title">{t('access.title')}</h2>
-        <p className="lf-access-body">{status === 'pending' ? t('access.sentBody') : t('access.body')}</p>
+        <p className="lf-access-body">
+          {status === 'pending' ? t('access.sentBody') : status === 'needs_invite' ? t('access.needsInvite') : t('access.body')}
+        </p>
         {me && (
           <div className="lf-access-who">
             <div className="lf-access-who-head">
@@ -110,6 +113,10 @@ export function RequestAccess({boardId, onGranted}: {boardId: number; onGranted:
         ) : status === 'pending' ? (
           <p className="lf-access-sent" role="status">
             <Icon name="check" size={16} /> {t('access.sent')}
+          </p>
+        ) : status === 'needs_invite' ? (
+          <p className="lf-access-note" role="status">
+            {t('access.needsInviteStatus')}
           </p>
         ) : (
           <>

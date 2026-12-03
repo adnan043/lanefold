@@ -528,6 +528,9 @@ model Workspace {
   enforceTheme     Boolean   @default(false) @map("enforce_theme")
   defaultLocale    String    @default("en") @map("default_locale") @db.VarChar(8)
   graceUntil       DateTime? @map("grace_until") @db.Timestamptz(3)
+  /// REQ-3: the in-app notice the running grace clock already sent (0 none, 1 started, 2 "read-only in 3 days");
+  /// back to 0 whenever the clock starts again or ends (entitlements.ts, grace-notices.ts).
+  graceNotice      Int       @default(0) @map("grace_notice") @db.SmallInt
   /// Set when the owner archives the workspace: hidden from every list, answers 404 to everyone (members too)
   /// until the owner restores it. Nothing is deleted.
   /// NOTE: the partial index `workspaces_archived_idx` (WHERE archived_at IS NOT NULL) exists ONLY in SQL
@@ -763,6 +766,30 @@ model BoardRemoval {
   @@map("board_removals")
 }
 
+/// REQ-8: a money event that needs a person (payments-hooks.ts): `refund_ambiguous` (a full refund that matches several
+/// running subscriptions, so none was cancelled) or `workspace_missing` (a payment for a workspace that no longer
+/// exists). Shown on /dashboard Billing (`site:billing:manage`) until marked resolved. Ids only: no email, no amount.
+/// `dedupe_key` makes a retried event a no-op. No foreign keys: an alert outlives its workspace.
+model BillingAlert {
+  id             Int       @id @default(autoincrement())
+  kind           String    @db.VarChar(32)
+  dedupeKey      String    @unique @map("dedupe_key") @db.VarChar(200)
+  workspaceId    Int?      @map("workspace_id")
+  subscriptionId String?   @map("subscription_id") @db.VarChar(128)
+  checkoutId     String?   @map("checkout_id") @db.VarChar(80)
+  priceKey       String?   @map("price_key") @db.VarChar(63)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastSeenAt     DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  resolvedAt     DateTime? @map("resolved_at") @db.Timestamptz(3)
+  /// When the alert's email to `app_settings.alert_email` was accepted (jobs/billing-alert-email.ts); null: not sent.
+  emailedAt      DateTime? @map("emailed_at") @db.Timestamptz(3)
+  /// Why that email did not go (`not_set_up`, `no_emails`, …), shown on /dashboard Billing; null once it went.
+  emailProblem   String?   @map("email_problem") @db.VarChar(32)
+
+  @@index([resolvedAt, id(sort: Desc)])
+  @@map("billing_alerts")
+}
+
 /// A signed-in person asking to be let onto a board they cannot open (a private board, or a board of a workspace they
 /// are not in). One row per person per board: a new request after a decline reuses it. Names only on read (join on
 /// users.id); the requester's address is never copied here. Approved by whoever may add people to the board.
@@ -788,6 +815,8 @@ model BoardAccessRequest {
   @@index([boardId, status, id(sort: Desc)])
   /// One person's requests in the last hour (the rate limit).
   @@index([userId, requestedAt])
+  /// The users -> decided_by SET NULL on account deletion (audit DATA-1).
+  @@index([decidedBy])
   /// NOTE: the foreign keys to users (user_id ON DELETE CASCADE, decided_by ON DELETE SET NULL) exist ONLY in SQL
   /// (migration 20261124100000), like the other user links. Delete any DROP CONSTRAINT for them from a later migration.
   @@map("board_access_requests")
@@ -927,6 +956,8 @@ model Card {
   @@index([dueDate, id])
   @@index([boardId, laneEnteredAt])
   @@index([createdBy])
+  /// The lanes -> cards cascade (audit DATA-1).
+  @@index([laneId])
   @@index([title(ops: raw("gin_trgm_ops"))], type: Gin, map: "cards_title_trgm_idx")
   @@index([descriptionMd(ops: raw("gin_trgm_ops"))], type: Gin, map: "cards_description_md_trgm_idx")
   @@map("cards")
@@ -1003,6 +1034,8 @@ model Label {
   cards CardLabel[]
 
   @@index([workspaceId, boardId, id])
+  /// The boards -> labels cascade (audit DATA-1).
+  @@index([boardId])
   @@map("labels")
 }
 
@@ -1031,6 +1064,8 @@ model Checklist {
   items ChecklistItem[]
 
   @@index([workspaceId, cardId, position, id])
+  /// The cards -> checklists cascade (audit DATA-1).
+  @@index([cardId])
   @@map("checklists")
 }
 
@@ -1159,6 +1194,8 @@ model Attachment {
   @@index([workspaceId, cardId, id])
   @@index([messageId, id])
   @@index([uploadedBy, createdAt])
+  /// The cards -> attachments cascade (audit DATA-1).
+  @@index([cardId])
   /// NOTE: the partial indexes `attachments_unready_idx` (WHERE ready = false, migration 20261113200300) and
   /// `attachments_unsent_idx` (uploaded_by, created_at WHERE card_id IS NULL AND message_id IS NULL AND file_id IS NOT
   /// NULL, migration 20261118150000) exist ONLY in SQL; Prisma cannot model them. Do not drop them.
@@ -1202,7 +1239,7 @@ model Notification {
   id             BigInt    @id @default(autoincrement())
   userId         Int       @map("user_id")
   workspaceId    Int       @map("workspace_id")
-  /// `assigned`, `mentioned`, `due_soon`, `comment`, `message_mention`, `digest` (the morning digest, inserted by its job only), and for followed cards `card_moved`, `card_due`, `card_done`, `card_member`.
+  /// `assigned`, `mentioned`, `due_soon`, `comment`, `message_mention`, `digest` (the morning digest, inserted by its job only), and for followed cards `card_moved`, `card_due`, `card_done`, `card_member`; `grace_started` / `grace_ending` (a workspace's owners and admins, grace-notices.ts).
   kind           String    @db.VarChar(20)
   actorId        Int?      @map("actor_id")
   boardId        Int?      @map("board_id")
@@ -1392,7 +1429,9 @@ model AppSettings {
   maintenanceMessage String   @default("") @map("maintenance_message") @db.VarChar(300)
   /// The brand colour the admin chose, `#rrggbb` (CHECK in the migration); null = the default green.
   brandColor         String?  @map("brand_color") @db.VarChar(7)
-  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// REQ-8: where billing alerts are emailed (saved on /dashboard Billing, `site:billing:manage`). Never cached or logged.
+  alertEmail         String?  @map("alert_email") @db.VarChar(254)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("app_settings")
 }
@@ -1448,6 +1487,8 @@ model CustomField {
   values  CardFieldValue[]
 
   @@index([workspaceId, boardId, id])
+  /// The boards -> custom_fields cascade (audit DATA-1).
+  @@index([boardId])
   @@map("custom_fields")
 }
 
@@ -1462,6 +1503,8 @@ model CustomFieldOption {
   values CardFieldValue[]
 
   @@index([workspaceId, fieldId, id])
+  /// The custom_fields -> options cascade (audit DATA-1).
+  @@index([fieldId])
   @@map("custom_field_options")
 }
 
@@ -1638,4 +1681,31 @@ model EmailSuppression {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@map("email_suppressions")
+}
+
+/// DATA-7: append-only list of account erasures and suppression-list changes, filled by triggers (migration
+/// 20261203220000_restore_ledger), so they can be put back after the database is restored from a backup
+/// (src/server/restore-ledger.ts, docs/product/RUNBOOK.md §3e). `erased`: user_id + user_created_at (both must match on
+/// replay); `suppressed`: email_hash + reason; `unsuppressed`: email_hash. No FK: an entry outlives its user row.
+model RestoreLedger {
+  id            BigInt    @id @default(autoincrement())
+  kind          String    @db.VarChar(16)
+  userId        Int?      @map("user_id")
+  userCreatedAt DateTime? @map("user_created_at") @db.Timestamp(3)
+  emailHash     String?   @map("email_hash") @db.VarChar(64)
+  reason        String?   @db.VarChar(16)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("restore_ledger")
+}
+
+/// OPS-3: named random keys the app makes on first use and keeps (src/server/email-key.ts): the key of the
+/// email-suppression hashes and the unsubscribe links, so rotating `JWT_SECRET` changes neither. Never sent to the
+/// browser or logged.
+model AppSecret {
+  name      String   @id @db.VarChar(40)
+  value     String   @db.VarChar(128)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("app_secrets")
 }

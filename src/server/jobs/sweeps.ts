@@ -2,11 +2,17 @@ import {Prisma, type PrismaClient} from '../../generated/prisma/client';
 import {audit} from '../../platform/auth';
 import {config} from '../../platform/config';
 import {forgetEntitlements, startGraceForWorkspaces} from '../entitlements';
-import {cutoff, DEFAULT_RETENTION, DELETE_BATCH, keepDays, MAX_DELETE_BATCHES, MAX_PAGES, nextCursor, PAGE_SIZE} from './logic';
+import {sweepGraceNotices} from '../grace-notices';
+import {plansOnSale} from '../plans-on-sale';
+import {cutoff, DEFAULT_RETENTION, DELETE_BATCH, keepDays, MAX_PAGES, nextCursor, PAGE_SIZE} from './logic';
 
 const UPLOAD_BATCH = 25;
-/** A bigger plan than `p` can be bought (entitlements.ts UPGRADABLE, the same rule): grace only applies then (REQ-8). */
-const UPGRADABLE = Prisma.sql`EXISTS (SELECT 1 FROM plan_limits u WHERE u.rank > p.rank AND u.price_key_monthly <> '')`;
+/**
+ * A bigger plan than `p` can be bought (entitlements.ts upgradableSql, the same rule): grace only applies then (REQ-8),
+ * and never while the live site takes only test payments (REQ-1, `onSale`).
+ */
+const upgradableSql = (onSale: boolean) =>
+  Prisma.sql`(${onSale}::boolean AND EXISTS (SELECT 1 FROM plan_limits u WHERE u.rank > p.rank AND u.price_key_monthly <> ''))`;
 const UPLOAD_BATCHES = 4;
 /** Rows per delete for sign-in housekeeping (small rows on their own time index). */
 const SESSION_BATCH = 5000;
@@ -83,10 +89,14 @@ export async function sweepEndedMemberships(db: PrismaClient): Promise<{moved: n
   return {moved};
 }
 
-/** Daily: start the grace clock for workspaces now over their limits, drop it for those back under. */
-export async function sweepGrace(db: PrismaClient): Promise<{checked: number}> {
+/**
+ * Daily: start the grace clock for workspaces now over their limits, drop it for those back under; then send the grace
+ * notices still owed and the "read-only in 3 days" reminders (REQ-3, grace-notices.ts).
+ */
+export async function sweepGrace(db: PrismaClient): Promise<{checked: number; started: number; ending: number}> {
   let cursor = 0;
   let checked = 0;
+  const UPGRADABLE = upgradableSql(await plansOnSale());
   for (let page = 0; page < MAX_PAGES; page++) {
     const rows = await db.$queryRaw<{id: number}[]>`
       SELECT w.id
@@ -110,7 +120,8 @@ export async function sweepGrace(db: PrismaClient): Promise<{checked: number}> {
     if (next === null) break;
     cursor = next;
   }
-  return {checked};
+  const notices = await sweepGraceNotices(db);
+  return {checked, ...notices};
 }
 
 /**
@@ -126,16 +137,45 @@ export async function sweepGrace(db: PrismaClient): Promise<{checked: number}> {
  */
 export const HISTORY_RETENTION = {activityDays: null, auditDays: 365, boardExitDays: 30} as const;
 
+
 /**
- * Deletes rows older than `before` from one history table, oldest first, at most MAX_DELETE_BATCHES × DELETE_BATCH a
- * run (the rest goes on the next run). These tables have no `created_at` index; ids grow with time, so it finds the
- * first row young enough to keep (a primary-key walk past only rows this run deletes) and deletes below that id.
+ * Time one `old-data-cleanup` run may spend deleting (DATA-3). The platform stops a run at 60 s; a batch is one short
+ * statement, so the last one started just before the budget ends well inside the limit.
  */
-async function purgeOlderThan(
-  table: 'activity' | 'audit_events' | 'card_board_exits',
-  db: PrismaClient,
-  before: Date,
-): Promise<number> {
+export const CLEANUP_BUDGET_MS = 40_000;
+
+/**
+ * One purge: `step()` deletes ONE batch and says how many rows went; a batch shorter than `size` means the table is
+ * clean. Every batch locks its rows with `FOR UPDATE SKIP LOCKED`, so two runs at once (an overlap, a retry, the auth
+ * core's own sign-in sweep on refresh_tokens) take different rows: no row is counted twice, nobody waits, no deadlock.
+ */
+type Purge = {size: number; step: () => Promise<number>};
+
+/**
+ * Runs the purges round-robin, one batch each in turn, until every one came back short or the budget is spent. Not a
+ * fixed number of batches (DATA-3: that let the tables grow faster than a daily run could empty them), and not one
+ * table after the other (a large backlog in one table must not starve the others of the budget).
+ */
+export async function drainPurges(purges: Purge[], deadline: number, clock: () => number = Date.now): Promise<number[]> {
+  const deleted = purges.map(() => 0);
+  const open = new Set(purges.map((_, i) => i));
+  while (open.size > 0 && clock() < deadline) {
+    for (const i of [...open]) {
+      if (clock() >= deadline) break;
+      const n = await purges[i]!.step();
+      deleted[i] += n;
+      if (n < purges[i]!.size) open.delete(i);
+    }
+  }
+  return deleted;
+}
+
+/**
+ * A purge of rows older than `before` from one history table, oldest first. These tables have no `created_at` index;
+ * ids grow with time, so it finds the first row young enough to keep (a primary-key walk past only rows this run
+ * deletes) and deletes below that id, resuming past the last id deleted.
+ */
+function historyPurge(table: 'activity' | 'audit_events' | 'card_board_exits', db: PrismaClient, before: Date): Purge {
   // Fixed statements per table (never a table name built from input).
   const firstKept = (): Promise<{id: bigint}[]> =>
     table === 'activity'
@@ -143,105 +183,55 @@ async function purgeOlderThan(
       : table === 'audit_events'
         ? db.$queryRaw`SELECT id FROM audit_events WHERE created_at >= ${before} ORDER BY id LIMIT 1`
         : db.$queryRaw`SELECT id FROM card_board_exits WHERE created_at >= ${before} ORDER BY id LIMIT 1`;
-  const [keep] = await firstKept();
-  const below = keep ? Prisma.sql`AND id < ${keep.id}` : Prisma.empty;
-  const batch = (after: bigint): Promise<{id: bigint}[]> =>
+  let below: Prisma.Sql | null = null;
+  let after = 0n;
+  const batch = (cut: Prisma.Sql): Promise<{id: bigint}[]> =>
     table === 'activity'
       ? db.$queryRaw`
-          WITH batch AS (SELECT id FROM activity WHERE id > ${after} AND created_at < ${before} ${below} ORDER BY id LIMIT ${DELETE_BATCH})
+          WITH batch AS (SELECT id FROM activity WHERE id > ${after} AND created_at < ${before} ${cut} ORDER BY id LIMIT ${DELETE_BATCH} FOR UPDATE SKIP LOCKED)
           DELETE FROM activity WHERE id IN (SELECT id FROM batch) RETURNING id`
       : table === 'audit_events'
         ? db.$queryRaw`
-          WITH batch AS (SELECT id FROM audit_events WHERE id > ${after} AND created_at < ${before} ${below} ORDER BY id LIMIT ${DELETE_BATCH})
+          WITH batch AS (SELECT id FROM audit_events WHERE id > ${after} AND created_at < ${before} ${cut} ORDER BY id LIMIT ${DELETE_BATCH} FOR UPDATE SKIP LOCKED)
           DELETE FROM audit_events WHERE id IN (SELECT id FROM batch) RETURNING id`
         : db.$queryRaw`
-          WITH batch AS (SELECT id FROM card_board_exits WHERE id > ${after} AND created_at < ${before} ${below} ORDER BY id LIMIT ${DELETE_BATCH})
+          WITH batch AS (SELECT id FROM card_board_exits WHERE id > ${after} AND created_at < ${before} ${cut} ORDER BY id LIMIT ${DELETE_BATCH} FOR UPDATE SKIP LOCKED)
           DELETE FROM card_board_exits WHERE id IN (SELECT id FROM batch) RETURNING id`;
-  let deleted = 0;
-  let after = 0n;
-  for (let i = 0; i < MAX_DELETE_BATCHES; i++) {
-    const rows = await batch(after);
-    deleted += rows.length;
-    for (const row of rows) if (row.id > after) after = row.id;
-    if (rows.length < DELETE_BATCH) break;
-  }
-  return deleted;
+  return {
+    size: DELETE_BATCH,
+    step: async () => {
+      if (below === null) {
+        const [keep] = await firstKept();
+        below = keep ? Prisma.sql`AND id < ${keep.id}` : Prisma.empty;
+      }
+      const rows = await batch(below);
+      for (const row of rows) if (row.id > after) after = row.id;
+      return rows.length;
+    },
+  };
 }
 
-/** Daily: delete old expired/used invites, expired/revoked join links, old read and very old unread notifications and abandoned uploads, in bounded batches. */
+export type CleanupOptions = {budgetMs?: number; clock?: () => number};
+
+/**
+ * Hourly (DATA-3; it was daily with a fixed 20 batches per table): delete old expired/used invites, expired/revoked join
+ * links, old read and very old unread notifications, abandoned uploads, expired sign-in rows and old history rows. Each
+ * table is emptied of what is past its retention (privacy page) in batches until a batch comes back short, within
+ * CLEANUP_BUDGET_MS; whatever is left goes on the next run. Safe to repeat and to overlap (SKIP LOCKED batches).
+ */
 export async function cleanupOld(
   db: PrismaClient,
   data: unknown,
   now = Date.now(),
+  options: CleanupOptions = {},
 ): Promise<{invites: number; joinLinks: number; notifications: number; uploads: number; sessions: number; activity: number; audit: number; boardExits: number}> {
+  const clock = options.clock ?? Date.now;
+  const deadline = clock() + (options.budgetMs ?? CLEANUP_BUDGET_MS);
   const d = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
   const inviteBefore = cutoff(now, keepDays(d.inviteDays, DEFAULT_RETENTION.inviteDays));
   const notifBefore = cutoff(now, keepDays(d.notificationDays, DEFAULT_RETENTION.notificationDays));
   const unreadBefore = cutoff(now, keepDays(d.unreadNotificationDays, DEFAULT_RETENTION.unreadNotificationDays));
-  let invites = 0;
-  let joinLinks = 0;
-  let notifications = 0;
   let uploads = 0;
-
-  let cursor = 0;
-  for (let i = 0; i < MAX_DELETE_BATCHES; i++) {
-    const rows = await db.$queryRaw<{id: number}[]>`
-      WITH batch AS (
-        SELECT id FROM workspace_invites
-        WHERE id > ${cursor} AND (expires_at < ${inviteBefore} OR used_at < ${inviteBefore})
-        ORDER BY id LIMIT ${DELETE_BATCH})
-      DELETE FROM workspace_invites WHERE id IN (SELECT id FROM batch) RETURNING id`;
-    invites += rows.length;
-    if (rows.length < DELETE_BATCH) break;
-    cursor = Math.max(...rows.map(r => r.id));
-  }
-
-  cursor = 0;
-  for (let i = 0; i < MAX_DELETE_BATCHES; i++) {
-    const rows = await db.$queryRaw<{id: number}[]>`
-      WITH batch AS (
-        SELECT id FROM workspace_join_links
-        WHERE id > ${cursor} AND (expires_at < ${inviteBefore} OR revoked_at < ${inviteBefore})
-        ORDER BY id LIMIT ${DELETE_BATCH})
-      DELETE FROM workspace_join_links WHERE id IN (SELECT id FROM batch) RETURNING id`;
-    joinLinks += rows.length;
-    if (rows.length < DELETE_BATCH) break;
-    cursor = Math.max(...rows.map(r => r.id));
-  }
-
-  // Oldest read rows first on notifications_read_at_idx: each batch reads only rows it deletes (deleted rows are gone,
-  // so no cursor), instead of walking the table by id and skipping unread rows.
-  for (let i = 0; i < MAX_DELETE_BATCHES; i++) {
-    const rows = await db.$queryRaw<{id: bigint}[]>`
-      WITH batch AS (
-        SELECT id FROM notifications
-        WHERE read_at < ${notifBefore}
-        ORDER BY read_at LIMIT ${DELETE_BATCH})
-      DELETE FROM notifications WHERE id IN (SELECT id FROM batch) RETURNING id`;
-    notifications += rows.length;
-    if (rows.length < DELETE_BATCH) break;
-  }
-
-  // Very old UNREAD rows (never opened). No index on created_at: ids grow with time, so find the first row young enough
-  // to keep (a primary-key walk past only the rows this sweep deletes), then delete below that id in batches, oldest
-  // first. Bounded like the read rows; what is left goes on the next run.
-  const [keep] = await db.$queryRaw<{id: bigint}[]>`
-    SELECT id FROM notifications WHERE created_at >= ${unreadBefore} ORDER BY id LIMIT 1`;
-  // A plain `id < $1` (no `$1 IS NULL OR …`): a generic plan would not use the primary-key range through an OR.
-  const below = keep ? Prisma.sql`AND id < ${keep.id}` : Prisma.empty;
-  // `after`: each batch resumes past the last id deleted, never re-walks from the oldest row (or its dead index entries).
-  let after = 0n;
-  for (let i = 0; i < MAX_DELETE_BATCHES; i++) {
-    const rows = await db.$queryRaw<{id: bigint}[]>`
-      WITH batch AS (
-        SELECT id FROM notifications
-        WHERE id > ${after} AND read_at IS NULL AND created_at < ${unreadBefore} ${below}
-        ORDER BY id LIMIT ${DELETE_BATCH})
-      DELETE FROM notifications WHERE id IN (SELECT id FROM batch) RETURNING id`;
-    notifications += rows.length;
-    for (const row of rows) if (row.id > after) after = row.id;
-    if (rows.length < DELETE_BATCH) break;
-  }
 
   // Abandoned uploads: a row created at step 1 (files.md) that was never confirmed, older than an hour (the upload route only counts the last hour). The stored
   // file goes first through the platform; a row stays for the next run when the platform could not delete it.
@@ -295,34 +285,108 @@ export async function cleanupOld(
     uploads += deleted.length;
     if (deleted.length < UPLOAD_BATCH) break;
   }
+
+  // Keyset purges by id: each batch resumes past the last id it deleted (rows another run holds are skipped, and that
+  // run deletes them).
+  let inviteAfter = 0;
+  const invitesPurge: Purge = {
+    size: DELETE_BATCH,
+    step: async () => {
+      const rows = await db.$queryRaw<{id: number}[]>`
+        WITH batch AS (
+          SELECT id FROM workspace_invites
+          WHERE id > ${inviteAfter} AND (expires_at < ${inviteBefore} OR used_at < ${inviteBefore})
+          ORDER BY id LIMIT ${DELETE_BATCH} FOR UPDATE SKIP LOCKED)
+        DELETE FROM workspace_invites WHERE id IN (SELECT id FROM batch) RETURNING id`;
+      for (const r of rows) if (r.id > inviteAfter) inviteAfter = r.id;
+      return rows.length;
+    },
+  };
+  let linkAfter = 0;
+  const joinLinksPurge: Purge = {
+    size: DELETE_BATCH,
+    step: async () => {
+      const rows = await db.$queryRaw<{id: number}[]>`
+        WITH batch AS (
+          SELECT id FROM workspace_join_links
+          WHERE id > ${linkAfter} AND (expires_at < ${inviteBefore} OR revoked_at < ${inviteBefore})
+          ORDER BY id LIMIT ${DELETE_BATCH} FOR UPDATE SKIP LOCKED)
+        DELETE FROM workspace_join_links WHERE id IN (SELECT id FROM batch) RETURNING id`;
+      for (const r of rows) if (r.id > linkAfter) linkAfter = r.id;
+      return rows.length;
+    },
+  };
+  // Oldest read rows first on notifications_read_at_idx: each batch reads only rows it deletes (deleted rows are gone,
+  // so no cursor), instead of walking the table by id and skipping unread rows.
+  const readPurge: Purge = {
+    size: DELETE_BATCH,
+    step: async () =>
+      (
+        await db.$queryRaw<{id: bigint}[]>`
+          WITH batch AS (
+            SELECT id FROM notifications
+            WHERE read_at < ${notifBefore}
+            ORDER BY read_at LIMIT ${DELETE_BATCH} FOR UPDATE SKIP LOCKED)
+          DELETE FROM notifications WHERE id IN (SELECT id FROM batch) RETURNING id`
+      ).length,
+  };
+  // Very old UNREAD rows (never opened). No index on created_at: ids grow with time, so find the first row young enough
+  // to keep (a primary-key walk past only the rows this sweep deletes), then delete below that id in batches, oldest
+  // first. A plain `id < $1` (no `$1 IS NULL OR …`): a generic plan would not use the primary-key range through an OR.
+  // `after`: each batch resumes past the last id deleted, never re-walks from the oldest row (or its dead index entries).
+  let unreadBelow: Prisma.Sql | null = null;
+  let unreadAfter = 0n;
+  const unreadPurge: Purge = {
+    size: DELETE_BATCH,
+    step: async () => {
+      if (unreadBelow === null) {
+        const [keep] = await db.$queryRaw<{id: bigint}[]>`
+          SELECT id FROM notifications WHERE created_at >= ${unreadBefore} ORDER BY id LIMIT 1`;
+        unreadBelow = keep ? Prisma.sql`AND id < ${keep.id}` : Prisma.empty;
+      }
+      const rows = await db.$queryRaw<{id: bigint}[]>`
+        WITH batch AS (
+          SELECT id FROM notifications
+          WHERE id > ${unreadAfter} AND read_at IS NULL AND created_at < ${unreadBefore} ${unreadBelow}
+          ORDER BY id LIMIT ${DELETE_BATCH} FOR UPDATE SKIP LOCKED)
+        DELETE FROM notifications WHERE id IN (SELECT id FROM batch) RETURNING id`;
+      for (const row of rows) if (row.id > unreadAfter) unreadAfter = row.id;
+      return rows.length;
+    },
+  };
   // Sign-in rows. The auth core sweeps these only now and then from sign-in routes (500 rows at a time), while every
-  // token refresh adds a row: without this daily pass the table and its indexes grow without end. Same retention as
+  // token refresh adds a row: without this pass the table and its indexes grow without end. Same retention as
   // the core's own sweep (src/platform/auth/store.ts): refresh tokens a week past expiry, login attempts after a day.
   // Used rows of a LIVE family are kept (they expire later), so reuse detection still sees them.
-  let sessions = 0;
   const tokenBefore = new Date(now - 7 * 86_400_000);
-  for (let i = 0; i < MAX_DELETE_BATCHES; i++) {
-    const n = await db.$executeRaw`
+  const tokensPurge: Purge = {
+    size: SESSION_BATCH,
+    step: () => db.$executeRaw`
       DELETE FROM refresh_tokens WHERE id IN (
-        SELECT id FROM refresh_tokens WHERE expires_at < ${tokenBefore} ORDER BY expires_at LIMIT ${SESSION_BATCH})`;
-    sessions += n;
-    if (n < SESSION_BATCH) break;
-  }
+        SELECT id FROM refresh_tokens WHERE expires_at < ${tokenBefore} ORDER BY expires_at LIMIT ${SESSION_BATCH} FOR UPDATE SKIP LOCKED)`,
+  };
   const attemptBefore = new Date(now - 86_400_000);
-  for (let i = 0; i < MAX_DELETE_BATCHES; i++) {
-    const n = await db.$executeRaw`
+  const attemptsPurge: Purge = {
+    size: SESSION_BATCH,
+    step: () => db.$executeRaw`
       DELETE FROM login_attempts WHERE id IN (
-        SELECT id FROM login_attempts WHERE created_at < ${attemptBefore} ORDER BY created_at LIMIT ${SESSION_BATCH})`;
-    if (n < SESSION_BATCH) break;
-  }
-  // History tables (HISTORY_RETENTION), each bounded like the rest.
-  // Card activity is kept for the life of its board (HISTORY_RETENTION.activityDays is null) unless the job data sets
-  // a period: only a valid number turns the purge on.
-  const activity =
-    typeof d.activityDays === 'number' && Number.isFinite(d.activityDays) && d.activityDays > 0
-      ? await purgeOlderThan('activity', db, cutoff(now, keepDays(d.activityDays, 400)))
-      : 0;
-  const auditRows = await purgeOlderThan('audit_events', db, cutoff(now, keepDays(d.auditDays, HISTORY_RETENTION.auditDays)));
-  const boardExits = await purgeOlderThan('card_board_exits', db, cutoff(now, keepDays(d.boardExitDays, HISTORY_RETENTION.boardExitDays)));
-  return {invites, joinLinks, notifications, uploads, sessions, activity, audit: auditRows, boardExits};
+        SELECT id FROM login_attempts WHERE created_at < ${attemptBefore} ORDER BY created_at LIMIT ${SESSION_BATCH} FOR UPDATE SKIP LOCKED)`,
+  };
+  // History tables (HISTORY_RETENTION). Card activity is kept for the life of its board (HISTORY_RETENTION.activityDays
+  // is null) unless the job data sets a period: only a valid number turns the purge on.
+  const activityOn = typeof d.activityDays === 'number' && Number.isFinite(d.activityDays) && d.activityDays > 0;
+  const none: Purge = {size: 1, step: async () => 0};
+  const purges = [
+    invitesPurge,
+    joinLinksPurge,
+    readPurge,
+    unreadPurge,
+    tokensPurge,
+    attemptsPurge,
+    activityOn ? historyPurge('activity', db, cutoff(now, keepDays(d.activityDays, 400))) : none,
+    historyPurge('audit_events', db, cutoff(now, keepDays(d.auditDays, HISTORY_RETENTION.auditDays))),
+    historyPurge('card_board_exits', db, cutoff(now, keepDays(d.boardExitDays, HISTORY_RETENTION.boardExitDays))),
+  ];
+  const [invites, joinLinks, read, unread, sessions, , activity, auditRows, boardExits] = await drainPurges(purges, deadline, clock);
+  return {invites: invites!, joinLinks: joinLinks!, notifications: read! + unread!, uploads, sessions: sessions!, activity: activity!, audit: auditRows!, boardExits: boardExits!};
 }

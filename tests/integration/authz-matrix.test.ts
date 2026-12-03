@@ -191,7 +191,6 @@ const TABLE: Row[] = [
   row('PATCH /labels/:id', 'resource', {path: r => `/labels/${r.label}`, body: () => ({name: 'x'}), min: 'member', priv: true}),
   row('DELETE /labels/:id', 'resource', {path: r => `/labels/${r.label}`, min: 'member', priv: true}),
   // ---- card-fields.ts: custom fields and copy ----------------------------------------------
-  row('GET /boards/:id/field-values', 'resource', {path: r => `/boards/${r.board}/field-values`, priv: true}),
   row('POST /boards/:id/fields', 'resource', {path: r => `/boards/${r.board}/fields`, body: () => ({name: 'ZQXF', type: 'text'}), min: 'member', priv: true}),
   row('PUT /boards/:id/fields/order', 'resource', {path: r => `/boards/${r.board}/fields/order`, body: r => ({ids: [Number(r.field)]}), min: 'member', priv: true}),
   row('PATCH /fields/:id', 'resource', {path: r => `/fields/${r.field}`, body: () => ({name: 'ZQXF2'}), min: 'member', priv: true}),
@@ -258,6 +257,8 @@ const TABLE: Row[] = [
 
   // ---- chat.ts / chat-extras.ts ------------------------------------------------------------
   row('GET /chat/pulse', 'self'),
+  // ---- realtime.ts (PERF-1): the person's own token; what it grants is tested in live-capacity.test.ts ----
+  row('POST /realtime/token', 'self', {path: () => '/realtime/token', body: () => ({})}),
   row('GET /workspaces/:id/conversations', 'resource', {path: r => `/workspaces/${r.ws}/conversations`}),
   row('POST /workspaces/:id/conversations', 'resource', {path: r => `/workspaces/${r.ws}/conversations`, body: () => ({kind: 'channel', name: 'x'}), min: 'member'}),
   row('GET /boards/:id/conversation', 'resource', {path: r => `/boards/${r.board}/conversation`, priv: true}),
@@ -308,6 +309,19 @@ const TABLE: Row[] = [
     lenient: true,
   }),
   row('GET /billing/workspaces', 'perm', {path: () => '/billing/workspaces'}),
+  // REQ-8: billing alerts are the site owners' (site:billing:manage); nothing in them names a person.
+  row('GET /billing/alerts', 'perm', {path: () => '/billing/alerts'}),
+  row('POST /billing/alerts/:id/resolve', 'perm', {path: () => '/billing/alerts/999999/resolve', body: () => ({})}),
+  // REQ-8 follow-up: where alerts are emailed (site:billing:manage); the address only to those who may set it.
+  row('GET /billing/alert-email', 'perm', {path: () => '/billing/alert-email'}),
+  row('PUT /billing/alert-email', 'perm', {path: () => '/billing/alert-email', body: () => ({email: ''})}),
+  // DATA-7: the restore ledger (site:restore:manage, owners only): ids, creation times and address hashes, no names.
+  row('GET /restore-ledger', 'perm', {path: () => '/restore-ledger'}),
+  row('POST /restore-ledger/replay', 'perm', {
+    path: () => '/restore-ledger/replay',
+    body: () => ({format: 'lanefold-restore-ledger', version: 1, keyCheck: '', entries: [{k: 'unsuppressed', h: 'f'.repeat(64)}]}),
+    note: 'a file with no account in it: applying it changes nothing',
+  }),
 
   // ---- members.ts --------------------------------------------------------------------------
   row('GET /workspaces/:id/members', 'resource', {path: r => `/workspaces/${r.ws}/members`}),
@@ -330,6 +344,7 @@ const TABLE: Row[] = [
 
   // ---- workspace-settings.ts ---------------------------------------------------------------
   row('PATCH /workspaces/:id', 'resource', {path: r => `/workspaces/${r.ws}`, body: () => ({name: 'x'}), min: 'admin'}),
+  row('GET /workspaces/:id/transfer-candidates', 'resource', {path: r => `/workspaces/${r.ws}/transfer-candidates`, min: 'owner'}),
   row('POST /workspaces/:id/transfer', 'resource', {path: r => `/workspaces/${r.ws}/transfer`, body: (_r, f) => ({userId: f.u.nick}), min: 'owner'}),
   // A wrong confirmName: the owner gets 422 and nothing is archived, so later rows keep their fixtures.
   row('POST /workspaces/:id/archive', 'resource', {path: r => `/workspaces/${r.ws}/archive`, body: () => ({confirmName: 'zqx-not-the-name'}), min: 'owner', lenient: true}),
@@ -402,8 +417,10 @@ const TABLE: Row[] = [
   row('PATCH /morning-digest', 'self', {path: () => '/morning-digest', body: () => ({hour: null})}),
   // ---- audit fixes 2026-11-30 --------------------------------------------------------------
   row('GET /account/export', 'self'),
+  row('GET /account/export/more', 'self', {path: () => '/account/export/more?list=comments&before=2147483647', note: 'PRIV-1: the next page of one of your own lists'}),
   row('GET /email/unsubscribe', 'public', {path: () => '/email/unsubscribe?t=x_not_a_token', note: 'the signed token is the capability; a bad one answers 404'}),
   row('POST /email/unsubscribe', 'public', {path: () => '/email/unsubscribe?t=x_not_a_token', note: 'one-click (RFC 8058), no sign-in; a bad token answers 404'}),
+  row('GET /email/setup', 'perm', {path: () => '/email/setup', note: 'site owners: whether the bounce webhook secret is added, a boolean only'}),
   row('POST /email/resend-webhook', 'public', {path: () => '/email/resend-webhook', note: 'server to server, Svix-signed with an owner secret; 404 without the secret, 401 for a bad signature'}),
   row('POST /workspaces/:id/billing/end-now', 'resource', {path: r => `/workspaces/${r.ws}/billing/end-now`, body: () => ({}), min: 'owner'}),
 
@@ -648,7 +665,15 @@ describe.skipIf(!DATABASE_URL)('authz matrix (integration, real Postgres)', () =
 
   /** One request; records every violation of the "no secrets, no foreign data" rules in `problems`. */
   async function hit(problems: string[], who: Actor, method: string, path: string, body?: unknown) {
-    const res = await who.b.request(method, `/site-api${path}`, BODY_FOR_SIGNED_OUT.has(method) ? (body ?? {}) : undefined);
+    const send = () => who.b.request(method, `/site-api${path}`, BODY_FOR_SIGNED_OUT.has(method) ? (body ?? {}) : undefined);
+    let res = await send();
+    // BASE-1: 503 `busy` is the app's documented answer to a contended database (the client retries it once): the
+    // same here, after a short random pause, so a suite sharing Postgres with other load is not red for it. A second
+    // 503 still fails the row (via the status check of the caller).
+    if (res.status === 503 && res.json?.error === 'busy') {
+      await new Promise(resolve => setTimeout(resolve, 200 + Math.random() * 600));
+      res = await send();
+    }
     const text = JSON.stringify(res.json);
     const label = `${who.name} ${method} ${path}`;
     // No address but the actor's own, ever: someone else's is a leak.

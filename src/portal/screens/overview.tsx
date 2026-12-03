@@ -2,6 +2,7 @@ import {useQuery} from '@tanstack/react-query';
 import {Link} from '@tanstack/react-router';
 
 import {
+  emailSetupQuery,
   healthQuery,
   type OverviewCard,
   overviewMyDayQuery,
@@ -80,6 +81,8 @@ export function Overview() {
   const myDay = useQuery(overviewMyDayQuery(today));
   const workspaces = useQuery(overviewWorkspacesQuery);
   const unread = useQuery(unreadCountQuery);
+  // Site owners only: the route answers 403 to everyone else, so nobody else asks.
+  const emailSetup = useQuery({...emailSetupQuery, enabled: Boolean(me.data?.abilities.manageMaintenance)});
   const firstName = viewer?.name?.split(/\s+/)[0];
 
   const cards = (myDay.data?.items ?? []).filter(c => !c.completed);
@@ -126,6 +129,15 @@ export function Overview() {
       {health.data && !health.data.siteKey && (
         <Notice tone="info" title="Emails are not sent here">
           This copy has no Site Key, so sign-in codes and password resets are not emailed. The live site has one.
+        </Notice>
+      )}
+      {emailSetup.data && !emailSetup.data.bounceHandling && (
+        <Notice tone="warning" title="Bounce handling is not set up">
+          The app cannot tell when an email bounces or is marked as spam, so it keeps emailing those addresses, which hurts delivery for
+          everyone. In Resend, add a webhook to <code>/site-api/email/resend-webhook</code> on your site address for the events{' '}
+          <code>email.bounced</code> and <code>email.complained</code>. Then copy its signing secret and, in the platform dashboard, add it to your site&apos;s secrets as{' '}
+          <code>RESEND_WEBHOOK_SECRET</code>. The steps are under &quot;Bounces, complaints and DMARC&quot; in the owner checklist
+          (docs/product/owner-actions.md).
         </Notice>
       )}
 

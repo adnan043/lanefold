@@ -2,7 +2,7 @@ import {Hono} from 'hono';
 import {validator} from 'hono/validator';
 
 import type {PrismaClient} from '../../generated/prisma/client';
-import {audit} from '../../platform/auth';
+import {audit, normalizeEmail} from '../../platform/auth';
 import {sha256Hex} from '../../platform/auth/encoding';
 import {cache} from '../../platform/cache';
 import {config} from '../../platform/config';
@@ -25,6 +25,8 @@ import {FILE_CEILING_MB} from '../../lib/file-limits';
 import {MAX_BOARDS_CAP, MAX_FLOW_RUNS_INPUT, UNLIMITED_MEMBERS} from '../../lib/plan-limits';
 import {notFound, requireWorkspaceRole} from '../workspaces';
 import {applyWorkspacePlan, recordMembership} from '../payments-hooks';
+import {saleState, saleStateOf} from '../plans-on-sale';
+import {BILLING_ALERT_KINDS} from '../billing-alerts';
 
 /**
  * Billing (docs/product/SPEC.md §10, HANDOFF.md §2). Payments are sandbox only until the owner connects a
@@ -33,9 +35,11 @@ import {applyWorkspacePlan, recordMembership} from '../payments-hooks';
  * Workspace admins and owners (members of THAT workspace; anyone else gets 404):
  *   GET  /site-api/workspaces/:id/billing            plan, limits, usage, the plans on offer (any member);
  *                                                    `upgradeAvailable`: false when no bigger plan can be bought now
- *                                                    (no price key, or the price is not in the payment catalogue): hide
- *                                                    upgrade prompts (REQ-8)
- *   POST /site-api/workspaces/:id/billing/checkout   {plan, gateway?} start a sandbox checkout (admin+)
+ *                                                    (no price key, the price is not in the payment catalogue, or the
+ *                                                    live site still takes only test payments, REQ-1): hide upgrade
+ *                                                    prompts (REQ-8)
+ *   POST /site-api/workspaces/:id/billing/checkout   {plan, gateway?} start a checkout (admin+); on the live site in test
+ *                                                    mode 409 `payments_test_mode` (a test payment would grant nothing)
  *   POST /site-api/workspaces/:id/billing/end-now    the ONLY member (the owner) ends every subscription of the
  *                                                    workspace now, so it is free at once (account deletion, REQ-2)
  *   GET  /site-api/billing/mine                      the workspaces the visitor owns or administers, with their plan
@@ -43,6 +47,10 @@ import {applyWorkspacePlan, recordMembership} from '../payments-hooks';
  *   GET  /site-api/billing/settings                  billing mode + grace days
  *   PUT  /site-api/billing/settings                  {billingMode, graceDays}; new grace days apply to running grace
  *                                                    periods too (each clock moves by the difference, MAP-13)
+ *   GET  /site-api/billing/alerts                    open billing alerts (REQ-8: money events that need a person)
+ *   POST /site-api/billing/alerts/:id/resolve        mark one resolved (404 when there is no such open alert)
+ *   GET  /site-api/billing/alert-email               the address new billing alerts are emailed to ('' = none)
+ *   PUT  /site-api/billing/alert-email               {email} ('' stops the emails); the address is never logged or cached
  * `site:plans:manage` (/dashboard Plan limits):
  *   GET   /site-api/billing/plans                    every plan's limits
  *   PATCH /site-api/billing/plans/:plan              {maxMembers, maxBoards, maxFileMb, flowRunsPerMonth, auditLog} (null = unlimited)
@@ -117,6 +125,16 @@ const settingsBody = validator('json', (value, c) => {
   return {billingMode: mode as BillingMode, graceDays: days.value};
 });
 
+/** REQ-8: the address billing alerts go to. '' = none. Never echoed in an error, never logged. */
+const alertEmailBody = validator('json', (value, c) => {
+  const raw = objectOf(value)?.email;
+  if (typeof raw !== 'string' || raw.length > 254) return invalid(c, {email: {code: 'invalid', message: 'Enter an email address, or leave it empty.'}});
+  if (raw.trim() === '') return {email: null};
+  const email = normalizeEmail(raw);
+  if (!email) return invalid(c, {email: {code: 'invalid', message: 'Enter a valid email address, like name@example.com.'}});
+  return {email};
+});
+
 const planBody = validator('json', (value, c) => {
   const body = objectOf(value);
   // Members, boards and flow runs: null = unlimited (members are then stored at the safety cap).
@@ -151,6 +169,39 @@ async function openBoards(db: Pick<PrismaClient, '$queryRaw'>, workspaceId: numb
 
 const beforeQuery = validator('query', value => ({before: idOf(typeof value.before === 'string' ? value.before : '')}));
 
+/** Open alerts one call lists (they are rare: a few a year at most). */
+const ALERTS_PAGE = 50;
+
+type Catalogue = {ready: boolean; mode: 'test' | 'live'; keys: Set<string>};
+
+/**
+ * Pure (REQ-1, REQ-8): which price keys can be bought for real now, and whether a plan bigger than `current` can.
+ * A key can when it is set AND (the catalogue answered) the account takes payments and has it, AND on the live site the
+ * catalogue is in live mode (a test payment there grants nothing). The catalogue unreachable: our own table decides.
+ */
+export function planOffer(input: {
+  plans: readonly {plan: string; rank: number; priceKey: string}[];
+  current: string;
+  /** `entitlements.upgradeAvailable`: PAID and a bigger plan has a price key. */
+  entitled: boolean;
+  catalogue: Catalogue | null;
+  production: boolean;
+}): {buyable: (key: string) => boolean; upgradeAvailable: boolean} {
+  const {catalogue} = input;
+  const onSale = saleStateOf(input.production, catalogue) === 'on';
+  const buyable = (key: string) => onSale && key !== '' && (!catalogue || (catalogue.ready && catalogue.keys.has(key)));
+  const now = input.plans.find(p => p.plan === input.current);
+  return {buyable, upgradeAvailable: input.entitled && input.plans.some(p => (!now || p.rank > now.rank) && buyable(p.priceKey))};
+}
+
+const SALE_REFUSAL = {
+  test_mode: [
+    'payments_test_mode',
+    'Plans cannot be bought yet: this site takes only test payments until a live payment account is connected.',
+  ],
+  not_ready: ['payments_not_ready', 'Payments are not set up yet. Try again later.'],
+} as const;
+
 export const billingRoutes = new Hono()
   // ---- public: the plans the pricing page shows (cached; no visitor data, no price keys) ------------
   .get('/billing/public-plans', withDb, async c => {
@@ -173,13 +224,15 @@ export const billingRoutes = new Hono()
       flowRunsUsed(db, workspaceId),
     ]);
     if (!entitlements || !workspace) return notFound(c);
-    // A plan can be bought when it has a price key AND (when the catalogue answered) the account takes payments and
-    // has that price. The catalogue unreachable: our own table decides (the checkout says so if it fails).
-    const buyable = (key: string) => key !== '' && (!catalogue || (catalogue.ready && catalogue.keys.has(key)));
-    const current = cachedPlans.find(p => p.plan === entitlements.plan);
+    // What can be bought for real now (planOffer: price key, catalogue, and never a test payment on the live site).
+    const {buyable, upgradeAvailable} = planOffer({
+      plans: cachedPlans,
+      current: entitlements.plan,
+      entitled: entitlements.upgradeAvailable,
+      catalogue,
+      production: config.production,
+    });
     const plans = cachedPlans.map(({priceKey, ...plan}) => ({...plan, purchasable: buyable(priceKey)}));
-    const upgradeAvailable =
-      entitlements.upgradeAvailable && cachedPlans.some(p => (!current || p.rank > current.rank) && buyable(p.priceKey));
     c.header('Cache-Control', 'private, no-store');
     return c.json({
       workspace,
@@ -215,12 +268,18 @@ export const billingRoutes = new Hono()
       c.header('Retry-After', '60');
       return c.json(problem('rate_limited', 'Too many checkout attempts. Wait a few minutes and try again.'), 429);
     }
-    const [entitlements, plans] = await Promise.all([
+    const [entitlements, plans, sale] = await Promise.all([
       getEntitlements(db, workspaceId),
       db.planLimit.findMany({select: planSelect, take: 10}),
+      saleState(c.req.url),
     ]);
     if (!entitlements) return notFound(c);
     if (!entitlements.upgradeUi) return c.json(problem('billing_disabled', 'Plans are not needed right now: every feature is unlocked.'), 409);
+    // REQ-1: on the live site a test payment grants no plan, so none is taken: "you're all set" would be untrue.
+    if (sale !== 'on') {
+      const [code, message] = SALE_REFUSAL[sale];
+      return c.json(problem(code, message), 409);
+    }
     const target = plans.find(row => row.plan === plan);
     const current = plans.find(row => row.plan === entitlements.plan);
     if (!target || target.priceKeyMonthly === '') return c.json(problem('not_found', 'That plan cannot be bought.'), 404);
@@ -341,6 +400,73 @@ export const billingRoutes = new Hono()
       meta: {from: before.billingMode, to: billingMode, graceDays, fromGraceDays: before.graceDays, runningGraceMoved: shifted},
     });
     return c.json({billingMode, graceDays, runningGraceMoved: shifted});
+  })
+
+  // ---- site owners: billing alerts (REQ-8) ---------------------------------------------------------
+  .get('/billing/alerts', withViewer, requireAuth, requirePermission(PERMISSIONS.BILLING_MANAGE), withDb, async c => {
+    // Open ones, newest first: index billing_alerts(resolved_at, id DESC). Ids only (no email, no amount).
+    const rows = await c.var.db.billingAlert.findMany({
+      where: {resolvedAt: null},
+      orderBy: {id: 'desc'},
+      take: ALERTS_PAGE + 1,
+      select: {
+        id: true,
+        kind: true,
+        workspaceId: true,
+        subscriptionId: true,
+        checkoutId: true,
+        priceKey: true,
+        createdAt: true,
+        lastSeenAt: true,
+        emailedAt: true,
+        emailProblem: true,
+      },
+    });
+    c.header('Cache-Control', 'private, no-store');
+    return c.json({
+      alerts: rows.slice(0, ALERTS_PAGE).map(row => ({
+        id: row.id,
+        kind: (BILLING_ALERT_KINDS as readonly string[]).includes(row.kind) ? row.kind : 'other',
+        workspaceId: row.workspaceId,
+        subscriptionId: row.subscriptionId,
+        checkoutId: row.checkoutId,
+        priceKey: row.priceKey,
+        createdAt: row.createdAt.toISOString(),
+        lastSeenAt: row.lastSeenAt.toISOString(),
+        emailedAt: row.emailedAt?.toISOString() ?? null,
+        emailProblem: row.emailProblem,
+      })),
+      more: rows.length > ALERTS_PAGE,
+    });
+  })
+
+  .post('/billing/alerts/:id/resolve', withViewer, requireAuth, requirePermission(PERMISSIONS.BILLING_MANAGE), withDb, async c => {
+    const id = idOf(c.req.param('id'));
+    if (!id) return c.json(problem('not_found', 'No such open alert.'), 404);
+    const db = c.var.db;
+    // Conditional: resolving twice (two tabs) changes it once; the second answers 404.
+    const {count} = await db.billingAlert.updateMany({where: {id, resolvedAt: null}, data: {resolvedAt: new Date()}});
+    if (!count) return c.json(problem('not_found', 'No such open alert.'), 404);
+    await audit(db, {actorUserId: c.var.viewer.id, action: 'billing.alert_resolved', target: ['billing_alert', id], meta: {}});
+    return c.json({id, resolved: true});
+  })
+
+  // ---- site owners: where billing alerts are emailed (REQ-8 follow-up) ------------------------------
+  .get('/billing/alert-email', withViewer, requireAuth, requirePermission(PERMISSIONS.BILLING_MANAGE), withDb, async c => {
+    const row = await c.var.db.appSettings.findUnique({where: {id: 1}, select: {alertEmail: true}});
+    c.header('Cache-Control', 'private, no-store');
+    return c.json({email: row?.alertEmail ?? ''});
+  })
+
+  .put('/billing/alert-email', alertEmailBody, withViewer, requireAuth, requirePermission(PERMISSIONS.BILLING_MANAGE), withDb, async c => {
+    const {email} = c.req.valid('json');
+    const db = c.var.db;
+    // Not in getAppSettings (that one is cached and read for every visitor): nothing to invalidate.
+    await db.appSettings.upsert({where: {id: 1}, create: {id: 1, alertEmail: email}, update: {alertEmail: email}, select: {id: true}});
+    // Whether one is set, never the address itself.
+    await audit(db, {actorUserId: c.var.viewer.id, action: 'billing.alert_email_changed', target: ['app_settings', 1], meta: {set: email !== null}});
+    c.header('Cache-Control', 'private, no-store');
+    return c.json({email: email ?? ''});
   })
 
   // ---- site owners: plan limits --------------------------------------------------------------------

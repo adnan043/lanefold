@@ -10,12 +10,14 @@ import {browserStorage, clearAllDrafts} from './draft-store';
 import {Avatar, ConfirmProvider, EmptyState, Icon, type IconName, IconButton, initials, Menu, type MenuItem, ToastProvider, UiLabels, buttonClass, useToast} from '../portal/ui';
 import {lazyWithRetry} from './lazy';
 import {SIDEBAR_VIEWS, useBoardView, VIEW_ICONS} from './boards/views/view-switcher';
+import {GraceBanner} from './grace-banner';
 import {PlanLimitWatcher} from './plan-limits';
 import {PreferencesSync} from './settings/sync';
 import {ThemeToggle} from './settings/theme-toggle';
 import {Shortcuts} from './shortcuts';
 import {totalUnread, usePulse} from './chat/api';
 import {NotificationBell} from './notifications/bell';
+import {useLiveShell} from './live';
 import {TitleSetter, useWorkspace, WorkspaceProvider} from './workspace';
 import {guestBoardsQuery} from './queries';
 
@@ -176,6 +178,8 @@ function Shell() {
   const navigate = useNavigate();
   const {workspaces, pending, current} = useWorkspace();
   const unreadChat = totalUnread(usePulse(false).data, current?.id);
+  // PERF-1: the bell and the chat pulse are pushed while the realtime connection is up (src/app/live.ts).
+  useLiveShell(current?.id ?? null, current?.role ?? null);
   const titleKey = useScreenTitleKey();
   const [override, setOverride] = useState<string | null>(null);
   const siteName = site.data?.site?.name;
@@ -386,6 +390,7 @@ function Shell() {
           </div>
         </header>
         <main className="app-content app-content-wide lf-content" id="main">
+          <GraceBanner />
           <TitleSetter value={setOverride}>
             <Outlet />
           </TitleSetter>

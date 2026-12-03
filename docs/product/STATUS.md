@@ -8,7 +8,7 @@
 - Flows, custom fields, recurring cards, card templates and share links are built (lines below that list them as missing are history). Card dependencies and time tracking were built and then removed by the owner (`HANDOFF.md` section 9).
 - Masked emails: every admin who is not the owner sees `m•••@•••.com` (domain hidden) in the workspace member list AND in the dashboard's Users list (`routes/user-search.ts`, since 2026-11-30). The template's own `/admin/users` (managed code) still shows the domain; reported upstream.
 - Plans: Trello-like limits since 2026-11-22 (`HANDOFF.md` section 2).
-- Background jobs: 14 lists, 10 schedules (`RUNBOOK.md` section 8); `npm run platform -- jobs` says ok.
+- Background jobs: 16 lists, 10 schedules (`RUNBOOK.md` section 8; `notify-retry` added since); `npm run platform -- jobs` says ok.
 
 Evidence level: code reading plus the review docs listed in `RUNBOOK.md` section 12. No browser check of `/app` is recorded anywhere (`QA-CHECKLIST.md` is the owner's script). The unit and integration suites (`tests/integration/` runs only with `TEST_DATABASE_URL` set, against the local `lanefold_test` database) and `npm run build` were run locally on 2026-11-03 and passed (1675 tests on the final run; a few in-flight fixes may still be pending, see the lead's final run for exact numbers). `npm run typecheck` reported 0 errors on 2026-11-03 (a typed `Link`/`useNavigate` wrapper in `src/app/nav.tsx`; the integration harness json is typed `any`); see the 2026-11-03 final update below.
 

@@ -146,7 +146,7 @@ export const HOME = {
     title: 'One board, four ways to see it',
     body: 'Switch views in a click. The cards stay the same, only the picture changes.',
     items: [
-      {art: 'board', title: 'Board', body: 'Lanes and cards you drag across, with swimlanes when you need them.'},
+      {art: 'board', title: 'Board', body: 'Lanes and cards you drag across, by mouse, touch or keyboard.'},
       {art: 'table', title: 'Dashboard', body: 'Cards per lane and per person, overdue, due soon and a weekly chart.'},
       {art: 'calendar', title: 'Calendar', body: 'Cards on the days they are due.'},
       {art: 'timeline', title: 'Workload', body: 'Who is carrying how much: open, overdue and due-soon cards per person.'},
@@ -362,7 +362,6 @@ export const FEATURES = {
       items: [
         {icon: 'move', title: 'Drag and drop', body: 'Move cards between lanes and boards, by mouse, touch or keyboard.'},
         {icon: 'tag', title: 'Labels, checklists and due dates', body: 'Everything a card needs, without popups on top of popups.'},
-        {icon: 'rows', title: 'Swimlanes', body: 'Group a board into rows by person, label or priority.'},
         {icon: 'filter', title: 'Filters and saved filters', body: 'Find the cards you care about and keep the filter for next time.'},
         {icon: 'copy', title: 'Templates', body: 'Start a new board or card from one you already use.'},
         {icon: 'repeat', title: 'Custom fields and recurring cards', body: 'Add your own fields and let routine cards come back on a schedule.'},

@@ -1,11 +1,13 @@
 import {constantTimeEqual, fromBase64Url, toBase64Url, utf8} from '../../platform/auth/encoding';
 import {config} from '../../platform/config';
+import {emailKey} from '../email-key';
 
 /**
  * One-click unsubscribe (RFC 8058) for the opt-in emails: notification emails and the morning digest.
  *
  * The link carries `<kind><userId>.<signature>`: an HMAC-SHA256 over a purpose string, the kind and the user id, keyed
- * with `JWT_SECRET`. It needs no sign-in and has no expiry on purpose (an old email must still let its reader stop the
+ * with the site's email key (OPS-3, ../email-key.ts: a `JWT_SECRET` rotation does not break sent links). Links sent
+ * before that were keyed with `JWT_SECRET` and still verify (`verifyUnsubscribeToken` tries both). It needs no sign-in and has no expiry on purpose (an old email must still let its reader stop the
  * next one), and it can do exactly one thing: switch that kind of email OFF for that one person. It never turns
  * anything on, never reads or shows an address, and a token that does not verify is a 404 (no oracle).
  *
@@ -46,6 +48,13 @@ export async function readUnsubscribeToken(token: unknown, secret: string | null
   return {userId, kind: KIND_OF[m[1]!]!};
 }
 
+/** Who and what a link token stands for: signed with the email key, or with `JWT_SECRET` (a link sent before OPS-3). */
+export async function verifyUnsubscribeToken(token: unknown): Promise<{userId: number; kind: UnsubscribeKind} | null> {
+  if (typeof token !== 'string' || token.length > UNSUBSCRIBE_TOKEN_MAX || !TOKEN_RE.test(token)) return null;
+  const key = await emailKey();
+  return (await readUnsubscribeToken(token, key ?? config.jwtSecret)) ?? (key ? await readUnsubscribeToken(token, config.jwtSecret) : null);
+}
+
 /** The page link (for the email body) and the one-click link (for the header) of a token. */
 export function unsubscribeUrls(origin: string, token: string): {page: string; oneClick: string} {
   const base = origin.replace(/\/+$/, '');
@@ -60,7 +69,7 @@ export function unsubscribeHeaders(oneClick: string): Record<string, string> {
 
 /** Everything a sender needs for one person: the body link and the headers. `null` when tokens cannot be made. */
 export async function unsubscribeFor(origin: string, userId: number, kind: UnsubscribeKind): Promise<{page: string; headers: Record<string, string>} | null> {
-  const token = await unsubscribeToken(userId, kind);
+  const token = await unsubscribeToken(userId, kind, (await emailKey()) ?? config.jwtSecret);
   if (!token) return null;
   const urls = unsubscribeUrls(origin, token);
   return {page: urls.page, headers: unsubscribeHeaders(urls.oneClick)};

@@ -313,7 +313,7 @@ describe.skipIf(!DATABASE_URL)('Lanefold journey (integration, real Postgres)', 
     // Still working during grace.
     expect((await ann.post(`/site-api/lanes/${lane1}/cards`, {title: 'In grace'})).status).toBe(201);
     // The daily sweep has nothing to start and changes nothing.
-    expect(await sweepGrace(db)).toEqual({checked: 0});
+    expect(await sweepGrace(db)).toEqual({checked: 0, started: 0, ending: 0});
     expect((await db.workspace.findUniqueOrThrow({where: {id: ws}})).graceUntil?.getTime()).toBe(row.graceUntil!.getTime());
   });
 
@@ -354,7 +354,7 @@ describe.skipIf(!DATABASE_URL)('Lanefold journey (integration, real Postgres)', 
     expect(last.status).toBe(409);
     expect(last.json.error).toBe('last_owner');
     // Back under the limit, the daily sweep drops the clock and the workspace is writable again.
-    expect(await sweepGrace(db)).toEqual({checked: 1});
+    expect(await sweepGrace(db)).toEqual({checked: 1, started: 0, ending: 0});
     expect((await db.workspace.findUniqueOrThrow({where: {id: ws}})).graceUntil).toBeNull();
     expect((await ann.post(`/site-api/lanes/${lane1}/cards`, {title: 'Back to work'})).status).toBe(201);
     expect(await db.auditEvent.count({where: {action: 'workspace.member.left'}})).toBe(1);

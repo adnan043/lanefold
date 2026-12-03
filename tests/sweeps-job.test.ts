@@ -1,11 +1,12 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 
-const m = vi.hoisted(() => ({grace: vi.fn(async () => 0), forget: vi.fn(), audit: vi.fn(async () => {})}));
+const m = vi.hoisted(() => ({grace: vi.fn(async () => 0), forget: vi.fn(), audit: vi.fn(async () => {}), notices: vi.fn(async () => ({started: 1, ending: 0}))}));
 vi.mock('../src/server/entitlements', () => ({startGraceForWorkspaces: m.grace, forgetEntitlements: m.forget}));
+vi.mock('../src/server/grace-notices', () => ({sweepGraceNotices: m.notices}));
 vi.mock('../src/platform/auth', () => ({audit: m.audit}));
 
 import {PAGE_SIZE} from '../src/server/jobs/logic';
-import {sweepEndedMemberships, sweepGrace} from '../src/server/jobs/sweeps';
+import {drainPurges, sweepEndedMemberships, sweepGrace} from '../src/server/jobs/sweeps';
 
 beforeEach(() => Object.values(m).forEach(f => f.mockClear()));
 
@@ -55,17 +56,54 @@ describe('sweepEndedMemberships', () => {
   });
 });
 
+describe('drainPurges (DATA-3)', () => {
+  const purge = (rows: number, size = 500) => {
+    let left = rows;
+    return {size, step: vi.fn(async () => {
+      const n = Math.min(size, left);
+      left -= n;
+      return n;
+    })};
+  };
+
+  it('keeps deleting past the old fixed 20 batches until a batch comes back short', async () => {
+    const big = purge(50_000);
+    const small = purge(10);
+    expect(await drainPurges([big, small], Date.now() + 60_000)).toEqual([50_000, 10]);
+    expect(big.step).toHaveBeenCalledTimes(101); // 100 full batches, then an empty one
+    expect(small.step).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes the tables in turn, so one backlog never starves another, and stops at the deadline', async () => {
+    const a = purge(100_000);
+    const b = purge(100_000);
+    let t = 0;
+    const out = await drainPurges([a, b], 10, () => t++);
+    expect(out[0]! > 0 && out[1]! > 0).toBe(true);
+    expect(Math.abs(a.step.mock.calls.length - b.step.mock.calls.length)).toBeLessThanOrEqual(1);
+    expect(out[0]! + out[1]!).toBeLessThan(200_000);
+  });
+
+  it('does nothing when the budget is already spent', async () => {
+    const a = purge(10);
+    expect(await drainPurges([a], 0, () => 1)).toEqual([0]);
+    expect(a.step).not.toHaveBeenCalled();
+  });
+});
+
 describe('sweepGrace', () => {
   it('re-evaluates a page of flagged workspaces in one batch and stops on a short page', async () => {
     const db = {$queryRaw: vi.fn().mockResolvedValueOnce([{id: 1}, {id: 2}])};
-    expect(await sweepGrace(db as never)).toEqual({checked: 2});
+    expect(await sweepGrace(db as never)).toEqual({checked: 2, started: 1, ending: 0});
     expect(m.grace).toHaveBeenCalledTimes(1);
+    // REQ-3: the notices owed (and the 3-day reminders) go out after the clocks are re-evaluated.
+    expect(m.notices).toHaveBeenCalledWith(db);
     expect(m.grace).toHaveBeenCalledWith(db, [1, 2]);
     expect(m.forget).toHaveBeenCalledTimes(2);
   });
   it('is a no-op when nothing needs it', async () => {
     const db = {$queryRaw: vi.fn().mockResolvedValueOnce([])};
-    expect(await sweepGrace(db as never)).toEqual({checked: 0});
+    expect(await sweepGrace(db as never)).toEqual({checked: 0, started: 1, ending: 0});
     expect(m.grace).not.toHaveBeenCalled();
   });
 });

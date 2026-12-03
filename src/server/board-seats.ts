@@ -119,12 +119,15 @@ export async function acceptSeat(
     if (await guestsAtCap(db, workspaceId, guestCap)) return GUEST_LIMIT;
   }
   const added = await db.$transaction(async tx => {
-    // A guest seat is a hard quota: the count that decides runs under the workspace row lock, so parallel accepts
-    // queue here and the last free seat is taken once (the count above is only the fast refusal).
-    if (guestCap !== null) {
-      await tx.$queryRaw`SELECT id FROM workspaces WHERE id = ${workspaceId} FOR UPDATE`;
-      if (await guestsAtCap(tx, workspaceId, guestCap)) return 'cap' as const;
-    }
+    // ALWAYS under the workspace row lock, whatever the plan (an unlimited plan too): account deletion's trigger takes
+    // the same lock before it decides whether a solo workspace has guests (lanefold_before_user_delete), so a seat and
+    // a deletion at the same instant queue instead of the deletion missing the new guest. A workspace deleted while we
+    // waited has no row left: the invite is not valid any more (not a foreign-key 500).
+    const live = await tx.$queryRaw<{id: number}[]>`SELECT id FROM workspaces WHERE id = ${workspaceId} FOR UPDATE`;
+    if (live.length === 0) return null;
+    // A guest seat is a hard quota: the count that decides runs under that lock, so parallel accepts queue here and the
+    // last free seat is taken once (the count above is only the fast refusal).
+    if (guestCap !== null && (await guestsAtCap(tx, workspaceId, guestCap))) return 'cap' as const;
     if (!(await consume(tx))) return null;
     const n = await tx.$executeRaw`
       INSERT INTO board_members (board_id, user_id, workspace_id, role) VALUES (${boardId}, ${userId}, ${workspaceId}, ${role}::varchar)

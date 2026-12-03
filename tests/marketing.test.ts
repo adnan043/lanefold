@@ -6,6 +6,9 @@ import {describe, expect, it} from 'vitest';
 import {ABOUT, FEATURES, FOOTER_NAV, HOME, LEGAL_NAV, NAV, PLAN_DEFAULTS, PRICING} from '../src/content/site';
 import {absoluteUrl, DEFAULT_SOCIAL_IMAGE, jsonLdText, postJsonLd, siteJsonLd, xmlEscape} from '../src/lib/seo';
 import {computeEntitlements} from '../src/server/entitlements';
+import {DEFAULT_RETENTION} from '../src/server/jobs/logic';
+import {HISTORY_RETENTION} from '../src/server/jobs/sweeps';
+import {BOARD_VIEWS} from '../src/app/boards/views/view-logic';
 
 const root = join(__dirname, '..');
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
@@ -338,5 +341,33 @@ describe('page titles and descriptions', () => {
       expect(src, `${f} inline handler`).not.toMatch(/\son[a-z]+=["{]/);
       expect(src, `${f} template copy`).not.toMatch(/My site|\/jobs\/|job board|lorem ipsum/i);
     }
+  });
+
+  it('public copy promises no removed feature (CODE-1 / REQ-9 / FE-5)', () => {
+    // Removed 2026-11-30: swimlanes, the Table and Timeline views, time tracking, the board Export menu (export lives
+    // in Board settings). The board views that exist are BOARD_VIEWS; a claim comes back here only with the feature.
+    expect(BOARD_VIEWS).not.toContain('table');
+    expect(BOARD_VIEWS).not.toContain('timeline');
+    const blog = readdirSync(join(root, 'src/content/blog')).map(f => `src/content/blog/${f}`);
+    const files = ['src/content/site.ts', 'src/pages/index.astro', 'src/pages/features.astro', 'src/pages/pricing.astro', 'src/pages/privacy.astro', 'src/pages/terms.astro', ...blog];
+    for (const f of files) {
+      const words = read(f).replace(/art: '\w+'|icon: '\w+'|view\.art === '\w+'/g, '');
+      expect(words, f).not.toMatch(/swimlane|timeline view|table view|time tracking|time entr|export menu/i);
+    }
+  });
+
+  it('the privacy page states each retention period the code runs, once, and no contradiction (PRIV-3)', () => {
+    const page = read('src/pages/privacy.astro');
+    const text = page.replace(/<[^>]+>/g, '');
+    expect(HISTORY_RETENTION.auditDays).toBe(365);
+    expect(text.match(/security log[^.]*: 365 days/gi)).toHaveLength(1);
+    expect(text).toMatch(new RegExp(`moved between boards: ${HISTORY_RETENTION.boardExitDays} days`));
+    expect(HISTORY_RETENTION.activityDays).toBeNull();
+    expect(text).toMatch(/activity history[^.]*as long as the card's board and workspace exist/);
+    expect(text).toMatch(new RegExp(`Notifications: ${DEFAULT_RETENTION.notificationDays} days after you read them, ${DEFAULT_RETENTION.unreadNotificationDays} days if you never do`));
+    expect(text).toMatch(new RegExp(`without an account: ${DEFAULT_RETENTION.inviteDays} days`));
+    expect(text).not.toMatch(/no automatic deletion/i);
+    expect(text, 'the suppression list is disclosed').toMatch(/keyed hash of that address/);
+    expect(text, 'access-approval emails carry names').toMatch(/approver's and board's names/);
   });
 });

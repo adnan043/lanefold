@@ -1,9 +1,20 @@
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
-import {useState} from 'react';
+import {useEffect, useState} from 'react';
+
+import {rules} from '../../lib/rules';
 
 import {api, ApiError, read} from '../api';
 import {formatBytes, PlanBadge, planLabel, TestModeBadge} from '../billing-shared';
-import {billingSettingsQuery, type MyWorkspace, myWorkspacesQuery, type PlanInfo, workspaceBillingQuery} from '../queries';
+import {
+  type BillingAlert,
+  billingAlertEmailQuery,
+  billingAlertsQuery,
+  billingSettingsQuery,
+  type MyWorkspace,
+  myWorkspacesQuery,
+  type PlanInfo,
+  workspaceBillingQuery,
+} from '../queries';
 import {when} from '../shared';
 import {
   Avatar,
@@ -13,6 +24,7 @@ import {
   Drawer,
   EmptyState,
   ErrorNote,
+  Field,
   Icon,
   LoadingBlock,
   Notice,
@@ -21,6 +33,7 @@ import {
   RadioCards,
   Switch,
   useConfirm,
+  useForm,
   useToast,
   useCooldown,
 } from '../ui';
@@ -81,6 +94,8 @@ export function Billing() {
       )}
       {settings.error && <ErrorNote error={settings.error} />}
       {setMode.error && <ErrorNote error={setMode.error} />}
+
+      <AlertsCard />
 
       <Card
         title="Billing mode"
@@ -170,6 +185,139 @@ export function Billing() {
 
       <PlanDrawer workspace={upgrading} onClose={() => setUpgrading(null)} />
     </div>
+  );
+}
+
+const ALERT_TEXT: Record<BillingAlert['kind'], {title: string; body: (a: BillingAlert) => string}> = {
+  refund_ambiguous: {
+    title: 'A refund needs you',
+    body: a =>
+      `A full refund arrived for workspace #${a.workspaceId ?? '?'} (${a.priceKey ?? 'a plan'}, checkout ${a.checkoutId ?? '?'}), but the workspace has more than one running subscription of that plan, so none was cancelled. In the dashboard's Payments, cancel the subscription that was refunded, then mark this resolved.`,
+  },
+  workspace_missing: {
+    title: 'A payment arrived for a deleted workspace',
+    body: a =>
+      `Subscription ${a.subscriptionId ?? '?'} (${a.priceKey ?? 'a plan'}) was paid for workspace #${a.workspaceId ?? '?'}, which no longer exists, so nothing was applied. In the dashboard's Payments, cancel the subscription and refund the buyer, then mark this resolved.`,
+  },
+  other: {title: 'A billing event needs you', body: () => 'Check the payments in the dashboard, then mark this resolved.'},
+};
+
+/** REQ-8: money events that need a person (a refund nothing could be matched to, a payment for a deleted workspace). */
+function AlertsCard() {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const alerts = useQuery(billingAlertsQuery);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const resolve = useMutation({
+    mutationFn: (id: number) => read(api.billing.alerts[':id'].resolve.$post({param: {id: String(id)}})),
+    onMutate: id => setBusyId(id),
+    onSuccess: () => toast.success('Marked resolved.'),
+    onSettled: async () => {
+      // Resolved elsewhere meanwhile (404) or here: the list is read again either way.
+      await queryClient.invalidateQueries({queryKey: ['billing', 'alerts']});
+      setBusyId(null);
+    },
+  });
+  const rows = alerts.data?.alerts;
+  return (
+    <Card
+      title="Billing alerts"
+      description="Payments that need a person. Each new one is also emailed to the address below, when you set one."
+      actions={rows && rows.length > 0 && <Badge tone="danger">{alerts.data?.more ? `${rows.length}+ open` : `${rows.length} open`}</Badge>}>
+      {alerts.isPending ? (
+        <LoadingBlock rows={2} />
+      ) : alerts.error ? (
+        <ErrorNote error={alerts.error} />
+      ) : !rows?.length ? (
+        <p className="muted">Nothing needs you. A refund that matches several subscriptions, or a payment for a deleted workspace, shows here.</p>
+      ) : (
+        <div className="form-stack">
+          {rows.map(alert => {
+            const text = ALERT_TEXT[alert.kind] ?? ALERT_TEXT.other;
+            return (
+              <Notice
+                key={alert.id}
+                tone="warning"
+                title={text.title}
+                action={
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon="check"
+                    pending={busyId === alert.id}
+                    pendingLabel="Resolving…"
+                    disabled={busyId !== null && busyId !== alert.id}
+                    onClick={() => resolve.mutate(alert.id)}>
+                    Mark resolved
+                  </Button>
+                }>
+                {text.body(alert)} <span className="muted">Since {when(alert.createdAt)}.</span>
+                {alert.emailProblem && <span className="muted"> {EMAIL_PROBLEM_TEXT[alert.emailProblem] ?? EMAIL_PROBLEM_TEXT.other}</span>}
+              </Notice>
+            );
+          })}
+        </div>
+      )}
+      {resolve.error && <ErrorNote error={resolve.error} title="Could not mark it resolved" />}
+      <AlertEmailForm />
+    </Card>
+  );
+}
+
+/** Why an alert's email did not go, in plain words (never the platform's codes). */
+const EMAIL_PROBLEM_TEXT: Record<string, string> = {
+  not_set_up: 'Not emailed: set up email on this app\'s Plugins tab.',
+  no_emails: 'Not emailed: add emails on the Plugins page.',
+  domain_not_verified: 'Not emailed: finish verifying the sending domain on the Plugins page.',
+  paused: 'Not emailed: sending is paused for the account (the dashboard says why).',
+  trial_recipient: 'Not emailed: during the free trial only your own team can be emailed.',
+  daily_limit: 'Not emailed: today\'s sending limit was reached.',
+  other: 'Not emailed.',
+};
+
+/** REQ-8: the address new billing alerts are emailed to (the owner's own sign-in has no address). */
+function AlertEmailForm() {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const saved = useQuery(billingAlertEmailQuery);
+  const form = useForm({email: ''}, {email: [rules.email(), rules.maxLength(254)]});
+  const loaded = saved.data?.email;
+  // Fill the field once the saved address arrives (and again after a save).
+  useEffect(() => {
+    if (loaded !== undefined) form.reset({email: loaded});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded]);
+  const save = useMutation({
+    mutationFn: (email: string) => read<{email: string}>(api.billing['alert-email'].$put({json: {email}})),
+    onSuccess: data => {
+      queryClient.setQueryData(billingAlertEmailQuery.queryKey, data);
+      toast.success(data.email ? 'Billing alerts will be emailed there.' : 'Billing alerts will not be emailed.');
+    },
+    onError: err => {
+      form.noteError(err);
+      if (err instanceof ApiError) form.setServerErrors(err.fields);
+    },
+  });
+  return (
+    <form className="form-stack billing-alert-email" noValidate onSubmit={form.submit(values => save.mutate(values.email.trim()))}>
+      {saved.error ? (
+        <ErrorNote error={saved.error} />
+      ) : (
+        <Field
+          id="f-email"
+          label="Email new alerts to"
+          optional
+          hint="Yours or your team's address. Leave it empty to only see alerts here."
+          error={form.error('email')}>
+          <input {...form.field('email')} type="email" autoComplete="email" inputMode="email" placeholder="billing@example.com" disabled={saved.isPending} />
+        </Field>
+      )}
+      <div className="form-actions">
+        <Button type="submit" variant="secondary" icon="mail" pending={save.isPending} pendingLabel="Saving…" disabled={saved.isPending || !!saved.error || form.blocked}>
+          Save address
+        </Button>
+      </div>
+    </form>
   );
 }
 

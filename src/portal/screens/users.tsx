@@ -10,6 +10,7 @@ import type {AdminUser} from '../../lib/types';
 import {api, read} from '../api';
 import {rolesQuery, usersQuery} from '../queries';
 import {ago, useMe, when} from '../shared';
+import {RestoreLedgerCard} from './restore-ledger';
 import {
   Badge,
   Button,
@@ -273,7 +274,12 @@ export function Users() {
 
       <div className="toolbar">
         <form className="users-search" role="search" onSubmit={search} noValidate>
+          {/* A visible label: the placeholder is an example that disappears on typing (FE-15). */}
+          <label className="toolbar-label" htmlFor="users-search-q">
+            {byEmail ? 'Find a user by name or email' : 'Find a user by name'}
+          </label>
           <SearchInput
+            id="users-search-q"
             label={byEmail ? 'Find a user by name or email' : 'Find a user by name'}
             placeholder={byEmail ? 'Search by name or email' : 'Search by name'}
             value={text}
@@ -350,6 +356,7 @@ export function Users() {
           }}
         />
       )}
+      {abilities?.restoreData && <RestoreLedgerCard />}
     </div>
   );
 }

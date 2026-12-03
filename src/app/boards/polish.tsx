@@ -24,6 +24,10 @@ export function BoardSkeleton() {
   return (
     <div className="lf-board" role="status">
       <span className="sr-only">{t('common.loading')}</span>
+      {/* The filter row the board shows above its lanes, at its height (design.css), so the lanes stay put (PERF-2). */}
+      <div className="lf-board-top" aria-hidden="true">
+        <span className="skeleton lf-skel-bar" />
+      </div>
       <div className="lf-lanes lf-skel-lanes" aria-hidden="true">
         {cards.map((count, lane) => (
           <div key={lane} className="lf-lane lf-skel-lane">

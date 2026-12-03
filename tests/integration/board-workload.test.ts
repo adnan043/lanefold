@@ -63,6 +63,22 @@ describe.skipIf(!DATABASE_URL)('board workload (integration, real Postgres)', ()
     expect(res.json.truncated).toBe(false);
   });
 
+  it('counts a card whose due TIME has passed today as overdue, like the board face (CODE-3)', async () => {
+    // Due today at a time already past (a minute ago), and due today at a time still ahead.
+    const today = new Date(`${day(0)}T00:00:00.000Z`);
+    const past = new Date(Date.now() - 60_000);
+    const ahead = new Date(Date.now() + 3_600_000);
+    await assign(cards[0], annId);
+    await db.card.update({where: {id: cards[0]}, data: {dueDate: today, dueAt: past}});
+    await assign(cards[1], annId);
+    await db.card.update({where: {id: cards[1]}, data: {dueDate: today, dueAt: ahead}});
+    await db.card.update({where: {id: cards[4]}, data: {dueDate: today, dueAt: past}}); // unassigned
+    const res = await workload(ann, boardA, `?today=${day(0)}`);
+    expect(res.status).toBe(200);
+    expect(res.json.people[0]).toMatchObject({id: annId, open: 2, overdue: 1, dueSoon: 1});
+    expect(res.json.unassigned).toMatchObject({overdue: 1, dueSoon: 0});
+  });
+
   it('leaves out completed cards, archived cards and archived lanes', async () => {
     await assign(cards[0], annId);
     await assign(cards[1], annId);

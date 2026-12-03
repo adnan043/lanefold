@@ -16,7 +16,7 @@ export const prerender = true;
 
 const {site, viewer} = await staticContext(Astro.request);
 const name = site?.name ?? 'Lanefold';
-const updated = '30 November 2026';
+const updated = '3 December 2026';
 ---
 
 <Base site={site} viewer={viewer} isStatic title="Privacy policy" description={withName('What personal data {name} collects, why, who processes it, how long it is kept, and how to see, export or delete your data.', name)}>
@@ -36,7 +36,7 @@ const updated = '30 November 2026';
         <li><strong>Your account:</strong> your email address, your name, your password (stored only as a one-way hash), and, if you turn it on, your two-step sign-in secret (stored encrypted). We need these to give you an account and keep it safe.</li>
         <li><strong>Signing in:</strong> the devices you are signed in on (browser type and a keyed hash of the IP address), and short-lived sign-in attempts used to stop password guessing. We never store your IP address in plain form.</li>
         <li><strong>Your settings:</strong> language, time zone, theme and the email choices you make (notification emails, morning digest).</li>
-        <li><strong>What you do in the app:</strong> the workspaces and boards you belong to, the cards, comments, chat messages (including direct messages), reactions, files, saved filters and time entries you add, and the notifications you receive. This is the service itself.</li>
+        <li><strong>What you do in the app:</strong> the workspaces and boards you belong to, the cards, checklists, comments, chat messages (including direct messages), reactions, files, templates, flows and saved filters you add, and the notifications you receive. This is the service itself.</li>
         <li><strong>Invitations:</strong> when someone invites you by email before you have an account, we keep only a keyed hash of your address (not the address itself) so the invite can be matched to you.</li>
         <li><strong>Payments:</strong> when a workspace buys a plan, the order and membership records (amount, plan, your account id and the email used at checkout).</li>
         <li><strong>A security log:</strong> important account events (signing in, changing your password or email, deleting an account) with your user id and a keyed hash of the IP address. It holds no email address or name.</li>
@@ -53,7 +53,7 @@ const updated = '30 November 2026';
       <h2>Who processes your data for us</h2>
       <ul>
         <li><strong>The hosting platform</strong> that runs this site and its infrastructure providers: the database, file storage, background jobs, and the account emails (sign-up, sign-in codes, password reset, email change).</li>
-        <li><strong>Resend</strong> (email delivery): your email address and the text of the app's own emails (workspace and board invitations, access approvals, notification emails and the morning digest, which contain counts and, for invitations, the inviter's and workspace's names).</li>
+        <li><strong>Resend</strong> (email delivery): your email address and the text of the app's own emails (workspace and board invitations, access approvals, notification emails and the morning digest). Notification emails and the digest contain counts only; an invitation contains the inviter's and workspace's names, and an access approval the approver's and board's names.</li>
         <li><strong>The payment provider</strong> used at checkout (for example Stripe or PayPal): your name, email and payment details when you pay. We never see or store your card number.</li>
       </ul>
       <p>These providers may process data outside your country. They act on our instructions under their data processing terms.</p>
@@ -70,14 +70,15 @@ const updated = '30 November 2026';
         <li>A workspace whose only member deletes their account is deleted with that account, including its boards, cards, chat and files.</li>
         <li>Cards, comments and messages you wrote stay in their workspace after you delete your account, because they are part of other people's work, but they are no longer linked to your name or address.</li>
         <li>Payment records are kept as long as accounting law requires; the email on them is removed when you delete your account.</li>
-        <li>The security log has no automatic deletion period yet; it holds ids and hashes only.</li>
+        <li>Email opt-outs: when an address unsubscribes from every email, or an email to it bounces or is marked as spam, we keep a keyed hash of that address (not the address itself) with the reason, so we never email it again. This stays after the account is deleted. If you unsubscribed and later switch an email back on in Settings, your opt-out is removed.</li>
+        <li>Restore record: so that restoring a backup can never bring back a deleted account or an opt-out, we keep the id and creation time of each deleted account (no name or address) and the same keyed hashes of opted-out addresses. They are used only to re-apply deletions and opt-outs after a restore.</li>
       </ul>
     </section>
 
     <section class="about-section">
       <h2>Your rights</h2>
       <ul>
-        <li><strong>See and take your data:</strong> in the app, Settings &gt; Account &gt; Download my data gives you a file with your account, settings, memberships and everything you wrote. Board admins can also export a board as JSON or CSV.</li>
+        <li><strong>See and take your data:</strong> in the app, Settings &gt; Account &gt; Download my data gives you a file with your account, settings, memberships, signed-in devices, payment records and everything you wrote: cards with their checklists, comments, messages, templates and flows, and the details of files you uploaded (each file can be downloaded from the app). Cards, their checklists and files, templates and flows come only from boards and workspaces you can still open, as in the app: after you leave a workspace, its cards are no longer in your file, while your own comments and messages always are. The card activity history is not in the file; you can see it on each card. You can download the file once an hour. Board admins can also export a board as JSON or CSV.</li>
         <li><strong>Correct it:</strong> change your name and email address in your account settings.</li>
         <li><strong>Delete it:</strong> Settings &gt; Account shows what deleting your account removes and lets you delete it.</li>
         <li><strong>Stop emails:</strong> notification emails and the morning digest are off unless you turn them on. Every one of them has a one-click unsubscribe link that works without signing in, and you can switch them off in Settings &gt; Notifications.</li>

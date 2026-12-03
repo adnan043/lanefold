@@ -1,6 +1,0 @@
-GET /me -> 500 187ms {"error":"internal_error","message":"Something went wrong."}
-GET /workspaces -> 500 132ms {"error":"internal_error","message":"Something went wrong."}
-GET /chat/pulse -> 500 130ms {"error":"internal_error","message":"Something went wrong."}
-GET /notifications/unread-count -> 500 127ms {"error":"internal_error","message":"Something went wrong."}
-POST /workspaces -> 500 148ms {"error":"internal_error","message":"Something went wrong."}
-POST /auth/refresh -> 500 108ms {"error":"internal_error","message":"Something went wrong."}

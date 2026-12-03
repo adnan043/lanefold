@@ -71,7 +71,7 @@ const {site, viewer} = await staticContext(Astro.request);
     bindForm(form, {
       rules: {
         password: [passwordMeetsRules()],
-        confirm: [value => (value === password.value ? null : 'The two passwords are not the same.')],
+        confirm: [value => (value ? null : 'Type the new password again.'), value => (value === password.value ? null : 'The two passwords are not the same.')],
       },
       pendingLabel: 'Saving…',
       async submit(values) {

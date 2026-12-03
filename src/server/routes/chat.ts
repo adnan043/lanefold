@@ -14,6 +14,7 @@ import {boardAccess, notFound, rankOf, requireWorkspaceRole, resolveBoardRole, t
 const BOARD_ROLES = new Set<string>(['admin', 'member', 'viewer']);
 import {idOf, invalid, objectOf, textField, type FieldError} from '../validation';
 import {afterResponse, notifyAfterResponse, type WithExecutionCtx} from '../after-response';
+import {noteConversationChanged} from '../live';
 import {dbLimited, softCheck} from '../soft-limit';
 import {CHAT_FILES_PER_MESSAGE, chatFileShape, type ChatFileRow} from '../../lib/chat-files';
 
@@ -257,8 +258,11 @@ function tooFast(c: {header: (k: string, v: string) => void; json: (b: unknown, 
 }
 
 /** Moves the conversation's edit counter (never `updated_at`: that orders the list by new messages). */
-export const bumpEditRev = (db: Pick<PrismaClient, '$executeRaw'>, a: {conversationId: number; workspaceId: number}) =>
-  db.$executeRaw`UPDATE conversations SET edit_rev = edit_rev + 1 WHERE id = ${a.conversationId} AND workspace_id = ${a.workspaceId}`;
+export const bumpEditRev = (db: Pick<PrismaClient, '$executeRaw'>, a: {conversationId: number; workspaceId: number}) => {
+  // PERF-1: the open chats re-read their window after the answer is sent (live.ts publishes it).
+  noteConversationChanged(a.conversationId, a.workspaceId);
+  return db.$executeRaw`UPDATE conversations SET edit_rev = edit_rev + 1 WHERE id = ${a.conversationId} AND workspace_id = ${a.workspaceId}`;
+};
 
 /**
  * Route guard: the `:id` conversation must be reachable (else 404); `write` / `moderate` raise it to 403.
@@ -1247,6 +1251,7 @@ export const chatRoutes = new Hono()
       if (out && (out.minute >= SEND_PER_MINUTE || out.hour >= SEND_PER_HOUR)) return sendingTooFast(out.minute >= SEND_PER_MINUTE);
       if (!out || out.id === null || out.seq === null || out.created_at === null) return notFound(c, 'conversation');
       const made = {id: out.id, seq: out.seq, created_at: out.created_at, linked: out.linked ?? []};
+      noteConversationChanged(a.conversationId, a.workspaceId, me); // PERF-1: the members' chats hear it after the answer
       const linked = new Set(made.linked);
       const row: MessageRow = {
         id: made.id,
@@ -1454,6 +1459,7 @@ export const chatRoutes = new Hono()
       )
       SELECT EXISTS (SELECT 1 FROM m) AS edited, ${addedCol} AS added`;
     if (!done?.edited) return notFound(c, 'message');
+    noteConversationChanged(a.conversationId, a.workspaceId); // PERF-1 (live.ts)
     const message = await db.message.findFirst({where: {id: row.id, conversationId: a.conversationId}, select: messageCols});
     if (!message) return notFound(c, 'message');
     // Someone named only by the edit is told, as by a new message (the per-sender cap holds); those named before are not
@@ -1489,6 +1495,7 @@ export const chatRoutes = new Hono()
     // its mentions, card refs and reactions go; its files go too (the triggers give the bytes back and queue the stored
     // files for deletion); the conversation's edit counter moves; a deleted reply leaves its thread's count honest.
     // The parent's row is another row of `messages` than `m`'s, so the two updates never touch the same row.
+    noteConversationChanged(a.conversationId, a.workspaceId); // PERF-1 (live.ts): a repeat delete only costs a spare hint
     await db.$executeRaw`
       WITH m AS (
         UPDATE messages SET body_md = '', deleted_at = CURRENT_TIMESTAMP, pinned_at = NULL

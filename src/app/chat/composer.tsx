@@ -334,7 +334,8 @@ export function Composer({people, workspaceId, conversationId, onSend, label, pl
             {t('chat.suggestionsHint', {n: count})}
           </p>
         )}
-        <label className="visually-hidden" htmlFor={`${id}-text`}>
+        {/* Visible, small: the placeholder is an example that disappears on typing (FE-15). */}
+        <label className="chat-composer-label" htmlFor={`${id}-text`}>
           {editing ? t('chat.editLabel') : label}
         </label>
         <textarea

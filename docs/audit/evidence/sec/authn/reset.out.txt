@@ -1,6 +1,0 @@
-two reset links issued 202 202 false
-use link #2 200 undefined
-reuse link #2 400 invalid_token
-older link #1 after a reset 400 invalid_token
-pre-reset session 401 signed_out
-expired link 400 invalid_token

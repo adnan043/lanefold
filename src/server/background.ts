@@ -1,5 +1,7 @@
 import {defineBackground} from '../platform/background';
+import {config} from '../platform/config';
 import {getDb} from '../platform/db';
+import {withLiveEvents} from './live';
 import {runFlowEventsJob} from './after-response';
 import {notifyOrThrow, readNotifyCall} from './notifications';
 import {scheduledJobs} from './jobs';
@@ -10,6 +12,7 @@ import {runMorningDigest} from './jobs/morning-digest';
 import {runStaleCards} from './jobs/stale-cards';
 import {runInviteEmails} from './jobs/invite-email';
 import {runAccessApprovedEmail} from './jobs/access-request-email';
+import {runBillingAlertEmail} from './jobs/billing-alert-email';
 import {runRecurringCards} from './jobs/recurring-cards';
 
 /**
@@ -27,6 +30,9 @@ import {runRecurringCards} from './jobs/recurring-cards';
  * by its name in this file, so a computed key (`[SOME_LIST]`) reads as "no handler". The `*_LIST` constants stay
  * for `sendJob`; tests/background-handlers.test.ts checks both agree with background.json.
  */
+/** PERF-1: the boards and bells a job changes are published to the open browsers when it is done (live.ts). */
+const live = <T>(work: () => Promise<T>) => withLiveEvents(config.siteUrl, work);
+
 export const background = defineBackground({
   // 'booking-reminders': async ({bookingId}, job) => { ... },
   'invite-emails': async (data, job) => {
@@ -39,6 +45,12 @@ export const background = defineBackground({
     if (!db) throw new Error('The Site Database is off; trying again later.');
     await runAccessApprovedEmail(db, data);
   },
+  // REQ-8 follow-up: one email per new billing alert, to the address saved on /dashboard Billing.
+  'billing-alert-emails': async data => {
+    const db = getDb();
+    if (!db) throw new Error('The Site Database is off; trying again later.');
+    await runBillingAlertEmail(db, data);
+  },
   'notification-emails': async (_data, job) => {
     const db = getDb();
     if (!db) throw new Error('The Site Database is off; trying again later.');
@@ -47,7 +59,7 @@ export const background = defineBackground({
   'recurring-cards': async () => {
     const db = getDb();
     if (!db) throw new Error('The Site Database is off; trying again later.');
-    await runRecurringCards(db);
+    await live(() => runRecurringCards(db));
   },
   'due-reminders': async () => {
     const db = getDb();
@@ -72,12 +84,12 @@ export const background = defineBackground({
   'flows-daily': async () => {
     const db = getDb();
     if (!db) throw new Error('The Site Database is off; trying again later.');
-    await runDailyFlows(db);
+    await live(() => runDailyFlows(db));
   },
   'flow-events': async data => {
     const db = getDb();
     if (!db) throw new Error('The Site Database is off; trying again later.');
-    await runFlowEventsJob(db, data);
+    await live(() => runFlowEventsJob(db, data));
   },
   // OPS-8: one notification fan-out that failed after a route's answer (after-response.ts `notifyAfterResponse`).
   'notify-retry': async data => {
@@ -85,7 +97,7 @@ export const background = defineBackground({
     if (!call) return; // malformed: nothing to do, never retried
     const db = getDb();
     if (!db) throw new Error('The Site Database is off; trying again later.');
-    await notifyOrThrow(db, call.userIds, call.input);
+    await live(() => notifyOrThrow(db, call.userIds, call.input));
   },
   'plan-sweep': scheduledJobs['plan-sweep'],
   'grace-sweep': scheduledJobs['grace-sweep'],

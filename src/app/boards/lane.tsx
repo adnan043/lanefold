@@ -187,43 +187,18 @@ export const LaneColumn = memo(function LaneColumn({
       onLoadMore(lane);
       return;
     }
-    // Near on BOTH axes: sideways in its row's scroller (about one lane ahead on either side, so the next lane is
-    // usually ready before it is seen) and, in the swimlane view, the row itself near the rows' vertical scroller.
-    // One observer rooted at the row's scroller ignores the vertical: every row would load all its lanes at once.
-    const row = node.closest('.lf-lanes');
-    const rows = node.closest('.lf-swim');
-    let sideways = false;
-    let vertical = rows === null;
-    const fire = () => {
-      if (!sideways || !vertical) return;
-      across.disconnect();
-      down?.disconnect();
-      onLoadMore(lane);
-    };
-    const across = new IntersectionObserver(
+    // Near the view sideways, in the board's lane scroller: about one lane ahead on either side, so the next lane is
+    // usually ready before it is seen.
+    const observer = new IntersectionObserver(
       entries => {
-        sideways = entries.some(e => e.isIntersecting);
-        fire();
+        if (!entries.some(e => e.isIntersecting)) return;
+        observer.disconnect();
+        onLoadMore(lane);
       },
-      {root: row, rootMargin: '0px 400px'}
+      {root: node.closest('.lf-lanes'), rootMargin: '0px 400px'}
     );
-    // Watches the row's scroller, not the lane: the lane is clipped sideways by that scroller.
-    const down =
-      rows && row
-        ? new IntersectionObserver(
-            entries => {
-              vertical = entries.some(e => e.isIntersecting);
-              fire();
-            },
-            {root: rows, rootMargin: '300px 0px'}
-          )
-        : null;
-    across.observe(node);
-    if (down && row) down.observe(row);
-    return () => {
-      across.disconnect();
-      down?.disconnect();
-    };
+    observer.observe(node);
+    return () => observer.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, laneId]);
 

@@ -26,6 +26,8 @@ type Answer = {
     subscription: {status: string; currentPeriodEnd: string | null} | null;
   };
   recorded?: boolean;
+  /** false: a workspace plan paid with a test payment on the live site; it changed nothing (REQ-1). */
+  granted?: boolean;
 };
 
 const id = Astro.url.searchParams.get('checkout') ?? '';
@@ -40,6 +42,8 @@ const unavailable = !checkout && answer.status !== 404;
 // Paid at the gateway but not recorded on our side yet (the confirm failed): say to check again, never "all set".
 const unrecorded = checkout?.status === 'paid' && found?.recorded === false;
 const paid = checkout?.status === 'paid' && !unrecorded;
+// Paid, but a test payment on the live site: no plan was applied, so never "you're all set" (REQ-1).
+const grantedNothing = paid && found?.granted === false;
 // Still `open`: the gateway has not told the platform yet (a few seconds). The page refreshes.
 const waiting = checkout?.status === 'open' || unrecorded;
 if (unavailable) {
@@ -48,11 +52,22 @@ if (unavailable) {
 } else if (!checkout) Astro.response.status = 404;
 ---
 
-<Base site={site} viewer={viewer} title={paid ? 'Thank you' : 'Payment'} noindex>
+<Base site={site} viewer={viewer} title={paid && !grantedNothing ? 'Thank you' : 'Payment'} noindex>
   <main id="main" tabindex="-1" class="wrap narrow section center">
     <TestModeBadge mode={checkout?.mode ?? null} />
     {
-      paid && checkout ? (
+      grantedNothing ? (
+        <>
+          <h1>This was a test payment: your plan has not changed</h1>
+          <p class="lede">
+            No real money moved, so no plan was applied. Plans can be bought once this site takes live payments.
+          </p>
+          <p class="actions">
+            <a class="button" href="/app/settings/billing">Back to billing</a>
+            <a class="button ghost" href="/app/">Open your boards</a>
+          </p>
+        </>
+      ) : paid && checkout ? (
         <>
           <h1>Thank you, you’re all set</h1>
           <p class="lede">

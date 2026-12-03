@@ -150,6 +150,7 @@ function Composer({
   const [picked, setPicked] = useState<PersonT[]>(initialMentions ?? []);
   const [error, setError] = useState('');
   const errorId = useId();
+  const inputId = useId();
   const [open, setOpen] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const anchor = useRef<HTMLDivElement>(null);
@@ -214,6 +215,10 @@ function Composer({
         event.preventDefault();
         void submit();
       }}>
+      {/* A visible label: the placeholder is an example that disappears on typing (FE-15). */}
+      <label className="cd-label-text" htmlFor={inputId}>
+        {t('cd.commentLabel')}
+      </label>
       <div className="cd-editor-wrap">
       <div ref={anchor} className="cd-editor">
       <EditorToolbar area={area} text={text} setText={setText} disabled={pending} onMention={() => setOpen(true)} />
@@ -228,7 +233,7 @@ function Composer({
         className="cd-mention-input"
         value={text}
         rows={3}
-        aria-label={t('cd.commentLabel')}
+        id={inputId}
         aria-invalid={error ? true : undefined}
         aria-describedby={[error ? errorId : '', listOpen ? `${listId}-hint` : ''].filter(Boolean).join(' ') || undefined}
         aria-controls={listOpen ? listId : undefined}

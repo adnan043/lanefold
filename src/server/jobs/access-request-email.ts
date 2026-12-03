@@ -1,6 +1,7 @@
 import type {PrismaClient} from '../../generated/prisma/client';
 import {DontRetry, sendJob} from '../../platform/background';
 import {config} from '../../platform/config';
+import {isSuppressed} from '../email-suppression';
 import {boardLink, renderAccessApprovedEmail} from '../mail/access-templates';
 import {mailCredentials, sendMail} from '../mail/send';
 
@@ -11,7 +12,8 @@ import {mailCredentials, sendMail} from '../mail/send';
  * reads everything by id when it runs, and only while the request is STILL approved (a later removal or a new request
  * makes the old job a no-op). The address is read from `users` in the same step that sends and is never logged.
  * Safe to repeat: the provider gets an Idempotency-Key per request and decision time, so a retry never mails twice.
- * Missing owner mail settings: nothing to send and nothing to retry.
+ * Missing owner mail settings: nothing to send and nothing to retry. An address on the suppression list ("Don't email
+ * me again", a hard bounce, a spam complaint: src/server/email-suppression.ts) is never mailed (REQ-4).
  */
 export const ACCESS_REQUEST_EMAIL_LIST = 'access-request-emails';
 
@@ -52,6 +54,7 @@ export async function runAccessApprovedEmail(db: PrismaClient, data: unknown, de
     LEFT JOIN users a ON a.id = r.decided_by
     WHERE r.id = ${id} AND r.status = 'approved' AND r.decided_at IS NOT NULL`;
   if (!row || !row.email) return;
+  if (await isSuppressed(db, row.email)) return;
   const mail = renderAccessApprovedEmail({locale: row.locale, approverName: row.approver ?? '', boardName: row.board, link: boardLink(origin, row.boardId)});
   const sent = await (deps.send ?? sendMail)(
     {to: row.email, subject: mail.subject, text: mail.text, html: mail.html, idempotencyKey: `access-approved-${id}-${row.decidedAt.getTime()}`},

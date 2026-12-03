@@ -70,7 +70,8 @@ const listQuery = validator("query", (value, c) => {
 });
 
 const readAllBody = validator("json", (value, c) => {
-  const body = objectOf(value) ?? {};
+  const body = objectOf(value);
+  if (!body) return invalid(c, {});
   if (body.workspaceId === undefined || body.workspaceId === null)
     return { workspaceId: undefined };
   const workspaceId = idOf(String(body.workspaceId));

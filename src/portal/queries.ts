@@ -39,6 +39,12 @@ export const healthQuery = queryOptions({
   queryFn: () => read<{database: boolean; auth: boolean; siteKey: boolean}>(api.health.$get()),
 });
 
+/** Site owners only (`manageMaintenance`): whether Resend's bounce webhook secret is added. A boolean, never the secret. */
+export const emailSetupQuery = queryOptions({
+  queryKey: ['email-setup'],
+  queryFn: () => read<{bounceHandling: boolean}>(api.email.setup.$get()),
+});
+
 export type UsersPage = {users: AdminUser[]; nextBefore: number | null};
 export type AuditPage = {events: AuditRow[]; nextBefore: string | null};
 
@@ -162,6 +168,34 @@ export const workspaceBillingQuery = (id: number) =>
     queryKey: ['billing', 'workspace', id],
     queryFn: () => read<WorkspaceBilling>(api.workspaces[':id'].billing.$get({param: {id: String(id)}})),
   });
+
+/** REQ-8: a money event that needs a person (server: src/server/billing-alerts.ts). Ids only. */
+export type BillingAlert = {
+  id: number;
+  kind: 'refund_ambiguous' | 'workspace_missing' | 'other';
+  workspaceId: number | null;
+  subscriptionId: string | null;
+  checkoutId: string | null;
+  priceKey: string | null;
+  createdAt: string;
+  lastSeenAt: string;
+  /** When its email went to the saved address (null: not sent). */
+  emailedAt: string | null;
+  /** Why the email did not go (`not_set_up`, `no_emails`, …), or null. */
+  emailProblem: string | null;
+};
+
+/** `/dashboard/billing`: the open billing alerts (site:billing:manage). */
+export const billingAlertsQuery = queryOptions({
+  queryKey: ['billing', 'alerts'],
+  queryFn: () => read<{alerts: BillingAlert[]; more: boolean}>(api.billing.alerts.$get()),
+});
+
+/** `/dashboard/billing`: where new billing alerts are emailed ('' = nowhere). site:billing:manage. */
+export const billingAlertEmailQuery = queryOptions({
+  queryKey: ['billing', 'alert-email'],
+  queryFn: () => read<{email: string}>(api.billing['alert-email'].$get()),
+});
 
 /** `/dashboard/plans`: every plan's limits. */
 export const planLimitsQuery = queryOptions({

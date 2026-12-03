@@ -5,7 +5,8 @@ vi.mock('../src/platform/config', () => ({config: cfg}));
 const creds = vi.hoisted(() => ({value: {apiKey: 'k', from: 'f'} as {apiKey: string; from: string} | null}));
 vi.mock('../src/server/mail/send', () => ({mailCredentials: () => creds.value, sendMail: vi.fn(), mailConfigured: () => !!creds.value}));
 
-import {gapPassed, renderNotificationEmail, runNotificationEmails} from '../src/server/jobs/notification-email';
+import {gapPassed, MAX_PER_RUN, renderNotificationEmail, runNotificationEmails} from '../src/server/jobs/notification-email';
+import {MAIL_CONCURRENCY} from '../src/server/mail/pool';
 
 const job = {attempt: 1, maxAttempts: 3};
 const NOW = new Date('2026-11-04T12:00:00Z');
@@ -104,5 +105,75 @@ describe('runNotificationEmails', () => {
     await runNotificationEmails(db as any, job, {send: vi.fn(async () => ({kind: 'failed', status: 422}) as const), now: () => NOW});
     expect(JSON.stringify(warn.mock.calls)).not.toContain('secret@example.com');
     warn.mockRestore();
+  });
+});
+
+describe('runNotificationEmails throughput (OPS-4)', () => {
+  /** A database that keeps each person's cursor, so claims behave like the real compare-and-set. */
+  function statefulDb(people: number) {
+    const profiles = new Map<number, {mode: string; cursor: bigint; notifiedAt: Date | null}>();
+    for (let id = 1; id <= people; id++) profiles.set(id, {mode: 'immediate', cursor: 0n, notifiedAt: null});
+    const newest = (id: number) => BigInt(id * 10);
+    const $queryRaw = vi.fn(async (strings: TemplateStringsArray) => {
+      const due = [...profiles].filter(([id, p]) => p.cursor < newest(id)).slice(0, MAX_PER_RUN);
+      if (strings.join('').includes('GROUP BY')) return due.map(([id]) => ({user_id: id, kind: 'mentioned', c: 1, m: newest(id)}));
+      return due.map(([id, p]) => ({user_id: id, mode: p.mode, cursor: p.cursor, notified_at: p.notifiedAt, locale: null}));
+    });
+    const updateMany = vi.fn(async ({where, data}: any) => {
+      const p = profiles.get(where.userId);
+      if (!p || p.cursor !== where.emailNotifyCursor || (where.emailNotifyMode && p.mode !== where.emailNotifyMode)) return {count: 0};
+      p.cursor = data.emailNotifyCursor;
+      p.notifiedAt = data.emailNotifiedAt;
+      return {count: 1};
+    });
+    const findMany = vi.fn(async ({where}: any) => (where.id.in as number[]).map(id => ({id, email: `p${id}@example.com`})));
+    return {$queryRaw, user: {findMany}, userProfile: {updateMany}, emailSuppression: {findMany: vi.fn(async () => [])}};
+  }
+
+  function countingSender() {
+    let inFlight = 0;
+    const seen = {max: 0, to: [] as string[]};
+    const send = vi.fn(async (msg: any) => {
+      inFlight++;
+      seen.max = Math.max(seen.max, inFlight);
+      await new Promise(resolve => setTimeout(resolve, 2));
+      inFlight--;
+      seen.to.push(msg.to);
+      return {kind: 'sent', id: null} as const;
+    });
+    return {send, seen};
+  }
+
+  it('drains 500 queued people in one run, several sends at a time, and a retried run mails nobody twice', async () => {
+    const db = statefulDb(500);
+    const {send, seen} = countingSender();
+    await runNotificationEmails(db as any, job, {send, now: () => NOW});
+    expect(seen.to).toHaveLength(500);
+    expect(new Set(seen.to).size).toBe(500);
+    expect(seen.max).toBeGreaterThan(1);
+    expect(seen.max).toBeLessThanOrEqual(MAIL_CONCURRENCY);
+    // The same job tried again (or the next run): everything was claimed, nothing more goes out.
+    await runNotificationEmails(db as any, {attempt: 2, maxAttempts: 3}, {send, now: () => NOW});
+    expect(seen.to).toHaveLength(500);
+  });
+
+  it('two runs at once mail each person once', async () => {
+    const db = statefulDb(300);
+    const {send, seen} = countingSender();
+    await Promise.all([runNotificationEmails(db as any, job, {send, now: () => NOW}), runNotificationEmails(db as any, job, {send, now: () => NOW})]);
+    expect(seen.to).toHaveLength(300);
+    expect(new Set(seen.to).size).toBe(300);
+  });
+
+  it('a 429 from the provider stops new sends this run; the rest stay unclaimed for the retry', async () => {
+    const db = statefulDb(40);
+    let calls = 0;
+    const send = vi.fn(async () => (++calls === 1 ? ({kind: 'retry', status: 429} as const) : ({kind: 'sent', id: null} as const)));
+    await expect(runNotificationEmails(db as any, job, {send, now: () => NOW})).rejects.toThrow();
+    expect(send.mock.calls.length).toBeLessThanOrEqual(MAIL_CONCURRENCY);
+    const ok = vi.fn(async () => ({kind: 'sent', id: null}) as const);
+    await runNotificationEmails(db as any, {attempt: 2, maxAttempts: 3}, {send: ok, now: () => NOW});
+    // Everyone mailed exactly once in the end (the 429'd person's claim was given back).
+    expect(send.mock.calls.length - 1 + ok.mock.calls.length).toBe(40);
   });
 });

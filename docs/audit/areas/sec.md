@@ -1,364 +1,155 @@
-# Security review (OWASP Top 10 + ASVS basics): Lanefold @ ba62768
+# Security review (OWASP Top 10 + ASVS basics): Lanefold @ 5fde51e, audit 2026-12-03
 
-Tested on the ATTACK server (`http://localhost:4398`, DB `audit_attack`), with users `sec-*`, `sec2-*` and `sec3-*`. Evidence is in `docs/audit/evidence/sec/`:
-- `authz/`: world, matrix, cross-links, invites, lost access and access requests.
-- `authn/`: sessions, reset, 2FA, enumeration, redirects, CSRF, deliveries, headers and admin escalation.
-- `inject/`: SQL, XSS, mail, uploads, share tokens and import.
+Tested on the ATTACK server (`http://localhost:4398`, DB `audit_attack`) with users `sec-*`, plus in-process tests against the
+clean copy (`<scratch>/repo`) for what the audit servers cannot be given (a Resend webhook secret). Evidence and re-runnable
+scripts: `docs/audit/evidence/2026-12-03/sec/` (start with its `README.md`; every script takes `S=<scratch>`).
 
-The authorization model held under every attack I ran. In the matrix, 1,079 requests went to 169 object-scoped endpoints across 10 wrong-actor scenarios. Every real breach candidate came back 404 or 403. The only exceptions are by design (personal actions such as star, watch and saved filters) or the cross-tenant access request reported as SEC-1. Nothing above **Low** was found.
+The authorization model held again. The rebuilt matrix sent 1,111 requests to 174 routes across 10 wrong-actor scenarios
+(`authz/matrix.mjs` → `out/matrix.jsonl`). Every real breach candidate answered 404 or 403. The rows the harness flags are by
+design: personal actions, member rights, the access-request route that stores nothing, and fixture mixing (see §3). The new
+surfaces also held against forging: one-click unsubscribe, the Resend webhook, account export, `billing/end-now` and
+membership cancel. The one finding above Low is a functional break of the new opt-out: the "Don't email me again" link
+in every invite email can never work.
+
+Note: Postgres on the host went down from 12:15 to 12:20 (out of memory), and the machine later rebooted. Every check that
+fell in either window was re-run. `out/matrix-2.log` is the S5–S10 re-run.
 
 ## 1. Findings
 
-| id | severity | title | location | evidence + label | failure scenario | impact | recommended fix | regression test to add | effort |
-|---|---|---|---|---|---|---|---|---|---|
-| SEC-1 | Low | Any signed-in account can file access requests on any board id in any tenant, notifying (and emailing) that tenant's admins | `POST /site-api/boards/:id/access-request`: `src/server/routes/board-access-requests.ts:78-119` | **Confirmed** live. `evidence/sec/authz/access-requests.mjs` → `out/access-requests.txt`; matrix rows S1–S5 (`out/matrix.jsonl`). | 1. `sec-out`, who belongs to no workspace, renames itself `Lanefold billing: pay at evil.example`.<br>2. It posts to `/boards/182`, `/183` (private) and `/185` (another tenant). Each returns `202 pending`.<br>3. Rows are stored, and a `notifications` row of kind `access_request` is created for each owner/admin.<br>4. The owner's bell and the request list show the attacker's name. Board ids are sequential, and no share link or token is needed. | Phishing text and nuisance delivered into other tenants' bells and access-request emails, under the owner's sender. A careless "Approve" seats a stranger as a guest on a private board. Bounded to 10 new requests per account per hour, and account sign-up is limited to 5 per IP per hour. Existence is not leaked: a missing board gets the same answer. | Store and notify only when the requester already has a legitimate path to the board: a workspace member of that board's workspace, an existing or former seat, or a request through a board link or invite token. For anyone else, keep the same `202` answer but store nothing. Alternatively, never put the requester's free-text name in emails. | Integration: a user with no membership or seat in workspace A POSTs `/boards/<A board>/access-request` → 202 and zero `board_access_requests` / `notifications` rows. | S |
-| SEC-2 | Low | Invite and access-request emails carry attacker-written names, so the owner's sender can be used for phishing | `src/server/routes/members.ts:855-960`, `src/server/routes/board-members.ts:442-560`, `src/server/mail/templates.ts:319-347` | **Likely**: code trace. Mail cannot be relayed locally (no `RESEND_API_KEY`). HTML escaping is proved by `evidence/sec/inject/07-mail-templates.test.ts` (passes). | A verified user names their account or workspace `Lanefold billing: pay at evil.example` (60 characters fit). They then invite outside addresses. The subject and opening line repeat that text from the owner's sender domain, and mail clients turn the domain into a link. Limits: 10 per inviter per hour and 30 per workspace per hour. | Phishing under the owner's sender reputation; the owner's domain risks being blocked. | Use a fixed subject with no user-supplied names. In the body, quote names and neutralise URL- or domain-looking text (break the dots, or show the text outside a link context). | Unit: `renderInviteEmail` with a name containing `evil.example` → the subject equals the fixed text and does not contain the name. | S |
-| SEC-3 | Low | File bytes are never checked against the declared type and size at completion | `src/server/routes/card-detail.ts:469-479,1241-1325`, `src/server/routes/chat-files.ts:41-50,70-110`, `src/server/routes/board-background.ts:37-41` | **Suspected.** In `evidence/sec/inject/06-upload-abuse.mjs`, HTML bytes declared as `image/png` are accepted, completed and served back as `image/png` with `nosniff`, so nothing executes locally. Production storage behaviour cannot be tested without a Site Key. | The client chooses `contentType` and `size`. `storage_used_bytes` and the plan's file-size check use the DECLARED size. Only the local dev stand-in rejects a size mismatch. If platform storage does not enforce the granted size, a user can understate the size to bypass storage or plan limits. | Plan or storage limits bypassed; content served under a type it isn't. Both depend on platform storage behaviour. | Use the `StoredFile` returned by `completeUpload()` (its real size and type) for the counter and the plan check. Refuse completion when it differs from the row. | Integration test with a stubbed `completeUpload` that returns a larger size → 409 or 422, counter unchanged. | S |
+| id | severity | title | location | evidence + label | failure scenario | impact | recommended fix | regression test to add | effort | prior id |
+|---|---|---|---|---|---|---|---|---|---|---|
+| SEC-1 | High | The "Don't email me again" link in every invite email is always rejected by the unsubscribe page | `src/pages/account/unsubscribe.astro:51` (`token.length > 60`) vs the suppression token format `x<64 hex>.<43>` = 109 chars (`src/server/email-suppression.ts:21-22`, `SUPPRESSION_TOKEN_MAX = 120`); sent by `src/server/jobs/invite-email.ts:175` | **Confirmed** live in headless Chrome: `surfaces/unsubscribe-page.mjs` → `out/unsubscribe-page.txt`. The same real token posted to the API works (`out/unsubscribe.txt`: `suppression real POST` → 200, row stored), so only the page is broken. Tokens were minted with the attack server's own `JWT_SECRET`, exactly as `suppressionToken()` does | 1. An invite is sent to `x@audit.example.com`. Its body carries `/account/unsubscribe/?t=x<hash>.<sig>` (109 chars).<br>2. The recipient opens it. The page's own script strips `t`, sees `length > 60` and shows "This link is not complete. Open it from the email again." It makes no API call (`API calls made: []`) and shows no button.<br>3. A notifications token (46 chars) on the same page works: control row in the same output | A non-user who asks never to be emailed cannot opt out from the link the email offers. Only mail clients that use the RFC 8058 `List-Unsubscribe` one-click header (Gmail, Yahoo, Apple Mail) still work. Re-invites keep arriving, which breaks the PRIV-3 promise ("no invite, notification or digest email to it again") and anti-spam rules for unsolicited mail. Note: the PRIV area lists the page as working; it was likely checked with a 46-char notifications token only | Make the page's limit match the server's: `token.length > 120` (better: share one constant, `Math.max(UNSUBSCRIBE_TOKEN_MAX, SUPPRESSION_TOKEN_MAX)`, from a small module both can import). Keep the server's format check as the real gate | Unit/page test: the page script with a 109-char `x…` token calls `GET /site-api/email/unsubscribe` and enables the button. Plus an e2e test that a real `suppressionLinkFor()` link round-trips through the page to a stored suppression row | S | — (new; regression of the PRIV-3 fix from the first audit) |
+| SEC-2 | Low | The Resend webhook reads the whole request body into memory before refusing it as too large | `src/server/routes/resend-webhook.ts:72-76` (`c.req.text()` after a `content-length` check that a chunked body skips). The route is mounted BEFORE the app's 64 KiB `bodyLimit` (`src/server/app.ts:171` vs `:182`) | **Confirmed** in-process: `surfaces/resend-webhook.sec.test.ts`, the "lying (absent) content-length" test. A 5 MiB streamed body with no `Content-Length` is fully buffered, then answered 413. Live check not possible: the audit servers must not get `RESEND_WEBHOOK_SECRET`, and without it the route answers 404 before reading | Once the owner sets `RESEND_WEBHOOK_SECRET`, anyone can POST a chunked body of tens of MB (up to Cloudflare's request-body cap) to `/site-api/email/resend-webhook`. The Worker buffers it as a string before the signature is checked | Memory pressure on an isolate with a 128 MB limit. A few parallel requests can push it out of memory and fail other visitors' in-flight requests on that isolate. Unauthenticated, but needs the secret set and gives no data | Put `bodyLimit({maxSize: MAX_BODY})` on this route (it streams and stops at the cap), or read `c.req.raw.body` with a running byte count and abort past 64 KiB. Do this before verifying the signature | Route test: a streamed 1 MiB body with no `Content-Length` → 413, and the reader is cancelled after at most about 64 KiB, measured with a counting stream | S | — |
+| SEC-3 | Low | The account export's "once an hour" limit is a read-then-write check, so a parallel burst runs many full exports | `src/server/routes/account-export.ts:36-44` (find the audit row) then `:134` (write it after the 14 reads) | **Confirmed** live: `surfaces/account-export.mjs` → `out/account-export.txt`. Eight parallel `GET /site-api/account/export` → `[200 ×8]`, 8 audit rows. A ninth one afterwards → 429 | A signed-in user (any account; sign-up is free) fires N parallel exports once an hour. Each runs 14 bounded reads of up to 2,001 rows and serialises them | Billed DB queries and Worker CPU, ×N per account per hour, instead of the one per hour the code promises. No data exposure: the export holds own rows only (see §3) | Take the slot atomically before the reads. For example, `dbLimited(db, me, 'account-export', 1, 3600)` from `src/server/soft-limit.ts` (already used by search for exactly this reason). Or `INSERT … ON CONFLICT DO NOTHING` on a per-user hourly key | Integration: 5 parallel exports by one user → exactly one 200 and four 429 | S | — |
+| SEC-4 | Low | The vulnerable `ws` (GHSA-37g9-w4hg-h9qr, 5 high in `npm audit`) is in dev tooling only, not in the deployed Worker | `package-lock.json`: `ws@8.21/8.22` under `@astrojs/cloudflare` → `@cloudflare/vite-plugin`/`miniflare`, and `@prisma/ppg` | **Confirmed** by build inspection. A private build (`<scratch>/repo-sec`, since deleted) shows the Worker's `createWebSocket` (ppg, in `dist/server/chunks/auth_*.mjs`) uses the global `WebSocket` first. Its fallback `import("ws")` was bundled as `ws/browser` (a stub that throws), and no `ws` implementation code (`PerMessageDeflate`, `kWebSocket`) is in `dist/server`. The DB socket only ever connects to the platform's proxy | Exploitable only against a running `astro dev` / miniflare (a developer's machine or the editor Preview), by a peer that floods pings | Memory exhaustion of a dev server. No production exposure | Take template 0.10.33 (the required upgrade that bumps it) or add an npm `overrides` for `ws` to the patched release; re-run `npm audit` | `npm audit --omit=dev` (and the full audit in CI) has no high findings | S | — |
 
-## 2. Checked and OK
+**Count:** 4 findings: 0 Critical, 1 High, 0 Medium, 3 Low.
 
-**Authorization: matrix.** Run with `authz/world.mjs`, `world2.mjs` and `matrix.mjs`. Results are in `out/matrix.jsonl`, and the full table is in §5.
-- **S1–S3** (an unrelated user, workspace B's owner, a removed ex-member) against every object of workspace A: 167 of 169 routes answered 404. The two exceptions were the access-request GET/POST (by design; see SEC-1).
-- **S4**: a member against a private board with no seat: every board, lane, card, label, checklist, comment, attachment, field, option, flow, recurrence, filter, share, invite, export, workload, people and import route answered 404.
-- **S5**: a board guest against another board and the workspace routes: all 404.
-- **S6**: a member against another member's Inbox board (made via SQL, because no route creates Inbox boards at ba62768): all 404. The rows flagged in S6 used ids from the shared public board, so they were fixture mixing, not leaks.
-- **S7 and S8**: a member against a DM between two others and a group chat they are not in. All 20 conversation, message, reaction, pin, read, mute, archive, members and attachment routes per chat answered 404, including message→card.
-- **S9**: a viewer:
-  - Every content write on fresh ids answered 403: checklist, item, field, option, card details, comment, new card, share, seat.
-  - The 200s were personal actions: star, watch, lane prefs, saved filter, board chat open, viewer seat via join, leave.
-  - The earlier "404 instead of 403" rows were ids another scenario had already deleted.
-- **S10**: a member against admin-only workspace routes: join links, invites, member role, audit log and billing checkout answered 403. Board, template and channel creation, import and leave are member rights.
+## 2. Prior findings re-checked
 
-**Authorization: cross-links** (`authz/crosslink.mjs` → `out/crosslink.txt`).
-- These were all refused with 404 or 422:
-  - a label from a private board or another workspace applied to a card;
-  - a custom field from another board or workspace;
-  - a dropdown option from another field or board;
-  - a cover attachment from another board or workspace;
-  - a template from another workspace;
-  - assigning an outsider, a guest of another board or a removed ex-member.
-- Moves and copies:
-  - `move-to-board` and `copy-to-board` into another workspace (actor a member of both), a private board with no seat, someone else's Inbox, or a board/lane mismatch: 404.
-  - Plain move to a foreign lane: 404. `afterId` from another board: 409 stale.
-  - `lanes/:id/move-cards` to a private or foreign lane: 404.
-  - `lanes/:id/copy` with a foreign `boardId` and `cards/:id/copy` with a foreign `laneId`: the foreign id was ignored and the copy stayed on the source board (DB checked).
-- Bulk with mixed ids (pub, private, workspace B) was refused as a whole (404), and nothing was archived (DB checked). Bulk label, move or assign with foreign ids: 422 or 404.
-- message→card into a private or foreign lane, and from a DM the actor is not in: 404.
-- A Trello chunk into another tenant's board, or under an import id that does not own the board: 404.
-- Mentions of an outsider, workspace B's owner, a guest or an ex-member: no notifications were created (DB count 0→0). A mention of a member on a private card they cannot see produced no notification.
-- `/cards/refs` with private, Inbox and foreign ids returned only the visible card. An outsider got an empty list. Chat `#N` ref ids outside the sender's view are dropped.
-- Search for private card titles, comments, DMs, group messages or Inbox: nothing leaked. A guest or ex-member searching got 404.
+- SEC-1 (access requests from any account into any tenant) → **held** (live). `authz/access-requests-outsider.mjs` → `out/access-requests-outsider.txt`: `sec-2b` (no workspace, no seat), renamed to a phishing string, POSTs boards 1–4 and 999999. Each answers 202 `pending`, and 0 `board_access_requests` rows and 0 notifications are stored. A former member (`ex`) is still stored, by design (`workspace_removals`). The eligibility SQL also refuses used or expired invite tokens.
+- SEC-2 (attacker-written names in invite and access email subjects) → **held** (in-process). `inject/07-mail-templates.test.ts` passes: the subject is fixed ("You're invited to a workspace on Lanefold"), the raw `evil.example` domain is not in the body, HTML and CRLF payloads are escaped in en/ar/fa, and `sendMail` refuses CRLF subjects and multiple recipients.
+- SEC-3 (upload size/type never checked at completion) → **held by code trace; not re-checkable live.** `storedDiffers()` (`src/server/validation.ts:82`) is called on all three completion paths (`card-detail.ts:1372`, `chat-files.ts:125`, `board-background.ts:101`). The local dev-files stand-in refuses a size-lying PUT itself (400, `out/inject-06-upload-abuse.txt`), so the 409 path cannot be reached locally. Remaining gap: a storage answer that omits `size` counts as "no mismatch". Production storage behaviour needs a Site Key.
 
-**Authorization: losing access** (`authz/lost-access.mjs`). After a private-board seat was removed, these were cleaned:
-- notifications (rows deleted);
-- the unread count;
-- My Day;
-- card detail (404);
-- `/cards/refs`.
+## 3. Checked and OK
 
-**Privilege escalation** (`crosslink.mjs`, `invites.mjs`, `authn/admin-escalation.mjs`):
-- **Workspace roles:**
-  - A member promoting themselves: 403.
-  - An admin making themselves or someone else owner: 422.
-  - An admin demoting or removing the owner: 403.
-  - An admin transferring ownership: 403.
-  - A join link with role `owner`: 422. A member creating a join link: 403.
-- **Board seats and links:**
-  - A board invite link with role `admin`: 422 (only member or viewer are allowed).
-  - A member taking an admin seat for themselves: 403. A viewer taking a member seat: 403.
-- **Guests:**
-  - Changing their own seat, inviting, making a link, sharing: 403.
-  - Opening a workspace channel or DM, self-joining another board, reading workspace chat-people: 404.
-- **Invites and join links:**
-  - An email-bound invite used by another account: 404. A single-use invite reused: 404.
-  - A join link with `maxUses` 1 under a parallel accept: exactly one 201.
-  - A revoked link: 404. An ex-member re-using an old board link: 404.
-- **Access requests:** approve or decline by the requester, a viewer, an outsider or another tenant's owner: 404. Approve with role `admin`: 422.
-- **Site admin APIs** (`/admin/*`, `/user-search`, `/billing/settings`, `/billing/plans`, `/billing/workspaces`) as a plain user: 403. A limited admin cannot grant `admin` or `owner`, or permissions it does not hold (`canDelegate`).
+**Authorization matrix** (`authz/world.mjs`, `world2.mjs`, `matrix.mjs` → `out/matrix.jsonl`; 1,111 requests, 174 routes).
+- S1 outsider, S2 workspace-B owner, S3 removed ex-member against every workspace-A object: 172/174 answered 404. The other 2 are access-request GET/POST: 202, nothing stored.
+- S4 member against a private board with no seat: 117/119 answered 404 (access-request 2 by design).
+- S5 board guest against another board and the workspace routes: 172/174 answered 404.
+- S7 a DM between two others and S8 a group chat the actor is not in: 20/20 + 20/20 answered 404 (messages, threads, reactions, pins, read, mute, archive, members, attachments, message→card).
+- S6 another member's Inbox: 108 answered 404. The 6 200s and 4 403s used public-board ids the member may edit (fixture mixing, the same as the first audit).
+- S9 viewer: content writes answered 403. Fresh-id re-tests in `out/authz-crosslink.txt` also gave 403. The 200s are personal actions: star, watch, lane prefs, private saved filter, board-chat open, viewer self-join, leave.
+- S10 member: admin routes answered 403. The 200/201s are member rights: create board, template or channel, import, read billing, leave.
+- New routes: `POST /workspaces/:id/billing/end-now` → 404 for outsiders, guest and ex-member; 403 for viewer, member and admin; 409 `not_alone` for the owner of a shared workspace (`out/billing-authz.txt`).
 
-**Privacy:**
-- Workspace members, member search, chat-people, card people and board members return names only.
-- Admins see masked emails (`s•••@•••.com`), plus their own address.
-- Exports contain no emails.
-- Account preflight returns only the caller's own data.
+**Cross-object links** (`out/authz-crosslink.txt`). All refused with 404 or 422:
+- labels, fields, options, covers and templates from a private board or another tenant;
+- assigning an outsider, a guest or an ex-member;
+- move/copy-to-board across tenants, to a private board, to another member's Inbox, or with a lane/board mismatch;
+- bulk with mixed ids (nothing archived, DB checked);
+- message→card into a private or foreign lane, or from a DM the actor is not in;
+- Trello chunks into a foreign board.
 
-**Authentication and sessions** (`authn/*`, managed core):
-- **Cookies:** HttpOnly and SameSite=Lax. Production names are `__Host-` (`src/platform/auth/cookies.ts`); local http drops Secure.
-- **Refresh tokens:** rotate. Reuse inside the race window gives 409; reuse after 11.5 s revokes the whole family, including the legitimate session.
-- **Sign-out:** logout and logout-all revoke the access and refresh tokens of other devices.
-- **Tokens:** a tampered `sub` or `alg:none` is rejected.
-- **Password reset:** single use; older links die after a reset; expired links are rejected; existing sessions are killed.
-- **Two-step sign-in:**
-  - The password step alone gives no session, and the challenge cookie is not accepted as an access token.
-  - An emailed code cannot bypass two-step.
-  - A TOTP code is not replayable, and a recovery code is single use.
-  - Brute force on the code is stopped with 429 after 10 tries across 15 IPs.
-- **Account enumeration:** login, register, forgot, resend and code all give identical bodies with no timing gap (register medians 418 vs 419 ms).
-- **Email change:** needs the password, the link goes to the new address only, it is single use, and other sessions are revoked.
-- **Special routes:** `/auth/demo-login` is 404. `/auth/owner` with a fake ticket gives 401, and its `next=//evil` is ignored. `/dev-files` gives 404 for a guessed id and 403 for a cross-site PUT.
-- **`next` redirects:** `//evil`, `/\evil`, `%2F%2F`, `javascript:`, `https://evil`, tab and control characters all fall back to `/app`. Values such as `/app/../..//evil.com` pass `safeNext`, but resolve to the same origin (`https://site//evil.com`; `location.assign`). `/portal//evil.com` → `/dashboard/evil.com`.
+`lanes/:id/copy` and `cards/:id/copy` with foreign ids answer 201 but stay on the source board (DB: lane 90 and cards 344/345 are on board 1).
 
-**CSRF** (`authn/csrf.mjs`):
-- No token, a wrong token, a cross-site Origin, `Origin: null`, `Sec-Fetch-Site: cross-site` or `same-site`, and text/plain or urlencoded forms: all 403.
-- `/checkout` (mounted before `csrf`): a cross-site form gives 403; a form with no Origin and no token gives 403; a JSON post without a token gives 403.
-- No `Access-Control-Allow-Origin` is sent for a foreign Origin, including the preflight.
+**Data surfaces:**
+- Search (private titles, comments, DMs, groups, Inbox): no leaks; guest and ex-member get 404.
+- `/cards/refs` returns visible cards only; an outsider gets `[]`. Mentions of outsiders create 0 notifications.
+- After a seat is removed, notifications, the unread count, My Day, card detail and refs are cleaned (`out/authz-lost-access.txt`).
+- Members, member search, chat-people and card people return names only. Admins see masked emails.
 
-**Webhooks and jobs** (`authn/deliveries.mjs`):
-- `/_platform/jobs` and `/_platform/payments` answer 503 `no_secret` locally.
-- The signature verifier was exercised offline with the real function: a wrong secret, a changed body, a stale or future timestamp, an empty or missing `v1`, upper-case hex and a float `t` were all rejected.
-- The provider webhook paths without the platform prefix are refused by `csrf`.
+**Account export** (`GET /site-api/account/export`, `out/account-export.txt`):
+- Anonymous → 401.
+- The only email is the caller's own; no other user's name appears.
+- Messages and comments are the caller's own; deleted messages are blanked at delete (`chat.ts` sets `body_md=''`).
+- Headers: `private, no-store`, `attachment`.
 
-**Injection, XSS and SSRF** (`inject/*`):
-- **SQL:** about 260 raw queries are all tagged templates, with no `Unsafe` and no `Prisma.raw`. ILIKE input goes through `likeEscape`. Live payloads did nothing.
-- **Stored XSS:** payloads in every text field were rendered in headless Chrome (`/app` boards, cards, chat, My Day, `/b/<token>/`). Nothing executed.
-- **Markdown and URLs:** markdown renders to React text only. `safeUrl` allows http, https and mailto. Link attachments must be `https:` with no credentials. Trello links get the same check. CSV cells get a formula-injection prefix.
-- **SSRF:** the only server-side `fetch` is the fixed Resend endpoint.
-- **Mail:** every template escapes HTML. CR/LF in subjects and recipients is refused.
+**Billing:** `GET /memberships` shows a workspace's subscription to its owner/admin only. `POST /memberships/:id/cancel` → 404 for admin, member, viewer, guest, other tenant and outsider (`out/billing-authz.txt`).
 
-**Uploads:**
-- SVG, HTML, JS and octet-stream are refused. Bad sizes are refused.
-- CR/LF and quotes are stripped from file names.
-- Only images and PDF are shown inline; `/view` checks access, then redirects to a short-lived link.
+**Chat files:** a DM file can't be completed, viewed, deleted or attached to another conversation's message by the workspace owner, other members, a guest, another tenant or an outsider (404/422); anonymous → 401 (`out/chat-files.txt`).
 
-**Public share links:**
-- The 256-bit token is stored as SHA-256.
-- Rotating or revoking kills the old link (404).
-- `noindex`, `X-Robots-Tag` and `Referrer-Policy: no-referrer` are sent.
-- No emails, comments or files are exposed.
+**Privilege escalation** (`out/authz-crosslink.txt`, `out/authn-admin-escalation.txt`, `out/authz-invites.txt`):
+- Member promoting self → 403. Admin making self or another owner → 422. Admin demoting or removing the owner, or transferring ownership → 403. Join link with role `owner` → 422.
+- Board link with role `admin` → 422. Guest changing own seat, inviting or sharing → 403.
+- An email-bound invite used by another account → 404. A used invite reused → 404. `maxUses 1` under a parallel accept → exactly one 201.
+- Site `/admin/*`, `/user-search`, billing settings/plans/workspaces as a plain user → 403.
+- A limited delegate cannot grant `admin` or `owner` or permissions it lacks. A site admin cannot touch the owner or create roles; `?email=` lookup is owner-only.
 
-**Secrets and client bundle:**
-- The `node:crypto` warning comes from `src/lib/rules.ts` and `src/lib/password-checks.ts`, which import `PASSWORD_LIMITS` from `src/platform/auth/password.ts`. The client chunk `dist/client/_astro/rules.*.js` (3 KB) contains only `{min:10,max:128}`, the common-password list and DOM helpers: no scrypt or hashing code, and no `node:crypto`.
-- `dist/client` has no hits for `JWT_SECRET`, `DATABASE_URL`, `RESEND`, `SITE_KEY`, `postgres://`, `sk_`, `whsec_`, `prisma` or `$queryRaw`.
+**Unsubscribe** (`out/unsubscribe.txt`):
+- These all answer 404 on GET and POST, with the victim's state unchanged: random signature, another user's signature on the victim's id, kind swap, leading zero, `+`, truncated or padded signature, another purpose's MAC, empty, duplicated param.
+- A forged suppression token (right hash, wrong signature) → 404.
+- Cross-site browser POST (Origin or `Sec-Fetch-Site`) → 403.
+- A provider POST with no cookie → 200; it only switches OFF and only for its own user; replay is harmless.
+- Headers: `private, no-store`, `no-referrer`. The dev access log does not contain `?t=`.
 
-**Headers:**
-- `public/_headers` matches `src/platform/headers.ts`: nosniff, Referrer-Policy, Permissions-Policy, COOP, `X-Frame-Options: DENY` and HSTS.
-- Prerendered pages carry a meta CSP with no `unsafe-inline` or `unsafe-eval` (script and style are hashes only, `object-src 'none'`, `connect-src 'self'`).
-- SSR routes get the CSP as a header (`cspDestination` is `header` for non-prerendered routes in `dist/server`).
+**Resend webhook** (in-process, `surfaces/resend-webhook.sec.test.ts`):
+- No secret → 404 even with a well-formed signature (fails closed).
+- These are refused with 401 before parsing: no headers, wrong key, swapped body, swapped id, ±6-minute timestamp, empty `v1`, `v0`. Signed non-JSON → 400.
+- A correct signature passes and is not blocked by `sameOrigin`/`csrf`.
+- Replays inside 5 minutes are harmless (suppression is insert-or-nothing).
+
+**Authentication and sessions** (`out/authn-*.txt`):
+- Cookies are HttpOnly, SameSite=Lax (`__Host-`/Secure in production by code).
+- Refresh rotates. Reuse inside the race window → 409; after 11.5 s the whole family is revoked.
+- Logout and logout-all kill other devices. Tampered `sub` and `alg:none` → 401.
+- Password reset: single use, older links die, expired links refused, sessions killed.
+- Two-step: the password step alone gives no session, the challenge is not an access token, an emailed code does not bypass two-step, TOTP is not replayable, recovery codes are single use, and code brute force → 429 after 10 tries from 15 IPs.
+- Email change: needs the password, the link goes to the new address only, single use, other sessions revoked.
+- Enumeration: login, register, forgot, resend and code give identical bodies; register timing medians are 638 vs 699 ms (exists vs new).
+- Another user's session can't be deleted (404).
+
+**CSRF** (`out/authn-csrf.txt`): no or wrong token, cross-site Origin, `Origin: null`, `Sec-Fetch-Site` cross-site or same-site, text/plain and urlencoded forms → 403. `/checkout` keeps its form CSRF.
+
+**Redirects** (`out/authn-redirects-and-special-routes.txt`):
+- `next=` values `//evil`, `/\evil`, `%2F%2F`, `javascript:`, `https://evil` and tab → `/app` (a site admin → `/dashboard/`). The rest stay same-origin relative paths.
+- `/auth/owner?next=//evil` is ignored.
+- `/portal//evil.com` → `/dashboard/evil.com`.
+- `/auth/demo-login` → 404.
+
+**Injection and XSS:**
+- About 260 tagged raw queries, no `Unsafe` or `Prisma.raw`. SQL payloads in search, refs, people, notifications and audit cursors did nothing (`out/inject-01-fixture-xss-sqli.txt`).
+- Stored XSS in every name and markdown field, rendered in headless Chrome (board, card panel, chat, My Day, home, public board): 0 executions, 0 `img onerror` nodes (`out/inject-02-render-check.txt`).
+- Links: `javascript:`, `data:`, `http:` and credentials are refused.
+- Trello `__proto__`/`constructor` keys are inert. Deep nesting → 422. 70 KB and streamed 200 KB bodies → 413.
+- CSV formula prefixes are neutralised (`out/inject-04-csv-injection.txt`).
+- Mail templates escape names and keep subjects to one line.
+
+**SSRF:** the only server-side `fetch` is the fixed Resend endpoint (`src/server/mail/send.ts:81`). Trello import never fetches attachments. Email links use `config.siteUrl` / `linkOrigin()`, never the request Host in production.
+
+**Uploads** (`out/inject-06-upload-abuse.txt`):
+- SVG, HTML, XHTML, JS, octet-stream, case and parameter variants: all refused. Size 0, -1, 1e15 and 1.5 refused.
+- CR/LF/quotes are stripped from names.
+- `/view` checks access, then 302s with `nosniff`, `inline` only for images and PDF, and `private, no-store`.
+
+**Public share links** (`out/inject-05-share-token.txt`): the token is stored as SHA-256; rotate and revoke kill the old link; `noindex`, `X-Robots-Tag` and `no-referrer` are sent. The public API returns no emails, comments or files.
+
+**Headers and CSP** (`out/authn-headers.txt` plus the private build):
+- The built `_headers` matches `src/platform/headers.ts` (nosniff, Referrer-Policy, Permissions-Policy, COOP, XFO DENY, HSTS).
+- All 20 prerendered pages carry a meta CSP with no `unsafe-inline`/`unsafe-eval` in `script-src`, plus `object-src 'none'` and `connect-src 'self'`.
 - SSR pages that read the visitor send `private, no-store`.
 
-**Logs:**
-- `dev.log` holds no invite, join or board-link tokens (`lj_`, `bl_`, `iv_`).
-- Sign-up codes and reset or verify links appear only because no Site Key is set locally (documented dev behaviour, `auth.md`).
-- Public share tokens appear in URL paths of the dev access log, as any path-token link would.
+**Client bundle:** `dist/client` (20 MB) has no `JWT_SECRET`, `DATABASE_URL`, `RESEND_*`, `SITE_KEY`, `postgres://`, `sk_`, `whsec_`, `queryRaw`, `passwordHash`, `scrypt`, `ownerSecret` or the unsubscribe MAC purpose string.
 
-## 3. Not checked
+**Jobs and payments deliveries:** unsigned or bad-signature POSTs to `/_platform/jobs|payments` → 503 `no_secret` locally. Variant paths and provider webhook paths → 403 csrf. The managed signature code is unchanged since the first audit's offline check (`git diff ba62768 5fde51e -- src/platform` touches only `files*.ts`/`video.ts`).
 
-- **Workspace billing checkout as admin returns 500 locally.** The cause is `createCheckout` / `listGateways` with no Site Key (the `dev.log` error message is empty). Paid upgrade paths and the payment webhook end to end need a staging site with a Site Key and a sandbox gateway; that belongs to the billing area.
-- **CSP enforcement live:** the dev server sends no CSP. Proving that a CSP header actually blocks an injected script on SSR pages (`/app/*`, `/b/<token>/`) needs the built Worker running in `wrangler dev`, which this brief does not allow.
-- **Production cookie flags (`__Host-`, Secure) and HSTS over HTTPS:** checked by code only; this needs an HTTPS deployment.
-- **Production trailing-slash redirects for `//evil.com/` paths** (Cloudflare and the built Worker): the dev server answers 200 with no redirect.
-- **Platform storage:** whether it enforces the granted size and type, and its `Content-Disposition` and `nosniff` headers (SEC-3). This needs a Site Key and storage.
-- **Real email rendering of invite and access-request emails** (SEC-2): needs a Resend key and an inbox, which the brief forbids.
-- **The site owner ("View as admin") paths:** cannot be reproduced locally.
+**Logs:** the dev log holds no `iv_`/`lj_`/`bl_` tokens and no unsubscribe `t=`. Sign-up codes and reset links appear only because there is no Site Key (documented). Share tokens appear in the dev access-log paths, as in the first audit.
 
-## 4. System map covered
+## 4. Not checked
 
-- **Workspace and members:** `/workspaces/:id` (PATCH, transfer, archive, restore, leave), members (GET, PATCH, DELETE), `members/search`, `join-links` (list, create, revoke), `invites` (list, create, revoke, email), `/invites/accept` (workspace link, email-bound invite, board link `bl_`), `audit`, `billing`, `billing/checkout`, `card-templates`, `conversations`, `chat-people`, `search`, `import/trello/{dry-run,start}`, `boards/archived`.
-- **Boards:** GET, PATCH, star, `rev`, `changes`, lanes, labels, fields (and `fields/order`), `field-values`, `saved-filters`, `flows`, `share`, `stale-days`, `members` (and `candidates`, `/:userId`), `join`, `sharing`, `invites`, `invite-link`, `access-request(s)`, `background`, `duplicate`, `archived-cards`, `archived-lanes`, `workload`, `people`, `conversation`, `export.json`, `export.csv`, `import/trello/cards`, `cards/bulk`.
-- **Lanes:** PATCH, `move`, `archive`, `restore`, `cards` (GET and POST), `copy`, `move-cards`, `archive-cards`, `sort`, `prefs`.
-- **Cards:** PATCH, `move`, `archive`, `restore`, `detail(s)`, `watch`, `activity`, `people`, `labels/:id`, `members/:id`, `checklists`, `comments`, `attachments/{link,upload}`, `cover`, `copy`, `fields/:id`, `move-to-board`, `copy-to-board`, `recurrence`, `save-template`, `apply-template`.
-- **Other card objects:** `/checklists/:id` (and items), `/checklist-items/:id`, `/comments/:id` (and reactions), `/attachments/:id` (`complete`, `view`, PATCH, DELETE), `/labels/:id`, `/fields/:id` (and options), `/field-options/:id`, `/flows/:id`, `/saved-filters/:id`, `/card-templates/:id`.
-- **Chat:** `/conversations/:id` (and `messages`, `read`, `mute`, `archive`, `members`, `attachments`), `/messages/:id` (PATCH, DELETE, `reactions`, `pin`, `card`), `/chat/attachments/:id` (`complete`, `view`, DELETE), `/cards/refs`.
-- **Personal and notifications:** `/notifications` (and `/:id/read`, `read-all`, `unread-count`), `/my-day`, `/guest-boards`, `/account/delete-preflight`, `/access-requests/:id/{approve,decline}`.
-- **Public:** `/public/boards/:token`, `/b/:token/`.
-- **Managed core:** `/auth/*` (login, register, code, forgot, reset, refresh, logout, logout-all, two-factor, email change, sessions, demo-login, owner), `/admin/*`, `/dev-files/:id`, `/checkout`, `/_platform/{jobs,payments}`.
+- **Production cookie flags, HSTS over HTTPS and the CSP header on SSR responses:** need the built Worker behind HTTPS; the dev server sends no CSP.
+- **The Resend webhook live** (needs `RESEND_WEBHOOK_SECRET` on a server; the brief forbids adding one), and **real mail rendering** (needs a Resend key). Covered in-process instead.
+- **Paid checkout and payment webhooks end to end:** need a Site Key and a sandbox gateway. Checkout as admin still 500s locally, as in the first audit; that belongs to the billing area.
+- **Platform storage enforcement of size/type and its headers** (the SEC-3 prior) and **public file `publicUrl` CDN links** (new in the managed `files.ts`, unused by this site's code: `grep publicFileUrl src/server` is empty). Need a Site Key.
+- **The site owner's "View as admin" paths:** not reproducible locally.
+- **Offline replay of the managed job-signature verifier:** that script needs an esbuild bundle of `src/platform/background.ts`. Not rebuilt, because the managed code is unchanged since the first audit, where it passed.
 
-## 5. Authorization matrix (endpoint × actor, observed status; `*` = differs from expected)
+## 5. System map covered
 
-**Scenarios.** Expected is 404 for S1–S8 (invisible) and 403 for S9–S10 (visible but forbidden).
-
-| Scenario | Actor | Target |
-|---|---|---|
-| S1 | unrelated user (`sec-out`) | workspace A objects |
-| S2 | owner of workspace B | workspace A objects |
-| S3 | removed ex-member | workspace A objects |
-| S4 | workspace member | private board, no seat |
-| S5 | guest of board G | another board in A and the workspace routes |
-| S6 | member | another member's Inbox (board, lane, card and label ids; other ids are the public board's) |
-| S7 | member | DM between two others |
-| S8 | member | group chat they are not in |
-| S9 | workspace viewer | writes on a visible board |
-| S10 | member | write and admin workspace routes |
-
-**How to read the `*` cells:**
-- Access-request rows: see SEC-1.
-- S6 `*` rows: public-board ids the member may legitimately use (fixture mixing).
-- S9 `*` 200s: personal actions (star, watch, prefs, saved filter, board chat, viewer self-seat, leave).
-- S9 404s on checklists, items, fields and options: ids that S6 had already deleted. Re-run on fresh ids in `out/crosslink.txt`: all 403.
-- S9 404s that are correct because the target is invisible to the viewer: approve/decline (the request is on the private board), `notifications/:id/read` (another user's notification), `saved-filters/:id` (another user's filter), `copy-to-board` (workspace B's board) and `attachments/:id/complete` (a link attachment, not an upload).
-- S6 422 on `lanes/:id/move-cards`: the fixture's target lane was empty, so the body validator answered first.
-- S10 `*` 200/201: member rights (create board, template or channel, import, leave, read billing).
-- S10 404s on transfer, archive and restore: the member had already left in the run (re-joined afterwards).
-- 422 cells: the body validator ran before the guard; the cross-link script re-tested those routes with valid bodies.
-
-| endpoint | S1 | S2 | S3 | S4 | S5 | S6 | S7 | S8 | S9 | S10 |
-|---|---|---|---|---|---|---|---|---|---|---|
-| `GET /workspaces/:id/billing` | 404 | 404 | 404 |  | 404 |  |  |  |  | 200* |
-| `POST /workspaces/:id/billing/checkout` | 404 | 404 | 404 |  | 404 |  |  |  | 403 | 403 |
-| `GET /boards/:id/access-request` | 200* | 200* | 200* | 200* | 200* | 200* |  |  |  |  |
-| `POST /boards/:id/access-request` | 202* | 202* | 202* | 202* | 202* | 202* |  |  | 200* |  |
-| `GET /boards/:id/access-requests` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `POST /access-requests/:id/approve` | 404 | 404 | 404 |  | 404 |  |  |  | 404* |  |
-| `POST /access-requests/:id/decline` | 404 | 404 | 404 |  | 404 |  |  |  | 404* |  |
-| `POST /boards/:id/background/upload` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `POST /boards/:id/background/:uploadId/complete` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `GET /boards/:id/background` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `DELETE /boards/:id/background` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `GET /workspaces/:id/boards/archived` | 404 | 404 | 404 |  | 404 |  |  |  |  |  |
-| `GET /boards/:id/archived-cards` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `GET /boards/:id/archived-lanes` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `POST /lanes/:id/restore` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `POST /boards/:id/duplicate` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `GET /boards/:id/members` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `GET /boards/:id/members/candidates` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `PUT /boards/:id/members/:userId` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `DELETE /boards/:id/members/:userId` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `POST /boards/:id/join` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 200* |  |
-| `PATCH /boards/:id/sharing` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `GET /boards/:id/invites` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  | 403 |
-| `POST /boards/:id/invites` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 | 403 |
-| `DELETE /boards/:id/invites/:inviteId` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 | 403 |
-| `GET /boards/:id/invite-link` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `POST /boards/:id/invite-link` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `DELETE /boards/:id/invite-link` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `GET /boards/:id/people` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `GET /boards/:id/share` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `POST /boards/:id/share` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `DELETE /boards/:id/share` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `GET /boards/:id/stale-days` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `PUT /boards/:id/stale-days` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `GET /boards/:id/workload` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `GET /workspaces/:id/boards` | 404 | 404 | 404 |  | 404 |  |  |  |  |  |
-| `POST /workspaces/:id/boards` | 404 | 404 | 404 |  | 404 |  |  |  | 403 | 201* |
-| `GET /boards/:id` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `PATCH /boards/:id` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `PUT /boards/:id/star` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 200* |  |
-| `DELETE /boards/:id/star` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 200* |  |
-| `GET /boards/:id/rev` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `GET /boards/:id/changes` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `POST /boards/:id/lanes` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `PATCH /lanes/:id` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `POST /lanes/:id/move` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `GET /lanes/:id/cards` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `POST /lanes/:id/cards` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `PATCH /cards/:id` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `POST /cards/:id/move` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `POST /cards/:id/restore` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `GET /boards/:id/labels` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `GET /cards/:id/detail` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `PATCH /cards/:id/details` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `PUT /cards/:id/watch` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 200* |  |
-| `DELETE /cards/:id/watch` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 200* |  |
-| `GET /cards/:id/activity` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `GET /cards/:id/people` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `POST /boards/:id/labels` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `PATCH /labels/:id` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `DELETE /labels/:id` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `PUT /cards/:id/labels/:labelId` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `DELETE /cards/:id/labels/:labelId` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `PUT /cards/:id/members/:userId` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `DELETE /cards/:id/members/:userId` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `POST /cards/:id/checklists` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `PATCH /checklists/:id` | 404 | 404 | 404 | 404 | 404 | 200* |  |  | 404* |  |
-| `DELETE /checklists/:id` | 404 | 404 | 404 | 404 | 404 | 200* |  |  | 404* |  |
-| `POST /checklists/:id/items` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 404* |  |
-| `PATCH /checklist-items/:id` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 404* |  |
-| `DELETE /checklist-items/:id` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 404* |  |
-| `GET /cards/:id/comments` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `POST /cards/:id/comments` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `PATCH /comments/:id` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `DELETE /comments/:id` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `PUT /comments/:id/reactions` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `DELETE /comments/:id/reactions` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `POST /cards/:id/attachments/link` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `POST /cards/:id/attachments/upload` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `POST /attachments/:id/complete` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 404* |  |
-| `GET /attachments/:id/view` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `PATCH /attachments/:id` | 404 | 404 | 404 | 404 | 404 | 403* |  |  | 403 |  |
-| `DELETE /attachments/:id` | 404 | 404 | 404 | 404 | 404 | 403* |  |  | 403 |  |
-| `PUT /cards/:id/cover` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `GET /boards/:id/field-values` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `POST /boards/:id/fields` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `PUT /boards/:id/fields/order` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `PATCH /fields/:id` | 404 | 404 | 404 | 404 | 404 | 200* |  |  | 404* |  |
-| `DELETE /fields/:id` | 404 | 404 | 404 | 404 | 404 | 200* |  |  | 404* |  |
-| `POST /fields/:id/options` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 404* |  |
-| `PATCH /field-options/:id` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 404* |  |
-| `DELETE /field-options/:id` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 404* |  |
-| `POST /cards/:id/copy` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `PUT /cards/:id/fields/:fieldId` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `POST /cards/:id/copy-to-board` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 404* |  |
-| `GET /cards/:id/recurrence` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `PUT /cards/:id/recurrence` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `DELETE /cards/:id/recurrence` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `GET /workspaces/:id/card-templates` | 404 | 404 | 404 |  | 404 |  |  |  |  |  |
-| `POST /workspaces/:id/card-templates` | 404 | 404 | 404 |  | 404 |  |  |  | 403 | 201* |
-| `POST /cards/:id/save-template` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `POST /cards/:id/apply-template` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `DELETE /card-templates/:id` | 404 | 404 | 404 |  | 404 |  |  |  | 403 | 403 |
-| `GET /conversations/:id` | 404 | 404 | 404 |  | 404 |  | 404 | 404 |  |  |
-| `GET /workspaces/:id/members/search` | 404 | 404 | 404 |  | 404 |  |  |  |  |  |
-| `POST /messages/:id/card` | 404 | 404 | 404 |  | 404 |  | 404 | 404 |  |  |
-| `POST /conversations/:id/attachments` | 404 | 404 | 404 |  | 404 |  | 404 | 404 |  |  |
-| `POST /chat/attachments/:id/complete` | 404 | 404 | 404 |  | 404 |  | 404 | 404 |  |  |
-| `DELETE /chat/attachments/:id` | 404 | 404 | 404 |  | 404 |  | 404 | 404 |  |  |
-| `GET /chat/attachments/:id/view` | 404 | 404 | 404 |  | 404 |  | 404 | 404 |  |  |
-| `GET /workspaces/:id/conversations` | 404 | 404 | 404 |  | 404 |  |  |  |  |  |
-| `POST /workspaces/:id/conversations` | 404 | 404 | 404 |  | 404 |  |  |  | 403 | 201* |
-| `GET /boards/:id/conversation` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `POST /boards/:id/conversation` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 200* |  |
-| `GET /conversations/:id/messages` | 404 | 404 | 404 |  | 404 |  | 404 | 404 |  |  |
-| `POST /conversations/:id/messages` | 404 | 404 | 404 |  | 404 |  | 404 | 404 |  |  |
-| `POST /conversations/:id/read` | 404 | 404 | 404 |  | 404 |  | 404 | 404 |  |  |
-| `PUT /conversations/:id/mute` | 404 | 404 | 404 |  | 404 |  | 404 | 404 |  |  |
-| `DELETE /conversations/:id/mute` | 404 | 404 | 404 |  | 404 |  | 404 | 404 |  |  |
-| `PUT /conversations/:id/archive` | 404 | 404 | 404 |  | 404 |  | 404 | 404 |  |  |
-| `DELETE /conversations/:id/archive` | 404 | 404 | 404 |  | 404 |  | 404 | 404 |  |  |
-| `GET /conversations/:id/members` | 404 | 404 | 404 |  | 404 |  | 404 | 404 |  |  |
-| `GET /workspaces/:id/chat-people` | 404 | 404 | 404 |  | 404 |  |  |  |  |  |
-| `PATCH /messages/:id` | 404 | 404 | 404 |  | 404 |  | 404 | 404 |  |  |
-| `DELETE /messages/:id` | 404 | 404 | 404 |  | 404 |  | 404 | 404 |  |  |
-| `PUT /messages/:id/reactions` | 404 | 404 | 404 |  | 404 |  | 404 | 404 |  |  |
-| `DELETE /messages/:id/reactions` | 404 | 404 | 404 |  | 404 |  | 404 | 404 |  |  |
-| `PUT /messages/:id/pin` | 404 | 404 | 404 |  | 404 |  | 404 | 404 |  |  |
-| `DELETE /messages/:id/pin` | 404 | 404 | 404 |  | 404 |  | 404 | 404 |  |  |
-| `GET /boards/:id/flows` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `POST /boards/:id/flows` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `PATCH /flows/:id` | 404 | 404 | 404 | 404 | 404 | 403* |  |  | 403 |  |
-| `DELETE /flows/:id` | 404 | 404 | 404 | 404 | 404 | 403* |  |  | 403 |  |
-| `POST /workspaces/:id/import/trello/dry-run` | 404 | 404 | 404 |  | 404 |  |  |  | 403 | 200* |
-| `POST /workspaces/:id/import/trello/start` | 404 | 404 | 404 |  | 404 |  |  |  | 403 | 201* |
-| `POST /boards/:id/import/trello/cards` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `GET /boards/:id/export.json` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `GET /boards/:id/export.csv` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `POST /lanes/:id/copy` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `POST /lanes/:id/sort` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `PUT /lanes/:id/prefs` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 200* |  |
-| `GET /workspaces/:id/members` | 404 | 404 | 404 |  | 404 |  |  |  |  |  |
-| `DELETE /workspaces/:id/members/:userId` | 404 | 404 | 404 |  | 404 |  |  |  | 403 | 403 |
-| `GET /workspaces/:id/join-links` | 404 | 404 | 404 |  | 404 |  |  |  |  | 403 |
-| `POST /workspaces/:id/join-links` | 404 | 404 | 404 |  | 404 |  |  |  | 403 | 403 |
-| `DELETE /workspaces/:id/join-links/:linkId` | 404 | 404 | 404 |  | 404 |  |  |  | 403 | 403 |
-| `GET /workspaces/:id/invites` | 404 | 404 | 404 |  | 404 |  |  |  |  | 403 |
-| `POST /workspaces/:id/invites` | 404 | 404 | 404 |  | 404 |  |  |  | 403 | 403 |
-| `DELETE /workspaces/:id/invites/:inviteId` | 404 | 404 | 404 |  | 404 |  |  |  | 403 | 403 |
-| `POST /workspaces/:id/invites/:inviteId/email` | 404 | 404 | 404 |  | 404 |  |  |  | 403 | 403 |
-| `POST /notifications/:id/read` | 404 | 404 | 404 |  | 404 |  |  |  | 404* |  |
-| `GET /boards/:id/saved-filters` | 404 | 404 | 404 | 404 | 404 | 404 |  |  |  |  |
-| `POST /boards/:id/saved-filters` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 201* |  |
-| `PATCH /saved-filters/:id` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 404* |  |
-| `DELETE /saved-filters/:id` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 404* |  |
-| `GET /workspaces/:id/search` | 404 | 404 | 404 |  | 404 |  |  |  |  |  |
-| `GET /workspaces/:id/audit` | 404 | 404 | 404 |  | 404 |  |  |  |  | 403 |
-| `PATCH /workspaces/:id` | 404 | 404 | 404 |  | 404 |  |  |  | 403 | 403 |
-| `POST /lanes/:id/archive` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `POST /cards/:id/archive` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `POST /boards/:id/cards/bulk` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `POST /cards/:id/move-to-board` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `POST /lanes/:id/move-cards` | 404 | 404 | 404 | 404 | 404 | 422* |  |  | 403 |  |
-| `POST /lanes/:id/archive-cards` | 404 | 404 | 404 | 404 | 404 | 404 |  |  | 403 |  |
-| `PATCH /workspaces/:id/members/:userId` | 404 | 404 | 404 |  | 404 |  |  |  | 403 | 403 |
-| `POST /workspaces/:id/leave` | 404 | 404 | 404 |  | 404 |  |  |  | 200* | 200* |
-| `POST /workspaces/:id/transfer` | 404 | 404 | 404 |  | 404 |  |  |  | 404* | 404* |
-| `POST /workspaces/:id/archive` | 404 | 404 | 404 |  | 404 |  |  |  | 404* | 404* |
-| `POST /workspaces/:id/restore` | 404 | 404 | 404 |  | 404 |  |  |  | 404* | 404* |
+- **Every literal route in `docs/audit/evidence/2026-12-03/system-map/endpoints-now.tsv`:**
+  - object-scoped routes through the matrix (174);
+  - global and self routes through the authn, billing, export and unsubscribe scripts: `/auth/*`, `/admin/*`, `/billing/{mine,settings,plans,workspaces}`, `/memberships`, `/user-search`, `/account/export`, `/email/unsubscribe`, `/email/resend-webhook`, `/_platform/*`, `/checkout`, `/dev-files`;
+  - two template routes that are not mounted: `src/server/workspaces.ts /:id`, `memberships.ts /lessons/:id`.
+- **Pages:** `/b/<token>/`, `/account/unsubscribe/`, `/app/*`, `/dashboard/*`, `/portal/*`, the prerendered marketing pages, `/sitemap.xml`, `/robots.txt`, `/rss.xml`.
+- **Tables exercised:** `workspace_members`, `board_members`, `board_access_requests`, `notifications`, `workspace_invites`, `workspace_join_links`, `email_suppressions`, `user_profiles` (email mode, digest), `audit_events` (export limit), `memberships`, `attachments`, `messages`, `user_roles`/`roles`/`role_permissions`.
+- **Transitions:** invite and join accept, seat removal, access request → approve/decline, unsubscribe → off / suppressed, export → audit row, end-now (refused when not alone), membership cancel (refused for non-owner).

@@ -5,9 +5,10 @@ import {renderLocalizedDigestEmail} from '../mail/digest-templates';
 import {mailCredentials, sendMail, type MailCredentials, type MailResult} from '../mail/send';
 import {unsubscribeFor} from '../mail/unsubscribe';
 import {suppressedAddresses} from '../email-suppression';
+import {MAIL_CONCURRENCY, runPool} from '../mail/pool';
 
 /**
- * MORNING DIGEST: the job behind the hourly schedule `morning-digest` (background.json). One message per person
+ * MORNING DIGEST: the job behind the schedule `morning-digest` (every 15 minutes, OPS-4) (background.json). One message per person
  * per day: what is due today, what is overdue, and the mentions and assignments they have not read.
  *
  * DESIGN
@@ -24,8 +25,8 @@ import {suppressedAddresses} from '../email-suppression';
  *    time. A person with nothing to say has the day claimed and gets NO notification: an empty digest is never made.
  *  - CONTENT (only for cards and notifications the person may still see: active workspace member, a seat on a private
  *    board, only the owner on a personal Inbox, board and workspace not archived, workspace not read-only):
- *      due today    = their cards (assigned or followed, not done, not archived) due on their local day;
- *      overdue      = the same, due in the 90 days before it (older ones are stale, not "stuck"), and the oldest 5 are listed;
+ *      due today    = their cards (assigned or followed, not done, not archived) due on their local day and not overdue yet;
+ *      overdue      = the same, past due by the app's one rule (CODE-3: a due time that has passed, else a due day before the local day), due in the 90 days before it (older ones are stale, not "stuck"), and the oldest 5 are listed;
  *      mentions     = their unread `mentioned`, `message_mention` and `assigned` notifications newer than the last digest
  *                     (at most 7 days back), in boards and chats they can still reach.
  *    The notification carries counts and up to 15 card ids (oldest overdue first, then due today). NEVER a title, a
@@ -35,10 +36,10 @@ import {suppressedAddresses} from '../email-suppression';
  *    has the digest on (both re-read right before the batch is mailed), is active and verified, and only when the owner
  *    set up mail (no secrets: in-app only, no error). One email per person per day with COUNTS only (no names, titles or
  *    addresses), in the person's language, with a settings link, a one-click unsubscribe link and the RFC 8058
- *    `List-Unsubscribe` headers; idempotency key `digest-<user>-<day>`. Sent ONE at a time right after each batch is
+ *    `List-Unsubscribe` headers; idempotency key `digest-<user>-<day>`. Sent MAIL_CONCURRENCY at a time right after each batch is
  *    made; a 429/5xx/timeout is tried again in the same run after a short bounded wait (`RETRY_WAITS_MS`). No new batch
  *    is started after `MAKE_BUDGET_MS` and no send after `SEND_DEADLINE_MS`, so the run ends inside the 60 s job limit.
- *    People not reached stay unclaimed and are picked up by the next hourly run.
+ *    People not reached stay unclaimed and are picked up by the next run.
  *    DURABLE (OPS-6): `digests.emailed_at` is set when the email is sent, or when it is settled that none goes out
  *    (not opted in, unverified, or the address chose "Don't email me again"). Each send CLAIMS the row first
  *    (`emailed_at IS NULL` -> now), so no digest is ever mailed twice; a send that fails gives the claim back. Each run
@@ -243,12 +244,15 @@ async function makePage(db: PrismaClient, batch: {p: Person; d: {day: string}}[]
       SELECT w.card_id, w.user_id FROM card_watchers w JOIN claimed cl ON cl.user_id = w.user_id
     ),
     items AS (
-      SELECT cl.user_id, c.id AS card_id, c.workspace_id, c.due_date, cl.local_day,
-        row_number() OVER (PARTITION BY cl.user_id, (c.due_date < cl.local_day) ORDER BY c.due_date, c.id) AS rn
+      SELECT cl.user_id, c.id AS card_id, c.workspace_id, c.due_date, cl.local_day, o.late,
+        row_number() OVER (PARTITION BY cl.user_id, o.late ORDER BY c.due_date, c.due_at, c.id) AS rn
       FROM people p
       JOIN claimed cl ON cl.user_id = p.user_id
       JOIN cards c ON c.id = p.card_id AND c.archived_at IS NULL AND c.completed_at IS NULL
         AND c.due_date IS NOT NULL AND c.due_date <= cl.local_day AND c.due_date >= cl.local_day - ${OVERDUE_DAYS}::int
+      -- CODE-3: the one overdue rule (src/app/due.ts isOverdue): a card with a due TIME is overdue once it has passed,
+      -- a date-only card from the day after its due day. Everything else here is due today.
+      CROSS JOIN LATERAL (SELECT COALESCE(c.due_at < ${nowIso}::timestamptz, c.due_date < cl.local_day) AS late) o
       JOIN boards b ON b.id = c.board_id AND b.workspace_id = c.workspace_id AND b.archived_at IS NULL
       JOIN workspaces w ON w.id = c.workspace_id AND w.archived_at IS NULL AND w.id = ANY(${open}::int[])
       JOIN workspace_members m ON m.workspace_id = c.workspace_id AND m.user_id = cl.user_id
@@ -258,10 +262,10 @@ async function makePage(db: PrismaClient, batch: {p: Person; d: {day: string}}[]
     ),
     card_sum AS (
       SELECT user_id,
-        (count(*) FILTER (WHERE due_date = local_day))::int AS due,
-        (count(*) FILTER (WHERE due_date < local_day))::int AS overdue,
-        array_agg(card_id ORDER BY (due_date = local_day), due_date, card_id)
-          FILTER (WHERE (due_date < local_day AND rn <= 5) OR (due_date = local_day AND rn <= 10)) AS cards
+        (count(*) FILTER (WHERE NOT late))::int AS due,
+        (count(*) FILTER (WHERE late))::int AS overdue,
+        array_agg(card_id ORDER BY (NOT late), due_date, card_id)
+          FILTER (WHERE (late AND rn <= 5) OR (NOT late AND rn <= 10)) AS cards
       FROM items GROUP BY user_id
     ),
     mentions AS (
@@ -351,7 +355,7 @@ function settingsLink(link: string): string {
 const retryable = (r: MailResult) => r.kind === 'retry';
 
 /**
- * The mailer of one run: mails the people of one batch, ONE at a time, each with up to `RETRY_WAITS_MS.length` more
+ * The mailer of one run: mails the people of one batch, MAIL_CONCURRENCY at a time, each with up to `RETRY_WAITS_MS.length` more
  * tries after a 429/5xx/timeout. Who gets one is read at send time (still active and verified, notification emails on,
  * digest still on). In-app only when the owner has not set up mail.
  */
@@ -385,18 +389,16 @@ export function digestMailer(db: PrismaClient, deps: DigestDeps, started: number
     const link = `${origin}/app/my-day`;
     let sent = 0;
     let unsent = 0;
-    for (const r of to) {
-      const m = byId.get(r.id);
-      if (!m) continue;
-      if (clock() - started >= SEND_DEADLINE_MS) {
-        unsent++;
-        continue;
-      }
+    // OPS-4: MAIL_CONCURRENCY sends at a time (it was one at a time, ~100-250 people an hourly run). Each row is still
+    // claimed alone right before its send, so no digest is mailed twice by overlapping or repeated runs.
+    const work = to.filter(r => byId.has(r.id));
+    const {skipped} = await runPool(work, MAIL_CONCURRENCY, () => clock() - started < SEND_DEADLINE_MS, async r => {
+      const m = byId.get(r.id)!;
       // Claim the row: a digest whose email went out (or is going out in another run) is never sent again.
       const claimed = await db.$queryRaw<{at: Date}[]>`
         UPDATE digests SET emailed_at = now() WHERE user_id = ${r.id}::int AND day = ${m.day}::date AND emailed_at IS NULL
         RETURNING emailed_at AS at`;
-      if (claimed.length === 0) continue;
+      if (claimed.length === 0) return;
       const unsub = await unsubscribeFor(origin, r.id, 'digest');
       const mail = renderDigestEmail(m, link, r.locale, unsub?.page);
       const message = {to: r.email, subject: mail.subject, text: mail.text, html: mail.html, idempotencyKey: `digest-${r.id}-${m.day}`, ...(unsub ? {headers: unsub.headers} : {})};
@@ -417,7 +419,9 @@ export function digestMailer(db: PrismaClient, deps: DigestDeps, started: number
         }
         console.warn('[morning-digest] mail not delivered', r.id, out.kind);
       }
-    }
+    });
+    // Not started before SEND_DEADLINE_MS: never claimed, the next run sends them (RETRY_HOURS).
+    unsent += skipped;
     return {sent, unsent};
   };
 }

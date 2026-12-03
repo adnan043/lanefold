@@ -12,11 +12,11 @@ import {enqueueInviteEmails, sealInviteItem} from '../jobs/invite-email';
 import {mailConfigured} from '../mail/send';
 import {inviteLink, renderInviteEmail} from '../mail/templates';
 import {notify} from '../notifications';
-import {softLimited} from '../soft-limit';
-import {idOf, invalid, likeEscape, objectOf} from '../validation';
+import {lockNamed, softLimited} from '../soft-limit';
+import {idOf, invalid, likeEscape, objectOf, queryText} from '../validation';
 import {guestRole, isWorkspaceRole, notFound, resolveBoardRole, type BoardAccess, type BoardRole} from '../workspaces';
 import {boardFor, bumpRev, noStore, refused} from './boards';
-import {createdRecently, emailLimited, inviteCapFor, inviteCapProblem, inviteEmailHash, newToken} from './members';
+import {createdRecently, emailLimited, inviteCapFor, inviteCapProblem, inviteEmailHash, lockInviteCap, lockInviteEmail, newToken} from './members';
 import {sha256Hex} from '../../platform/auth/encoding';
 import {linkOrigin} from '../site-origin';
 
@@ -82,7 +82,8 @@ const roleBody = validator('json', (value, c) => {
 });
 
 const inviteBody = validator('json', (value, c) => {
-  const body = objectOf(value) ?? {};
+  const body = objectOf(value);
+  if (!body) return invalid(c, {});
   const errors: Record<string, {code: string; message: string}> = {};
   const email = normalizeEmail(body.email);
   if (!email) errors.email = {code: 'invalid', message: 'Enter a valid email address.'};
@@ -102,7 +103,8 @@ const linkBody = validator('json', (value, c) => {
 });
 
 const sharingBody = validator('json', (value, c) => {
-  const body = objectOf(value) ?? {};
+  const body = objectOf(value);
+  if (!body) return invalid(c, {});
   const out: {memberInvites?: 'admins' | 'members'; selfJoin?: boolean} = {};
   if (body.memberInvites !== undefined) {
     if (body.memberInvites !== 'admins' && body.memberInvites !== 'members') {
@@ -119,7 +121,7 @@ const sharingBody = validator('json', (value, c) => {
 });
 
 const candidatesQuery = validator('query', value => ({
-  q: typeof value.q === 'string' ? value.q.trim().slice(0, 80) : '',
+  q: queryText(value.q, 80),
 }));
 
 const asSeat = (role: string | null): BoardRole | null => (role === 'admin' || role === 'member' || role === 'viewer' ? role : null);
@@ -460,19 +462,28 @@ export const boardMemberRoutes = new Hono()
 
     // The answer below says whether an address belongs to someone of this workspace ('added'/'already' vs an
     // invite), so every check is counted per inviter BEFORE the lookup: guessing addresses is slow and audited.
-    // Bounded read on @@index([actorUserId, action, id desc]).
-    const lookups = await db.auditEvent.findMany({
-      where: {actorUserId: me, action: 'board.invite.lookup', createdAt: {gt: new Date(Date.now() - 3600_000)}},
-      orderBy: {id: 'desc'},
-      take: LOOKUPS_PER_HOUR,
-      select: {id: true},
+    // Bounded read on @@index([actorUserId, action, id desc]). Counted and recorded in ONE transaction under a lock per
+    // inviter (DATA-4: a parallel burst of lookups takes turns, so the hour's cap holds exactly).
+    const looked = await db.$transaction(async tx => {
+      await lockNamed(tx, [`invite-lookup|${me}`]);
+      const lookups = await tx.auditEvent.findMany({
+        where: {actorUserId: me, action: 'board.invite.lookup', createdAt: {gt: new Date(Date.now() - 3600_000)}},
+        orderBy: {id: 'desc'},
+        take: LOOKUPS_PER_HOUR,
+        select: {id: true},
+      });
+      if (lookups.length >= LOOKUPS_PER_HOUR) return false;
+      // Targeted at the inviter, not the board: it stays out of the workspace audit log (one row per check).
+      await tx.auditEvent.create({
+        data: {actorUserId: me, action: 'board.invite.lookup', targetType: 'user', targetId: String(me), meta: {boardId: ctx.boardId}},
+        select: {id: true},
+      });
+      return true;
     });
-    if (lookups.length >= LOOKUPS_PER_HOUR) {
+    if (!looked) {
       c.header('Retry-After', '3600');
       return c.json(problem('rate_limited', 'Too many invites. Try again in an hour.'), 429);
     }
-    // Targeted at the inviter, not the board: it stays out of the workspace audit log (one row per check).
-    await audit(db, {actorUserId: me, action: 'board.invite.lookup', target: ['user', me], meta: {boardId: ctx.boardId}});
 
     // Someone of this workspace already: seated at once (their workspace role still caps the seat), no email.
     // ONE read: the address's active account, its role in this workspace and its seat on the board.
@@ -513,39 +524,45 @@ export const boardMemberRoutes = new Hono()
     if (!c.var.viewer.emailVerified) {
       return c.json(problem('email_unverified', 'Confirm your email address before sending invite emails.'), 403);
     }
-    // Independent checks, in parallel.
-    const [capped, recent, mailed, inviteCap] = await Promise.all([
-      guestCapReached(db, workspaceId),
-      createdRecently(db, workspaceId),
-      emailLimited(db, workspaceId, me),
-      inviteCapFor(db, email, me), // PRIV-3: per recipient (every workspace) and per inviter per day
-    ]);
-    if (capped) {
+    if (await guestCapReached(db, workspaceId)) {
       return c.json(problem('guest_limit_reached', 'This workspace has reached its guest limit. Ask an admin to upgrade the plan.'), 409);
     }
-    if (recent) return c.json(problem('rate_limited', 'Too many invites. Try again in an hour.'), 429);
-    if (mailed) {
-      return c.json(problem('rate_limited', 'Too many invite emails. Try again in an hour, or share the link yourself.'), 429);
-    }
-    if (inviteCap) return c.json(inviteCapProblem(inviteCap), 429);
     const token = newToken('iv');
     const configured = mailConfigured();
     const boardRole = guestRole(role);
-    const row = await db.workspaceInvite.create({
-      data: {
-        workspaceId,
-        boardId: ctx.boardId,
-        role: 'guest',
-        boardRole,
-        tokenHash: await sha256Hex(token),
-        emailHash: await inviteEmailHash(email),
-        expiresAt: new Date(Date.now() + INVITE_DAYS * 86_400_000),
-        createdBy: me,
-        emailStatus: 'queued',
-        emailQueuedAt: new Date(),
-      },
-      select: {id: true, expiresAt: true},
+    const [tokenHash, emailHash] = await Promise.all([sha256Hex(token), inviteEmailHash(email)]);
+    // DATA-4: the caps are counted and the invite inserted in ONE transaction, under the workspace's invite lock, then the
+    // address's and the inviter's (members.ts lockInviteEmail): a parallel burst, on one board or spread over many
+    // workspaces, takes turns and each request sees the rows the ones before it wrote. The counts go down together.
+    const made = await db.$transaction(async tx => {
+      await lockInviteCap(tx, workspaceId);
+      await lockInviteEmail(tx, emailHash, me);
+      const [recent, mailed, inviteCap] = await Promise.all([
+        createdRecently(tx, workspaceId),
+        emailLimited(tx, workspaceId, me),
+        inviteCapFor(tx, email, me), // PRIV-3: per recipient (every workspace) and per inviter per day
+      ]);
+      if (recent) return problem('rate_limited', 'Too many invites. Try again in an hour.');
+      if (mailed) return problem('rate_limited', 'Too many invite emails. Try again in an hour, or share the link yourself.');
+      if (inviteCap) return inviteCapProblem(inviteCap);
+      return tx.workspaceInvite.create({
+        data: {
+          workspaceId,
+          boardId: ctx.boardId,
+          role: 'guest',
+          boardRole,
+          tokenHash,
+          emailHash,
+          expiresAt: new Date(Date.now() + INVITE_DAYS * 86_400_000),
+          createdBy: me,
+          emailStatus: 'queued',
+          emailQueuedAt: new Date(),
+        },
+        select: {id: true, expiresAt: true},
+      });
     });
+    if (!('id' in made)) return c.json(made, 429);
+    const row = made;
     await audit(db, {actorUserId: me, action: 'board.invite.created', target: ['board', ctx.boardId], meta: {inviteId: row.id, role: boardRole}});
     let emailStatus = configured ? 'queued' : 'not_configured';
     const item = await sealInviteItem(me, row.id, email, token);

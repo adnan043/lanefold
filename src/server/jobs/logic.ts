@@ -6,7 +6,6 @@ export const PAGE_SIZE = 100;
 /** Pages one run may handle; the rest is picked up by the next run (work is idempotent). */
 export const MAX_PAGES = 40;
 export const DELETE_BATCH = 500;
-export const MAX_DELETE_BATCHES = 20;
 
 /** `unreadNotificationDays`: a notification nobody opened is kept twice as long as a read one, then goes too (else the
  * rows of someone who never opens the bell grow forever, and their badge and the list read more of them each time). */

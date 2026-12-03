@@ -45,20 +45,21 @@ A kanban app with built-in chat, on ONE Astro + Cloudflare Worker project (Hono 
 - Start: `npm run dev` (runs `prisma generate` then `astro dev`). In the editor the Preview already runs this: do not start a second dev server. Build: `npm run build`.
 - Always read env through `config` (`src/platform/config.ts`), server side only.
 
-## 3b. Environment and owner secrets (names only, checked 2026-11-04)
+## 3b. Environment and owner secrets (names only, checked 2026-12-03)
 Read only through `config` (`src/platform/config.ts`) and `config.ownerSecret('NAME')`. Nothing else is required to run or Publish. There is no owner-email setting: the owner opens the admin with "View as admin" in the platform dashboard (the only way in; `SITE_OWNER_EMAILS`, named in older notes, is read by nothing).
 | Name | Who sets it | Needed for | If missing |
 |---|---|---|---|
 | `SITE_URL` | platform (plain var) | the site's own address, canonical URLs, links in emails | the platform's own `/site-api` calls fail |
 | `DATABASE_URL` | platform (secret) | the Site Database | every route answers 503 `site_database_disabled` |
-| `JWT_SECRET` | platform (secret) | sign-in tokens, sealed invite payloads | auth answers 503 `auth_not_configured` |
+| `JWT_SECRET` | platform (secret) | sign-in tokens; sealed invite payloads; the keyed IP hashes of rate limits and the public board page; read-only fallback for unsubscribe links and suppression hashes made before the email key (`src/server/email-key.ts`: new ones use a random key kept in `app_secrets`, so a rotation no longer breaks them) | auth answers 503 `auth_not_configured` |
 | `SITE_KEY` | platform (secret) | relayed account emails | account emails do not go out |
 | `SITE_PREVIEW` | platform, editor Preview only (`1`) | Preview behaviour (no mail, no `X-Frame-Options`) | n/a |
-| owner secret `RESEND_API_KEY` | owner, dashboard | invite emails, notification emails, flow emails | mail is skipped: invites show "Email not set up"; notification emails send nothing; no error to users |
+| owner secret `RESEND_API_KEY` | owner, dashboard | invite emails, access-approved emails, notification emails, the morning digest email (no Flow action sends email) | mail is skipped: invites show "Email not set up"; notification emails send nothing; no error to users |
 | owner secret `MAIL_FROM` | owner, dashboard | same as above (verified sender, for example `Lanefold <no-reply@your-domain>`) | same |
+| owner secret `RESEND_WEBHOOK_SECRET` | owner, dashboard, after creating the webhook in Resend (`owner-actions.md`) | bounce and complaint handling: `POST /site-api/email/resend-webhook` puts addresses that bounced for good or marked mail as spam on `email_suppressions` | the route answers 404; bounced and complaining addresses keep getting invites, notification emails and digests |
 | Storage and a pack | owner, platform Storage tab | file uploads | uploads answer `E_STORAGE_NEEDS_PACK` |
 | sandbox prices `pro-monthly`, `team-monthly` | owner, `npm run platform -- prices add ...` | plan checkout | billing says "Payments are not set up yet" |
-`ownerSecret` is read only in `src/server/mail/send.ts` and the jobs that call it. Never put a value in `.env`, a doc, a log or git.
+`ownerSecret` is read only in `src/server/mail/send.ts` (`RESEND_API_KEY`, `MAIL_FROM`) and `src/server/routes/resend-webhook.ts` (`RESEND_WEBHOOK_SECRET`). Never put a value in `.env`, a doc, a log or git.
 
 ## 3c. Migrations: order, repeat-safety, destructive ones (checked 2026-11-04)
 Order: every folder sorts after the previous one by name (lexicographic = chronological); verified for all folders present. `prisma migrate status` on local `lanefold_test` (read only) listed all but the newest as applied; the live database has only the 7 template migrations.
@@ -78,6 +79,31 @@ Share-link expiry had no migration folder on 2026-11-04 (it may reuse `boards` c
 - `public/_headers` vs `src/platform/headers.ts`: same six headers and values (`nosniff`, `Referrer-Policy strict-origin-when-cross-origin`, `Permissions-Policy camera=(), microphone=(), geolocation=(), payment=()`, `COOP same-origin`, `X-Frame-Options DENY`, `HSTS max-age=15552000`). The only difference is intended: the Worker omits `X-Frame-Options` and HSTS in the editor Preview. `/fonts/*` is cached for a year in `_headers`; the build adds the `/_astro/*` rule.
 - `background.json` vs `src/server/background.ts` (2026-11-30): every list has a handler, named by a literal key so `npm run platform -- jobs` sees it ("background.json: ok"); `tests/background-handlers.test.ts` checks the same. The full list is section 8. (The 2026-11-04 gap, no list for recurring cards and daily flows, is closed: `recurring-cards` and `flows-daily` exist and are scheduled hourly.)
 - Dependencies: `@tanstack/react-virtual` IS now installed (Table view windowing); `marked` is not. The owner approved both in SPEC; nothing to confirm.
+
+## 3e. After any database restore: re-apply erasures and opt-outs (DATA-7, 2026-12-03)
+A restore from a backup brings back every account deleted since that backup (with its solo workspaces) and forgets every
+"don't email me again", bounce and complaint since then. Both are kept in `restore_ledger` (migration
+`20261203220000_restore_ledger`, filled by triggers on `users` and `email_suppressions`; `src/server/restore-ledger.ts`).
+The ledger lives in the same database, because the platform offers no store outside it for data (`docs/agent/files.md`
+"Not for: data (use the Site Database)"; AGENTS.md: no KV/R2/D1/bucket of our own): a restore rolls the ledger back too.
+So the copy that survives is the file the owner downloads. Permission `site:restore:manage` (owners; no default role).
+1. **Before restoring** (the live database still answers): `/dashboard/users` → "After a restore" → **Download the
+   ledger**. Keep `lanefold-restore-ledger-<date>.json` (ids, creation times and keyed address hashes only; no names,
+   no addresses). If the live database is gone, use the newest copy you have and say so in the incident notes: deletions
+   and opt-outs after that copy cannot be re-applied. A weekly download is the cheap insurance.
+2. **Restore**, then publish the code that matches the restored data (the ledger routes need migration `20261203220000`).
+3. **Right after**: same card → choose the file → **Apply the ledger**. It sends 100 entries at a time; the result says
+   how many accounts were deleted again, how many were already gone, which opt-outs were put back or lifted, and lists
+   accounts the database refuses to delete now (e.g. the person is again the last owner of a shared workspace). Fix those
+   in the admin and apply the same file again: it is repeat-safe (a deleted account stays deleted, a present opt-out
+   changes nothing).
+4. Before sending any campaign or digest after a restore, step 3 must be done.
+Rules the replay keeps: an erasure deletes only an account whose id AND `created_at` both match (an id given to someone
+new after the restore is never touched); it goes through the normal deletion trigger (the same cascades as the first
+time); opt-out entries from a file made under another email key (`app_secrets` `email-links-v1`) are skipped and
+reported (their hashes would match nobody). Erasures from before 2026-12-03 are not in the ledger (no row was left to
+copy; the site was not live). Drill (regression test): `tests/integration/restore-ledger.test.ts` deletes an account and
+opts an address out, restores the rows as a backup would, replays the ledger and checks both are gone again.
 
 ## 4. Tests
 - Unit: `npm test` (runs `prisma generate` then `vitest run`). Integration tests run only when `TEST_DATABASE_URL` is set, otherwise they are skipped. The full suite last ran green apart from the items noted in `review-*.md`.
@@ -106,23 +132,25 @@ Share-link expiry had no migration folder on 2026-11-04 (it may reuse `boards` c
 - Owner steps: (1) create sandbox prices `npm run platform -- prices add --key pro-monthly ...` and `--key team-monthly ...` (see `docs/agent/payments.md`); until both exist, billing shows "Payments are not set up yet" and checkout answers 404 `e_price_not_found`. (2) Turn on Storage and a Storage pack (uploads answer `E_STORAGE_NEEDS_PACK` before). (3) The owner opens the admin with "View as admin" in the platform dashboard (nothing to set). (4) Move the owner's own test workspace to Team via the sandbox checkout. Show `TestModeBadge` wherever checkout appears. Going live later = connect a gateway.
 
 ## 8. Background jobs (`background.json`; wired in `src/server/background.ts`, handlers in `src/server/jobs/`)
-14 lists, 10 of them scheduled (checked 2026-11-30 against `background.json`; `npm run platform -- jobs` prints "ok (14 list(s), 10 schedule(s))").
+16 lists, 10 of them scheduled (checked 2026-12-03 against `background.json`; `npm run platform -- jobs` prints "ok (16 list(s), 10 schedule(s))"; `tests/background-handlers.test.ts` checks this table names every list).
 | Job | Schedule (UTC) | What |
 |---|---|---|
-| `notification-emails` | every 15 min | Email mentions and assignments to people who switched it on. |
+| `notification-emails` | every 5 min | Email mentions and assignments to people who switched it on. |
 | `flows-daily` | hourly | Run today's due-date Flows. |
 | `recurring-cards` | hourly | Make the next copy of repeating cards that are due. |
-| `morning-digest` | hourly | Make the morning digest (bell, and email when mail is set up) of people who turned it on. |
-| `due-reminders` | every 5 min | Remind assignees and followers of cards due soon. |
+| `morning-digest` | every 15 min | Make the morning digest (bell, and email when mail is set up) of people who turned it on. |
+| `due-reminders` | every 5 min | Remind assignees and followers of cards and checklist items due soon (the day before, or the reminder picked with a due time). |
 | `file-cleanup` | hourly (`src/server/jobs/files.ts`) | Delete stored files listed in the `file_deletions` outbox. Stops after 35 s and continues next run; skips with a log line when `SITE_URL` is empty. |
 | `plan-sweep` | daily 04:00 | Workspaces whose paid membership ended go back to `free`. |
 | `grace-sweep` | daily 04:20 | Start or clear over-limit grace periods. |
-| `old-data-cleanup` | daily 04:40, data `{inviteDays: 30, notificationDays: 90}` | Delete old invites, join links, read notifications, expired sign-in rows. |
+| `old-data-cleanup` | hourly, data `{inviteDays: 30, notificationDays: 90, auditDays: 365, boardExitDays: 30}` | Delete old invites, join links, read notifications (unread after 180 days), expired sign-in rows, security-log rows older than 365 days and card board-move rows older than 30 days, in batches within a time budget. Card activity is kept for the life of its board. |
 | `stale-cards` | daily 05:00 | Remind people of cards that sat too long in one lane. |
 | `invite-emails` | not scheduled; sent by the invite routes | Email workspace invites (at most 5 per job; retries 4, concurrency 2). |
 | `access-request-emails` | not scheduled; sent when a board access request is approved | Email the person who asked. |
-| `due-reminder-at` | not scheduled; sent for a card or checklist item with a due time | One timed reminder. |
+| `due-reminder-at` | not scheduled; nothing sends it any more | Kept only to finish timed-reminder jobs queued before `due-reminders` took them over (`jobs/due-reminders.ts`). |
 | `flow-events` | not scheduled; sent after a bulk move of more than 20 cards on a board that has a Flow for it (`src/server/after-response.ts`) | Run those Flows on the job runner (60 s, retried, visible in the Jobs tab) instead of after the answer. |
+| `notify-retry` | not scheduled; sent when a notification a route made after its answer failed (`src/server/after-response.ts`) | Make that one notification again (retried by the platform). |
+| `billing-alert-emails` | not scheduled; sent when a billing alert is recorded (`src/server/billing-alerts.ts`) | Email the alert (ids only) to the address saved on the dashboard's Billing screen; a problem is shown on the alert (`src/server/jobs/billing-alert-email.ts`). |
 Handlers are idempotent and bounded (keyset pages and a time budget inside the 60 s run). Check with `npm run platform -- jobs`. Work a route does after its answer (`afterResponse`) logs a failure as `E_AFTER_RESPONSE_FAILED <label>`; search the Worker log for that code.
 
 ## 8b. Invite emails (Phase 11; optional, links always work)
@@ -135,7 +163,7 @@ Handlers are idempotent and bounded (keyset pages and a time budget inside the 6
 ## 9. Polling (no WebSockets) and its cost
 | What | Interval | Route |
 |---|---|---|
-| Board sync (`use-board-sync.ts`) | about 5 s, only visible tab; backs off to 60 s on errors; jitter | `GET /boards/:id/rev` (cheap read), then `/changes` only if it moved |
+| Board sync (`use-board-sync.ts`) | about 5 s, only visible tab; 10 to 15 s on a quiet board, 30 to 60 s when nobody is at the screen; backs off to 60 s on errors; jitter | `GET /boards/:id/changes?since=<rev>` directly (an empty delta from one access read when nothing moved) |
 | Chat pulse (`chat/api.ts`) | about 3 s with a chat open and active, 12 s after 60 s idle, 30 s otherwise or on error; hidden tab pauses | `GET /chat/pulse` |
 | Notification bell | 30 s, visible tab, refetch on focus | `GET /notifications/unread-count` |
 Review estimate (review-performance.md): a user with a board and chat open costs about 40 to 45 queries per minute, linear in users; no ETag/304 anywhere.

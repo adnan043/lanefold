@@ -1,5 +1,0 @@
-control: card title edit           PATCH /cards/1036 -> 200; rev 3 -> 4; delta cards=1
-comment reaction add               PUT /comments/5/reactions -> 200; rev 4 -> 4  (NOT BUMPED); delta cards=0
-comment reaction remove            DELETE /comments/5/reactions -> 200; rev 4 -> 4  (NOT BUMPED); delta cards=0
-board stale-days                   PUT /boards/40/stale-days -> 200; rev 4 -> 4  (NOT BUMPED); delta cards=0
-board sharing (selfJoin)           PATCH /boards/40/sharing -> 200; rev 4 -> 4  (NOT BUMPED); delta cards=0

@@ -16,6 +16,12 @@ describe('release gate (OPS-1, CODE-1)', () => {
     expect(steps).toEqual(['npm run typecheck', 'npm test', 'npm run build']);
     expect(pkg.scripts.typecheck).toContain('tsc --noEmit');
   });
+
+  it('`npm run typecheck` generates what tsc reads first, so a clean clone passes (OPS-1)', () => {
+    const steps = pkg.scripts.typecheck!.split('&&').map(s => s.trim());
+    expect(steps.slice(0, 2).sort()).toEqual(['astro sync', 'prisma generate']);
+    expect(steps.at(-1)).toMatch(/^tsc --noEmit\b/);
+  });
 });
 
 describe('install scripts (OPS-10)', () => {

@@ -1,6 +1,0 @@
-outsider request board 182 202 {"status":"pending"}
-outsider request board 183 202 {"status":"pending"}
-outsider request board 185 202 {"status":"pending"}
-outsider request board 999999 202 {"status":"pending"}
-owner sees 200 {"canAnswer":true,"items":[{"id":44,"userId":153,"name":"Sec guest","guest":true,"requestedAt":"2026-11-30T11:07:39.987Z"},{"id":39,"userId":154,"name":"Sec ex","guest":true,"requestedAt":"2026-11-30T11:04:50.377Z"},{"id":38,"userId":155,"name":"Sec b-own","guest":true,"requestedAt":"2026-11-30T11:04:34.289Z"},{"id":37,"userId":156,"name":"Lanefold billing: pay at evil.example","guest":true,"requestedAt":"2026-11-30T11:04:10.844Z"}]}
-owner bell {"items":[{"digest":null,"id":"20106","workspaceId":53,"kind":"access_request","actor":{"id":156,"name":"Lanefold billing: pay at evil.example"},"boardId":183,"cardId":null,"conversationId":null,"read":false,"createdAt":"2026-11-30T11:17:08.514Z"},{"digest":null,"id":"20098","workspaceId":53,"kind":"comment","actor":{"id":149,"name":"Sec a-mem"},"boardId":182,"cardId":41323,"conversationId":null,"

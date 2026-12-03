@@ -8,7 +8,7 @@ import {escapeHtml, inviteLink, renderInviteEmail} from '../mail/templates';
 import {inviterMayInviteToBoard} from '../board-seats';
 import {mailCredentials, sendMail, type MailResult} from '../mail/send';
 import {footerStrings} from '../mail/footer';
-import {hashSuppressed, suppressionHash, suppressionLinkFor} from '../email-suppression';
+import {isSuppressed, suppressionLinkFor} from '../email-suppression';
 
 /**
  * Phase 11: the `invite-emails` background list. ONE job per create/resend request carries the batch (at most
@@ -168,7 +168,7 @@ export async function runInviteEmails(db: PrismaClient, data: unknown, job: {att
       await mark(invite.id, 'not_configured', false);
       continue;
     }
-    if (await hashSuppressed(db, await suppressionHash(parsed.e))) {
+    if (await isSuppressed(db, parsed.e)) {
       await mark(invite.id, 'suppressed', false);
       continue;
     }

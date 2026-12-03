@@ -77,14 +77,14 @@ Why a separate `/app`: AGENTS.md allows "a separate app at its own path only whe
 
 ### 5a. Chat
 - Conversation kinds: `DM`, `GROUP`, `CHANNEL` (`#general` created with each workspace), `BOARD` (auto-created per board, docked at the board edge).
-- Messages: sanitized markdown, @mentions, **#card chips** that open the card, threads, reactions, edit and delete (soft), pin, unread divider, mute, search scoped to my conversations. Attachments use the files flow.
+- Messages: plain text with clickable links (no Markdown: `**bold**` shows as typed; FE-12, 2026-12-03), @mentions, **#card chips** that open the card, threads, reactions, edit and delete (soft), pin, unread divider, mute, search scoped to my conversations. Attachments use the files flow.
 - Board links: **create card from message**, share a card into chat, optional system messages in board chat.
 - **No typing indicators or presence in MVP** (a database write plus polling per event is not worth it). Revisit only if measured cheap.
 - Sending is optimistic with a client `client_id`; `unique(conversation_id, client_id)` makes retries idempotent (catch `P2002`, return the existing message). Limit sends per user with a bounded query on `messages (sender_id, created_at)`.
 - Admins can delete any message in channel and board chats, audited. Viewers are read-only in board chat. Messages never leak across workspaces.
 
 ### V1.1
-Views of the same data (board, table, calendar, timeline, dashboard), swimlanes, custom fields, dependencies, recurring cards (daily schedule job, bounded batches), **Flows** (event → conditions → actions, run inline in the mutation transaction; time-based ones through one scheduled job), card and board templates, import and export (§5b), public share, activity feeds.
+Views of the same data (board, calendar, dashboard, workload; the table and timeline views and swimlanes were removed: HANDOFF §8), custom fields, recurring cards (daily schedule job, bounded batches), **Flows** (event → conditions → actions, run inline in the mutation transaction; time-based ones through one scheduled job), card and board templates, import and export (§5b), public share, activity feeds. (Card dependencies and time tracking were removed: HANDOFF §9.)
 
 ### V2
 Paid plans and checkout (§10), reports (cycle time, throughput, workload), personal API tokens (random, hashed, revocable) and outgoing webhooks, **Add-ons** (GitHub, Slack, Google Calendar) using owner secrets from background jobs, ICS calendar feed (token route), email notifications (Phase 12, §4.3).
@@ -216,8 +216,8 @@ Todoist task panel https://mobbin.com/screens/4b5c4312-15b3-46ad-a335-2229893e03
 - **Phase 3 Speed:** filters, search, saved filters, command palette, shortcuts, My Day, Inbox, quick capture, onboarding.
 - **Phase 4 Collaboration:** join links and invites, roles and tests, notifications, member directory.
 - **Phase 4b Chat:** conversations, messages, pulse sync, unread, threads, reactions, #card chips, create card from message, tests for membership, idempotency and unread math.
-- **Phase 5 Views:** table, calendar, timeline, dashboard, swimlanes.
-- **Phase 6 Power:** custom fields, dependencies, recurring cards, templates.
+- **Phase 5 Views:** calendar, dashboard, workload. (Table, timeline and swimlanes were started and removed on 2026-11-30: HANDOFF §8. Do not rebuild without the owner.)
+- **Phase 6 Power:** custom fields, recurring cards, templates. (Dependencies were removed: HANDOFF §9.)
 - **Phase 7 Flows:** builder UI, inline engine, scheduled batch job for reminders and recurring cards (`background.json`, `npm run platform -- jobs`).
 - **Phase 8 Migration and sharing:** Trello export import (dry run, chunks), CSV and JSON export, public `/b/<token>/` page.
 - **Phase 9 Marketing:** pricing page, landing page, tests for both billing modes (billing itself is Phase 0.7).

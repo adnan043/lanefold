@@ -1,4 +1,4 @@
-import type {PrismaClient} from '../generated/prisma/client';
+import {Prisma, type PrismaClient} from '../generated/prisma/client';
 import {cache, userKey} from '../platform/cache';
 import {config} from '../platform/config';
 
@@ -109,6 +109,21 @@ export async function dbLimited(db: PrismaClient, userId: number, name: string, 
       RETURNING id`,
   ]);
   return taken.length === 0;
+}
+
+/**
+ * Transaction-scoped advisory locks on named keys (`'<what>|<id>'`), all taken by ONE statement, left to right, for the
+ * rest of the transaction. The shared way to make a cap hold under a parallel burst when the count lives in the
+ * feature's own table (DATA-4 invite emails, API-4 comments): lock, count, insert, all in the same transaction, so
+ * every request that waited on the lock sees the rows the ones before it committed.
+ *
+ * Keys are hashed with `hashtextextended` into the one-bigint lock space (never the two-int one the routes' numeric
+ * locks use). Deadlock-free only when every caller takes its keys in the same order: callers list them broad to
+ * narrow (a target address before an inviter) and take them AFTER any per-workspace lock and BEFORE a board lock.
+ */
+export async function lockNamed(tx: Pick<Prisma.TransactionClient, '$executeRaw'>, keys: string[]): Promise<void> {
+  if (keys.length === 0) return;
+  await tx.$executeRaw`SELECT ${Prisma.join(keys.map(k => Prisma.sql`pg_advisory_xact_lock(hashtextextended(${k}, 0))`))}`;
 }
 
 /** The user as a 64-hex value for `login_attempts.ip_hash` (not a secret: it only keys the user's own count). */

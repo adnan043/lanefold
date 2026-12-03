@@ -57,6 +57,8 @@ describe('dbFailure: what an error means for the answer (API-4, OPS-4, MAP-15)',
     const blocked = (reason: string) => dbFailure(raw({originalCode: 'P0001', originalMessage: `${reason}: make someone else an owner of 1 workspace(s) first`, kind: 'postgres'}));
     expect(blocked('last_workspace_owner').blocked).toBe('last_workspace_owner');
     expect(blocked('paid_workspace').blocked).toBe('paid_workspace');
+    expect(blocked('workspace_has_guests').blocked).toBe('workspace_has_guests');
+    expect(blocked('paying_subscription').blocked).toBe('paying_subscription');
     expect(blocked('workspace_needs_action').blocked).toBe('workspace_needs_action');
     expect(dbFailure(raw({originalCode: 'P0001', originalMessage: 'something_else: no', kind: 'postgres'})).blocked).toBeNull();
   });

@@ -1,3 +1,0 @@
-preflight 200 {"canDelete":true,"blockers":[],"summary":{"removed":{"memberships":1,"inboxCards":0,"emptyWorkspaces":0},"anonymised":{"comments":1,"messages":1,"cards":2},"cap":1000}}
-delete 200 {"ok":true,"message":"Your account is deleted."}
-me after 401

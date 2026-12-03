@@ -14,7 +14,8 @@ import {notifyWatchers} from '../card-watch';
 import {runFlows} from '../flows/engine';
 import {ensureGeneralChannel} from '../general-channel';
 import {ownedWorkspaceCapReached, workspaceCapMessage} from '../workspace-cap';
-import {BoardGone, bumpRev} from '../board-rev';
+import {BOARD_LOCK_TIMEOUT, BoardGone, bumpRev} from '../board-rev';
+import {noteBoardChanged} from '../live';
 import {boardAccess, membership, notFound, rankOf, type BoardAccess, boardReachable} from '../workspaces';
 import {bgImageUrl} from '../bg-image';
 import {HEX_RE, idOf, intField, invalid, objectOf, textField, type FieldError} from '../validation';
@@ -498,8 +499,6 @@ class LaneFull extends Error {}
 class StaleMove extends Error {}
 /** Thrown inside the move transaction when the target lane was archived or removed meanwhile. */
 class LaneGone extends Error {}
-/** Thrown inside the move transaction when the workspace turned out read-only (checked beside the lock). */
-class ReadOnly extends Error {}
 /** Thrown inside a card write when the new due day would fall before the card's start day (rolls back the rev bump). */
 class DatesOrder extends Error {}
 /** The 422 field message for a due day before the start day (PATCH /cards/:id and the bulk `set_due`). */
@@ -663,9 +662,10 @@ export const boardRoutes = new Hono()
       where: {userId, workspace: {archivedAt: null}},
       orderBy: {workspaceId: 'asc'},
       take: 50,
-      select: {role: true, workspace: {select: {id: true, name: true, slug: true, plan: true, memberCount: true}}},
+      // graceUntil (REQ-3): the shell's banner says when an over-limit workspace becomes read-only, to every member.
+      select: {role: true, workspace: {select: {id: true, name: true, slug: true, plan: true, memberCount: true, graceUntil: true}}},
     });
-    return c.json({items: rows.map(r => ({...r.workspace, role: r.role}))});
+    return c.json({items: rows.map(r => ({...r.workspace, graceUntil: r.workspace.graceUntil?.toISOString() ?? null, role: r.role}))});
   })
 
   .post('/workspaces', workspaceBody, withViewer, requireAuth, withDb, noStore, async c => {
@@ -1146,10 +1146,11 @@ export const boardRoutes = new Hono()
       // 1. ONE statement takes the board lock, bumps the rev, reserves the card numbers (card-number.ts's rule: one
       //    UPDATE boards ... RETURNING under the row lock, so two parallel adds never share numbers) AND takes room in
       //    the lane: the per-lane cap is a conditional update of the lane row, so two parallel adds cannot both pass it.
+      //    DATA-6: `lt` bounds the wait for the board lock (board-rev.ts BOARD_LOCK_TIMEOUT) in the same statement.
       const head = await tx.$queryRaw<{rev: bigint; first: number; room: boolean}[]>`
-        WITH b AS (
+        WITH lt AS (SELECT set_config('lock_timeout', ${BOARD_LOCK_TIMEOUT}, true)), b AS (
           UPDATE boards SET rev = rev + 1, updated_at = now(), next_card_number = next_card_number + ${titles.length}::int
-          WHERE id = ${ctx.boardId} AND workspace_id = ${workspaceId}
+          WHERE id = ${ctx.boardId} AND workspace_id = ${workspaceId} AND EXISTS (SELECT 1 FROM lt)
           RETURNING rev, next_card_number - ${titles.length}::int AS first
         ), l AS (
           UPDATE lanes SET card_count = card_count + ${titles.length}::int, updated_rev = (SELECT rev FROM b)
@@ -1162,6 +1163,7 @@ export const boardRoutes = new Hono()
       if (!head[0]) throw new BoardGone();
       // Full: roll it all back, so the numbers reserved above are not used up.
       if (!head[0].room) throw new LaneFull();
+      noteBoardChanged(ctx.boardId, workspaceId); // PERF-1: published after the answer (live.ts)
       const {rev, first: firstNumber} = head[0];
       // 2. The last key is read AFTER the board lock (its own statement, so it sees every add committed before the
       //    lock was granted): two parallel adds never get the same keys.
@@ -1257,12 +1259,11 @@ export const boardRoutes = new Hono()
     const ctx = await cardFor(db, userId, idOf(c.req.param('id')), 'write-later', laneId);
     if (refused(ctx)) return c.json(ctx.body, ctx.status);
     const {workspaceId} = ctx.access;
-    const readOnly = ctx.readOnly;
-    if (!ctx.targetLane) {
-      // Same order of answers as before: a read-only workspace is a 409 before the missing lane's 404.
-      if (await readOnly) return c.json(problem('workspace_read_only', 'This workspace is read-only until its plan limits are fixed.'), 409);
-      return c.json(problem('not_found', 'No such lane.'), 404);
-    }
+    // PERF-3: the read-only check (entitlements: the Site Cache, a database read on a miss) is settled BEFORE the board
+    // lock, never awaited while the row is held. It was started by cardFor beside its own read, so this is short.
+    // A read-only workspace is a 409 before the missing lane's 404, as before.
+    if (await ctx.readOnly) return c.json(problem('workspace_read_only', 'This workspace is read-only until its plan limits are fixed.'), 409);
+    if (!ctx.targetLane) return c.json(problem('not_found', 'No such lane.'), 404);
     const from = ctx.card.laneId;
     const out = await writeTx(db, async tx => {
       // ONE statement under the board lock: bump rev, move the card (only while it is still in `from`), move the
@@ -1272,11 +1273,10 @@ export const boardRoutes = new Hono()
       // Take the board lock FIRST, then compute the key against the siblings as they are now: a parallel move
       // cannot leave us a stale key (two cards sharing one). A stale `afterId` is answered from here (409, nothing
       // written: the lock is released by the rollback), so there is no separate pre-check before the transaction.
-      const [locked, ro] = await Promise.all([
-        tx.$queryRaw<{rev: bigint}[]>`SELECT rev FROM boards WHERE id = ${ctx.boardId}::int AND workspace_id = ${workspaceId}::int FOR UPDATE`,
-        readOnly,
-      ]);
-      if (ro) throw new ReadOnly();
+      // DATA-6: `lt` bounds the wait for the lock (board-rev.ts BOARD_LOCK_TIMEOUT) in the same statement.
+      const locked = await tx.$queryRaw<{rev: bigint}[]>`
+        WITH lt AS (SELECT set_config('lock_timeout', ${BOARD_LOCK_TIMEOUT}, true))
+        SELECT rev FROM boards WHERE id = ${ctx.boardId}::int AND workspace_id = ${workspaceId}::int AND EXISTS (SELECT 1 FROM lt) FOR UPDATE`;
       if (!locked[0]) throw new BoardGone();
       let fresh = await cardKeyAfter(tx, workspaceId, laneId, afterId, ctx.card.id, 'signal');
       if (fresh === 'exhausted') {
@@ -1324,6 +1324,7 @@ export const boardRoutes = new Hono()
       if (!row?.rev) throw new BoardGone();
       if (!row.moved) throw new StaleMove(); // rolls back the rev bump: nothing changed
       if (!row.room) throw row.open ? new LaneFull() : new LaneGone(); // rolls back the bump and the card update
+      noteBoardChanged(ctx.boardId, workspaceId); // PERF-1: published after the answer (live.ts)
       const rev = row.rev;
       return {rev, key};
     })
@@ -1331,10 +1332,8 @@ export const boardRoutes = new Hono()
         if (err instanceof LaneFull) return 'full' as const;
         if (err instanceof StaleMove) return 'stale' as const;
         if (err instanceof LaneGone) return 'gone' as const;
-        if (err instanceof ReadOnly) return 'read_only' as const;
         throw err;
       });
-    if (out === 'read_only') return c.json(problem('workspace_read_only', 'This workspace is read-only until its plan limits are fixed.'), 409);
     if (out === 'full') return c.json(problem('lane_card_limit', `A lane holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
     if (out === 'stale') return stale(c);
     if (out === 'gone') return c.json(problem('not_found', 'No such lane.'), 404);

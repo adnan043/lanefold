@@ -25,6 +25,10 @@ describe('this site has what the managed code needs (docs/agent/upgrade.md)', ()
     const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
     expect(pkg.overrides?.effect, 'add "overrides": { "effect": "3.22.5" } to package.json (upgrade.md step 3)').toBe('3.22.5');
   });
+  it('package.json: ws without its known security problem (upgrade.md, below 0.10.33)', () => {
+    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    expect(pkg.overrides?.ws, 'add "ws": "^8.23.0" to "overrides" in package.json (upgrade.md step 3)').toBe('^8.23.0');
+  });
   it('package.json: the player\'s packages (src/platform/player)', () => {
     const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
     for (const name of PLAYER_PACKAGES) {
