@@ -308,6 +308,9 @@ const TABLE: Row[] = [
     lenient: true,
   }),
   row('GET /billing/workspaces', 'perm', {path: () => '/billing/workspaces'}),
+  // REQ-8: billing alerts are the site owners' (site:billing:manage); nothing in them names a person.
+  row('GET /billing/alerts', 'perm', {path: () => '/billing/alerts'}),
+  row('POST /billing/alerts/:id/resolve', 'perm', {path: () => '/billing/alerts/999999/resolve', body: () => ({})}),
 
   // ---- members.ts --------------------------------------------------------------------------
   row('GET /workspaces/:id/members', 'resource', {path: r => `/workspaces/${r.ws}/members`}),
@@ -330,6 +333,7 @@ const TABLE: Row[] = [
 
   // ---- workspace-settings.ts ---------------------------------------------------------------
   row('PATCH /workspaces/:id', 'resource', {path: r => `/workspaces/${r.ws}`, body: () => ({name: 'x'}), min: 'admin'}),
+  row('GET /workspaces/:id/transfer-candidates', 'resource', {path: r => `/workspaces/${r.ws}/transfer-candidates`, min: 'owner'}),
   row('POST /workspaces/:id/transfer', 'resource', {path: r => `/workspaces/${r.ws}/transfer`, body: (_r, f) => ({userId: f.u.nick}), min: 'owner'}),
   // A wrong confirmName: the owner gets 422 and nothing is archived, so later rows keep their fixtures.
   row('POST /workspaces/:id/archive', 'resource', {path: r => `/workspaces/${r.ws}/archive`, body: () => ({confirmName: 'zqx-not-the-name'}), min: 'owner', lenient: true}),

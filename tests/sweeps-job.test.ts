@@ -1,7 +1,8 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 
-const m = vi.hoisted(() => ({grace: vi.fn(async () => 0), forget: vi.fn(), audit: vi.fn(async () => {})}));
+const m = vi.hoisted(() => ({grace: vi.fn(async () => 0), forget: vi.fn(), audit: vi.fn(async () => {}), notices: vi.fn(async () => ({started: 1, ending: 0}))}));
 vi.mock('../src/server/entitlements', () => ({startGraceForWorkspaces: m.grace, forgetEntitlements: m.forget}));
+vi.mock('../src/server/grace-notices', () => ({sweepGraceNotices: m.notices}));
 vi.mock('../src/platform/auth', () => ({audit: m.audit}));
 
 import {PAGE_SIZE} from '../src/server/jobs/logic';
@@ -58,14 +59,16 @@ describe('sweepEndedMemberships', () => {
 describe('sweepGrace', () => {
   it('re-evaluates a page of flagged workspaces in one batch and stops on a short page', async () => {
     const db = {$queryRaw: vi.fn().mockResolvedValueOnce([{id: 1}, {id: 2}])};
-    expect(await sweepGrace(db as never)).toEqual({checked: 2});
+    expect(await sweepGrace(db as never)).toEqual({checked: 2, started: 1, ending: 0});
     expect(m.grace).toHaveBeenCalledTimes(1);
+    // REQ-3: the notices owed (and the 3-day reminders) go out after the clocks are re-evaluated.
+    expect(m.notices).toHaveBeenCalledWith(db);
     expect(m.grace).toHaveBeenCalledWith(db, [1, 2]);
     expect(m.forget).toHaveBeenCalledTimes(2);
   });
   it('is a no-op when nothing needs it', async () => {
     const db = {$queryRaw: vi.fn().mockResolvedValueOnce([])};
-    expect(await sweepGrace(db as never)).toEqual({checked: 0});
+    expect(await sweepGrace(db as never)).toEqual({checked: 0, started: 1, ending: 0});
     expect(m.grace).not.toHaveBeenCalled();
   });
 });

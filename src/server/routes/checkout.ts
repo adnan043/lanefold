@@ -21,7 +21,7 @@ import {
 } from '../../platform/payments';
 import {ipLimited, softLimited} from '../soft-limit';
 import {membership, ROLE_RANK} from '../workspaces';
-import {applyWorkspacePlan, paymentHooks, recordMembership} from '../payments-hooks';
+import {applyWorkspacePlan, modeGrants, paymentHooks, recordMembership, refParts} from '../payments-hooks';
 
 /**
  * Payments, the site's side (docs/agent/payments.md).
@@ -35,7 +35,9 @@ import {applyWorkspacePlan, paymentHooks, recordMembership} from '../payments-ho
  *                                    asking to continue without it (`noTrial`).
  *   GET  /site-api/checkout/gateways?price=   the ways to pay that price ({gateways})
  *   GET  /site-api/checkout/:id      what happened, for the thanks page; records a paid checkout
- *                                    through the hooks (the Preview gets no events).
+ *                                    through the hooks (the Preview gets no events). `granted: false`
+ *                                    = a workspace plan paid with a TEST payment on the live site: it
+ *                                    changed nothing, so the page never says "you're all set" (REQ-1).
  *   GET  /site-api/memberships       the signed-in member's memberships
  *   POST /site-api/memberships/:id/cancel   {atPeriodEnd?} cancel one of them
  *
@@ -270,8 +272,10 @@ export const checkoutRoutes = new Hono()
         console.error(`[payments] confirm ${checkout.id}: ${error instanceof Error ? error.message : String(error)}`.slice(0, 500));
       }
     }
+    // A workspace plan checkout (`<userId>:<workspaceId>`, billing.ts) paid in a mode that grants nothing here.
+    const granted = !(checkout.status === 'paid' && refParts(checkout.customerRef)[1] !== null && !modeGrants(checkout.mode));
     c.header('Cache-Control', 'private, no-store');
-    return c.json({checkout: publicCheckout(checkout), recorded});
+    return c.json({checkout: publicCheckout(checkout), recorded, granted});
   });
 
 const memberSelect = {

@@ -68,14 +68,20 @@ describe.skipIf(!DATABASE_URL)('board access requests (integration, real Postgre
     expect(await db.notification.count({where: {userId: annId, kind: 'access_request'}})).toBe(1);
   });
 
-  it('never tells whether a board exists, and never names it', async () => {
+  it('never tells whether a board exists, and never names it; a stranger is told to ask for an invite (REQ-6)', async () => {
     const missing = await ask(ben, 999999);
-    expect(missing.status).toBe(202);
-    expect(missing.json).toEqual({status: 'pending'});
-    expect(await db.boardAccessRequest.count()).toBe(0);
+    const missingForStranger = await ask(bob, 999999);
     const real = await ask(bob);
-    expect(real.status).toBe(202);
-    expect(real.json).toEqual({status: 'pending'});
+    // REQ-6: nothing is stored for a visitor with no way in, so the answer no longer says "sent": `needs_invite`, the
+    // SAME status and body for a real board and a missing one (SEC-1 / MAP-9: no oracle).
+    for (const res of [missing, missingForStranger, real]) {
+      expect(res.status).toBe(200);
+      expect(res.json).toEqual({status: 'needs_invite'});
+    }
+    expect(JSON.stringify(real.json)).toBe(JSON.stringify(missingForStranger.json));
+    expect(await db.boardAccessRequest.count()).toBe(0);
+    expect(await db.notification.count({where: {kind: 'access_request'}})).toBe(0);
+    expect((await mine(bob)).json.status).toBe('none');
     expect(JSON.stringify(real.json)).not.toContain('Secret');
     // Someone who can already open it is told so.
     expect((await ask(ann)).json.status).toBe('member');

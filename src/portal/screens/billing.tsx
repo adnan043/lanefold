@@ -3,7 +3,15 @@ import {useState} from 'react';
 
 import {api, ApiError, read} from '../api';
 import {formatBytes, PlanBadge, planLabel, TestModeBadge} from '../billing-shared';
-import {billingSettingsQuery, type MyWorkspace, myWorkspacesQuery, type PlanInfo, workspaceBillingQuery} from '../queries';
+import {
+  type BillingAlert,
+  billingAlertsQuery,
+  billingSettingsQuery,
+  type MyWorkspace,
+  myWorkspacesQuery,
+  type PlanInfo,
+  workspaceBillingQuery,
+} from '../queries';
 import {when} from '../shared';
 import {
   Avatar,
@@ -81,6 +89,8 @@ export function Billing() {
       )}
       {settings.error && <ErrorNote error={settings.error} />}
       {setMode.error && <ErrorNote error={setMode.error} />}
+
+      <AlertsCard />
 
       <Card
         title="Billing mode"
@@ -170,6 +180,80 @@ export function Billing() {
 
       <PlanDrawer workspace={upgrading} onClose={() => setUpgrading(null)} />
     </div>
+  );
+}
+
+const ALERT_TEXT: Record<BillingAlert['kind'], {title: string; body: (a: BillingAlert) => string}> = {
+  refund_ambiguous: {
+    title: 'A refund needs you',
+    body: a =>
+      `A full refund arrived for workspace #${a.workspaceId ?? '?'} (${a.priceKey ?? 'a plan'}, checkout ${a.checkoutId ?? '?'}), but the workspace has more than one running subscription of that plan, so none was cancelled. In the dashboard's Payments, cancel the subscription that was refunded, then mark this resolved.`,
+  },
+  workspace_missing: {
+    title: 'A payment arrived for a deleted workspace',
+    body: a =>
+      `Subscription ${a.subscriptionId ?? '?'} (${a.priceKey ?? 'a plan'}) was paid for workspace #${a.workspaceId ?? '?'}, which no longer exists, so nothing was applied. In the dashboard's Payments, cancel the subscription and refund the buyer, then mark this resolved.`,
+  },
+  other: {title: 'A billing event needs you', body: () => 'Check the payments in the dashboard, then mark this resolved.'},
+};
+
+/** REQ-8: money events that need a person (a refund nothing could be matched to, a payment for a deleted workspace). */
+function AlertsCard() {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const alerts = useQuery(billingAlertsQuery);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const resolve = useMutation({
+    mutationFn: (id: number) => read(api.billing.alerts[':id'].resolve.$post({param: {id: String(id)}})),
+    onMutate: id => setBusyId(id),
+    onSuccess: () => toast.success('Marked resolved.'),
+    onSettled: async () => {
+      // Resolved elsewhere meanwhile (404) or here: the list is read again either way.
+      await queryClient.invalidateQueries({queryKey: ['billing', 'alerts']});
+      setBusyId(null);
+    },
+  });
+  const rows = alerts.data?.alerts;
+  return (
+    <Card
+      title="Billing alerts"
+      description="Payments that need a person. Nothing is emailed: check here."
+      actions={rows && rows.length > 0 && <Badge tone="danger">{alerts.data?.more ? `${rows.length}+ open` : `${rows.length} open`}</Badge>}>
+      {alerts.isPending ? (
+        <LoadingBlock rows={2} />
+      ) : alerts.error ? (
+        <ErrorNote error={alerts.error} />
+      ) : !rows?.length ? (
+        <p className="muted">Nothing needs you. A refund that matches several subscriptions, or a payment for a deleted workspace, shows here.</p>
+      ) : (
+        <div className="form-stack">
+          {rows.map(alert => {
+            const text = ALERT_TEXT[alert.kind] ?? ALERT_TEXT.other;
+            return (
+              <Notice
+                key={alert.id}
+                tone="warning"
+                title={text.title}
+                action={
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon="check"
+                    pending={busyId === alert.id}
+                    pendingLabel="Resolving…"
+                    disabled={busyId !== null && busyId !== alert.id}
+                    onClick={() => resolve.mutate(alert.id)}>
+                    Mark resolved
+                  </Button>
+                }>
+                {text.body(alert)} <span className="muted">Since {when(alert.createdAt)}.</span>
+              </Notice>
+            );
+          })}
+        </div>
+      )}
+      {resolve.error && <ErrorNote error={resolve.error} title="Could not mark it resolved" />}
+    </Card>
   );
 }
 

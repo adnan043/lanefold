@@ -1,4 +1,4 @@
-import {useInfiniteQuery, useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
+import {infiniteQueryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import {Link} from '../nav';
 import {useState, type FormEvent} from 'react';
 
@@ -6,12 +6,23 @@ import {useI18n, useT, type MessageKey} from '../../i18n';
 import {Button, buttonClass, Card, EmptyState, Field, LoadingBlock, Modal, Notice, PageHeader, Select, useForm, useToast} from '../../portal/ui';
 import {ApiError, call} from '../api';
 import {useDraft} from '../use-draft';
-import {membersListQuery} from '../members/queries';
 import {useWorkspace} from '../workspace';
 import {useWriteCooldown} from '../write-cooldown';
 import {SettingsNav} from './nav';
 
 const isCode = (err: unknown, code: string) => err instanceof ApiError && err.code === code;
+
+type Candidate = {userId: number; name: string | null; role: string};
+
+/** REQ-7: whom ownership may go to (the server lists active accounts only, never a suspended one). */
+const transferCandidatesQuery = (workspaceId: number) =>
+  infiniteQueryOptions({
+    queryKey: ['members', workspaceId, 'transfer-candidates'],
+    queryFn: ({pageParam}) =>
+      call<{items: Candidate[]; nextAfter: number | null}>('GET', `/workspaces/${workspaceId}/transfer-candidates${pageParam ? `?after=${pageParam}` : ''}`),
+    initialPageParam: 0,
+    getNextPageParam: last => last.nextAfter ?? undefined,
+  });
 
 const NAME_MAX = 80;
 const KNOWN_ROLES = ['owner', 'admin', 'member', 'viewer'];
@@ -88,8 +99,8 @@ function TransferDialog({open, onClose, workspaceId, workspaceName}: {open: bool
   const {errorMessage} = useI18n();
   const toast = useToast();
   const queryClient = useQueryClient();
-  const members = useInfiniteQuery({...membersListQuery(workspaceId), enabled: open});
-  const others = (members.data?.pages.flatMap(page => page.items) ?? []).filter(m => !m.isMe);
+  const members = useInfiniteQuery({...transferCandidatesQuery(workspaceId), enabled: open});
+  const others = members.data?.pages.flatMap(page => page.items) ?? [];
   const [target, setTarget] = useState('');
   const [typed, setTyped] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -123,6 +134,8 @@ function TransferDialog({open, onClose, workspaceId, workspaceName}: {open: bool
       await transfer.mutateAsync(person.userId);
     } catch (err) {
       setError(isCode(err, 'limit_reached') ? t('workspaceSettings.transfer.limit') : errorMessage(err));
+      // Suspended meanwhile: the list is out of date.
+      if (isCode(err, 'user_inactive')) void queryClient.invalidateQueries({queryKey: ['members', workspaceId, 'transfer-candidates']});
       return;
     }
     await Promise.all([queryClient.invalidateQueries({queryKey: ['workspaces']}), queryClient.invalidateQueries({queryKey: ['members']})]);

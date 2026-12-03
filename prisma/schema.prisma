@@ -528,6 +528,9 @@ model Workspace {
   enforceTheme     Boolean   @default(false) @map("enforce_theme")
   defaultLocale    String    @default("en") @map("default_locale") @db.VarChar(8)
   graceUntil       DateTime? @map("grace_until") @db.Timestamptz(3)
+  /// REQ-3: the in-app notice the running grace clock already sent (0 none, 1 started, 2 "read-only in 3 days");
+  /// back to 0 whenever the clock starts again or ends (entitlements.ts, grace-notices.ts).
+  graceNotice      Int       @default(0) @map("grace_notice") @db.SmallInt
   /// Set when the owner archives the workspace: hidden from every list, answers 404 to everyone (members too)
   /// until the owner restores it. Nothing is deleted.
   /// NOTE: the partial index `workspaces_archived_idx` (WHERE archived_at IS NOT NULL) exists ONLY in SQL
@@ -761,6 +764,26 @@ model BoardRemoval {
   @@id([boardId, userId])
   @@index([userId])
   @@map("board_removals")
+}
+
+/// REQ-8: a money event that needs a person (payments-hooks.ts): `refund_ambiguous` (a full refund that matches several
+/// running subscriptions, so none was cancelled) or `workspace_missing` (a payment for a workspace that no longer
+/// exists). Shown on /dashboard Billing (`site:billing:manage`) until marked resolved. Ids only: no email, no amount.
+/// `dedupe_key` makes a retried event a no-op. No foreign keys: an alert outlives its workspace.
+model BillingAlert {
+  id             Int       @id @default(autoincrement())
+  kind           String    @db.VarChar(32)
+  dedupeKey      String    @unique @map("dedupe_key") @db.VarChar(200)
+  workspaceId    Int?      @map("workspace_id")
+  subscriptionId String?   @map("subscription_id") @db.VarChar(128)
+  checkoutId     String?   @map("checkout_id") @db.VarChar(80)
+  priceKey       String?   @map("price_key") @db.VarChar(63)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastSeenAt     DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  resolvedAt     DateTime? @map("resolved_at") @db.Timestamptz(3)
+
+  @@index([resolvedAt, id(sort: Desc)])
+  @@map("billing_alerts")
 }
 
 /// A signed-in person asking to be let onto a board they cannot open (a private board, or a board of a workspace they
@@ -1202,7 +1225,7 @@ model Notification {
   id             BigInt    @id @default(autoincrement())
   userId         Int       @map("user_id")
   workspaceId    Int       @map("workspace_id")
-  /// `assigned`, `mentioned`, `due_soon`, `comment`, `message_mention`, `digest` (the morning digest, inserted by its job only), and for followed cards `card_moved`, `card_due`, `card_done`, `card_member`.
+  /// `assigned`, `mentioned`, `due_soon`, `comment`, `message_mention`, `digest` (the morning digest, inserted by its job only), and for followed cards `card_moved`, `card_due`, `card_done`, `card_member`; `grace_started` / `grace_ending` (a workspace's owners and admins, grace-notices.ts).
   kind           String    @db.VarChar(20)
   actorId        Int?      @map("actor_id")
   boardId        Int?      @map("board_id")

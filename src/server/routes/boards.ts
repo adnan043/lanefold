@@ -663,9 +663,10 @@ export const boardRoutes = new Hono()
       where: {userId, workspace: {archivedAt: null}},
       orderBy: {workspaceId: 'asc'},
       take: 50,
-      select: {role: true, workspace: {select: {id: true, name: true, slug: true, plan: true, memberCount: true}}},
+      // graceUntil (REQ-3): the shell's banner says when an over-limit workspace becomes read-only, to every member.
+      select: {role: true, workspace: {select: {id: true, name: true, slug: true, plan: true, memberCount: true, graceUntil: true}}},
     });
-    return c.json({items: rows.map(r => ({...r.workspace, role: r.role}))});
+    return c.json({items: rows.map(r => ({...r.workspace, graceUntil: r.workspace.graceUntil?.toISOString() ?? null, role: r.role}))});
   })
 
   .post('/workspaces', workspaceBody, withViewer, requireAuth, withDb, noStore, async c => {

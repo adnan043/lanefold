@@ -28,6 +28,8 @@ export const ERROR_ALIASES: Record<string, string> = {
   e_not_found: 'not_found',
   storage_limit: 'storage_quota',
   storage_limit_reached: 'storage_quota',
+  // REQ-1: the live site's payment account cannot take a payment yet (billing.ts plan checkout).
+  payments_not_ready: 'payments_unavailable',
   e_gateway: 'payments_unavailable',
   e_payments_editor_only: 'payments_unavailable',
   e_price_key: 'payments_unavailable',
