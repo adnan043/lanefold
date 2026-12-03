@@ -4,6 +4,75 @@ Template releases. `npm run platform -- check` says when a newer one is out;
 `npm run platform -- upgrade` applies it (see `scripts/platform.mjs`).
 Managed by the template: replaced on upgrade.
 
+## 0.10.33
+**Required upgrade.** Packages with known security problems:
+- `package.json`: `"overrides": { "ws": "^8.23.0" }` (was 8.21.0 and 8.22.0: a high-severity memory exhaustion,
+  GHSA-37g9-w4hg-h9qr, pinned by the Cloudflare build tools), and `package-lock.json`: `cross-spawn` 7.1.2 (was 7.0.6: a
+  critical command injection on Windows, GHSA-ghv9-86vm-4v8m, through a build tool). `npm audit` reports no problem again.
+- `AGENTS.md`: the required version is 0.10.33.
+
+One email, each person's own values ("Hi Maya"), filled in and escaped by the platform:
+- `src/platform/email.ts`: `template` (`{{name}}` tags in subject, html and text, the declared variables and your own
+  `ref`) on `sendEmail` and `sendEmailBatch`, `variables` on `sendEmail` and on each batch recipient, and
+  `previewEmail()` (new): one recipient's copy without sending, or the problem a send would have. A template send in the
+  Preview is checked as a live one would be.
+- `docs/agent/email.md`: "Each person's own values (templates)".
+- `tests/email.test.ts`: templates and previews.
+- Steps for an existing site: `docs/agent/upgrade.md`, "Coming from below 0.10.33".
+
+## 0.10.32
+Optional upgrade. Checking live updates in the editor:
+- `npm run platform -- realtime` (new): the Preview's own realtime right now: people connected and the limit, the channels
+  pages are listening on, the last 15 minutes (published, delivered to browsers) and the latest connections, with why any
+  was turned away and what to fix.
+- `npm run platform -- realtime send <channel> <event> [--data JSON]` (new): one test event, as your server would send it.
+- `docs/agent/realtime.md`: "Checking it works".
+
+## 0.10.31
+Optional upgrade. Live updates: things that change on screen without a reload (a live order status, chat, new-message
+badges, a live dashboard, who's online), carried by the platform on the site's own address:
+- `src/platform/realtime.ts` (new, server): `publish` (one event to up to 100 channels), `publishBatch` (100 deliveries a
+  call), `connectionToken` / `channelToken` (after your own check, a token granting exactly the channels a person may
+  join), `channelState` and `presenceMembers`. Each answers `{ok: true, test, …}` or `{ok: false, problem, …}`; `problem`
+  is one of `not_enabled`, `limit_reached`, `invalid`, `rate_limited`, `try_later`. Event data is 10 KB at most. In local development
+  nothing is sent and the answer has `test: true`.
+- `src/platform/realtime-client.ts` (new, browser): `useChannel`, `usePresence`, `useRealtimeStatus` and
+  `connectRealtime`. One connection per page to `/__platform/realtime/socket`, a token from your own
+  `POST /site-api/realtime/token`, reconnects and token refresh by themselves.
+- `package.json`: `phoenix` 1.8.17 (the browser's socket client) and `@types/phoenix` 1.6.8.
+- `docs/agent/realtime.md` (new) and its row and rule in `AGENTS.md`: channels and who may listen, the token route,
+  publishing after your write, listening and catching up, the problems to handle, Preview and local development.
+- `tests/realtime.test.ts` (new).
+- Steps for an existing site: `docs/agent/upgrade.md`, "Coming from below 0.10.31".
+
+## 0.10.30
+Optional upgrade. The app's own email (receipts, reminders, notices, newsletters), sent by the platform from the owner's domain:
+- `src/platform/email.ts` (new): `sendEmail` (transactional or marketing; `to`, `cc`, `bcc`, subject, HTML and text, reply-to,
+  tags, metadata, `scheduledAt`, and a required `idempotencyKey` built from your own record's id), `sendEmailBatch` (the same
+  email to up to 1,000 recipients a call, each addressed alone) and `emailStatus`. Each answers `{ok: true, test, …}` or
+  `{ok: false, problem, …}`; `problem` is one of `not_set_up`, `marketing_not_set_up`, `no_emails`, `marketing_not_included`,
+  `domain_not_verified`, `paused`, `daily_limit`, `trial_recipient`, `try_later`, `invalid`, `conflict`, `not_found`. `html` and
+  `text` are 500,000 characters together at most, and a call is 1 MB at most. In the editor's Preview, on a staging copy and in
+  local development nothing is emailed and the answer has `test: true`.
+- `docs/agent/email.md` (new) and its row in `AGENTS.md`: who may be emailed, transactional or marketing, consent for
+  newsletters, keys from your own ids, lists from a background job, what to do for each problem, test mode.
+- `tests/email.test.ts` (new).
+- `AGENTS.md`: the blog post and content collection recipes moved, word for word, to `docs/agent/seo.md` ("Content in the
+  repo"); the portal screen and separate app recipes to `docs/agent/ui.md`, the file upload recipe to `docs/agent/files.md`
+  and the video recipe to `docs/agent/video.md` ("In short"), so the file stays well under 32 KiB. A short line stays for each.
+- `AGENTS.md`, `docs/agent/auth.md`, `orders-and-stock.md`, `upgrade.md`: to email the owner, the app sends to an address the
+  owner saved in its settings. The `notification` email kind these named was removed from the platform earlier.
+- Steps for an existing site: `docs/agent/upgrade.md`, "Coming from below 0.10.30".
+
+## 0.10.29
+**Required upgrade.** Live meetings and webinars:
+- `src/platform/meetings.ts` (new): schedule (`createMeeting`, your own id as `externalRef`), go live (`startMeeting`, holds the
+  package's minutes), a link per person after your own check (`meetingLink`), end, cancel, `meetingUsage`, and recordings:
+  `meetingRecording` (where it stands, never a raw link) and `saveMeetingRecording` (keep it as one of this app's videos).
+- `docs/agent/meetings.md` (new) and its row in `AGENTS.md`: meeting or webinar, minutes, the flow, keeping a recording, the
+  errors to handle.
+- Steps for an existing site: `docs/agent/upgrade.md`, "Coming from below 0.10.29".
+
 ## 0.10.28
 
 A website the owner turned into an app (the database toggle) moves onto this template. Not a required upgrade.
@@ -37,7 +106,6 @@ GHSA-7589-6fvf-x4pw), which `prisma` pulls in through `@prisma/config` at an exa
 - Steps for an existing site: `docs/agent/upgrade.md` step 3 (the `effect` override; "Coming from below 0.10.26" for the menus).
 
 ## 0.10.25
-
 Optional upgrade, rules only. What the AI is told about the Preview and git in the editor:
 - `docs/agent/preview.md` (new): the Preview runs on one fixed port per site kind; a command to see, read and restart it, and
   where its log is; a fix-it checklist (port taken, missing packages, crashed server, stale generated file, merge markers);

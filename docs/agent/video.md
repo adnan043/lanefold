@@ -59,6 +59,11 @@ how long your videos are (hours kept) and how long people watch them each month 
 shows both under Storage → Video on demand." Never name the provider behind it; it is "video" or "the platform".
 `videoUsage()` gives the numbers for the OWNER's screens; never show them to viewers.
 
+## In short
+**Video people watch** (lessons, a course, a library): `video.md`. Only through `src/platform/video.ts`: never store,
+serve or proxy video bytes yourself. Check who may watch by THIS app's rules first, then a fresh `playback()` link per
+viewer, every view, never cached or shared; a guest's sends `guest: true` and the visitor's IP (`viewerIp`).
+
 ## How it works
 ```
 UPLOAD (the owner or staff, in /dashboard)

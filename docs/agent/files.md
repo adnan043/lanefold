@@ -22,6 +22,12 @@ Not for: the site's own images (commit them in `src/assets/`), blog covers (Mark
 (use the Site Database: store the FILE ID there, never the bytes), or video people watch in the app (lessons,
 courses, a library: `video.md`, converted for every screen and played from short-lived links).
 
+## In short
+**A file upload** (photos, documents, attachments): `files.md`. Your route checks THIS feature's own limits first
+(types, a size that fits it, who may upload), then `createUpload()`; the browser sends the bytes with `putFile()` (the
+page calls `allowFileUploads()`); your route confirms with `completeUpload()` and keeps the file id in your own table.
+Private by default; show files through your route (it checks access, then redirects to a short link).
+
 ## How an upload works (three steps, one file each)
 ```
 browser ──1. POST /site-api/uploads {name,type,size}──► your route: YOUR limits, then createUpload()──► platform

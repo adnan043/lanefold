@@ -165,7 +165,7 @@ single-use token and hash only after it checks out.
   never ask the owner for a password, and never add another way in. That includes a "make me admin" route
   or a hardcoded address (the platform's own `dev-admin`, for a local database only, is the one
   exception, above). Reading `SITE_OWNER_EMAILS` is wrong too: it's gone on this template. To email
-  the owner, send kind `notification` with no `to`.
+  the owner, send to an address they saved in the app's settings (`email.md`).
 - OTHER ADMINS: the owner gives people `admin` or a custom role in the portal (Users). Nobody can give
   or take `owner` there.
 - WHEN THE SITE CHANGES HANDS: `SITE_OWNER_ID` changes at the handover deploy. Every admin right goes

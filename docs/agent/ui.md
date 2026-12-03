@@ -64,6 +64,12 @@ piece live. Read its code (`src/portal/screens/components.tsx`) for usage.
 Never `window.confirm`, `window.alert` or `prompt()` in the dashboard.
 
 ## A new screen, start to finish
+In short (the recipe `AGENTS.md` points here): **A portal screen** (all of it, every time; `ui.md` "A new screen, start to finish"): reads as `queryOptions` /
+`infiniteQueryOptions` in `src/portal/queries.ts`; the screen in `src/portal/screens/<name>.tsx` from the kit; in
+`src/portal/routes.tsx` a `createRoute` (literal path, `staticData: {title}`, a `loader` with
+`queryClient.ensureQueryData`, `lazyRouteComponent`), `routeTree` and a `NAV_GROUPS` item with its `icon`;
+gated: an `ability` on its catalogue entry (`/me` and `Abilities` follow).
+
 1. Data: the Site API route (`site-api.md`), then its reads in `src/portal/queries.ts`
    (`queryOptions` / `infiniteQueryOptions`).
 2. `src/portal/screens/orders.tsx`:
@@ -100,6 +106,11 @@ export function Orders() {
 3. The route in `src/portal/routes.tsx` (literal path, `staticData.title`, a `loader` warming
    the query, the component lazy) and its `NAV_GROUPS` item with an `icon` (and `ability`
    when gated). The top bar's `<h1>` is the route title; the screen's head is an `<h2>`.
+
+## A separate app at its own path
+**A separate app at its own path** (`/crm`) only when asked: ONE host page
+`src/pages/crm/[...path].astro` copied from the portal's, its own router with
+`basepath: '/crm'`, the portal's shell and UI kit.
 
 ## Patterns
 - **Create / edit:** a `Drawer` with `onSubmit={form.submit(values => save.mutate(values))}`;

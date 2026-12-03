@@ -25,9 +25,9 @@ Start with a clean git tree: commit what's there. Never stash: Publish ships the
      - in `model AuthState`: `ownerEnvId String? @map("owner_env_id") @db.VarChar(64)`
      - in BOTH `generator` blocks: `previewFeatures = ["relationJoins"]`
      - the new `model IdempotencyKey`, copied whole from `/tmp/site-template/prisma/schema.prisma`
-   - Packages with known security problems (0.10.17, 0.10.26). `package.json` → `devDependencies`: `"vitest": "4.1.12"`; and at the top
-     level, next to `dependencies`, `"overrides": { "effect": "3.22.5" }` (merge it into this site's `overrides` if it has one; `prisma`
-     pins an `effect` with a known problem). Then, after `npm install`
+   - Packages with known security problems (0.10.17, 0.10.26, 0.10.33). `package.json` → `devDependencies`: `"vitest": "4.1.12"`; and at the top
+     level, next to `dependencies`, `"overrides": { "effect": "3.22.5", "ws": "^8.23.0" }` (merge them into this site's `overrides` if it
+     has one; `prisma` pins an `effect`, and the Cloudflare build tools a `ws`, with a known problem). Then, after `npm install`
      in step 9, run `npm audit fix` (never `--force`) and `npm audit`: it must report no high or critical problem. If one is left, it comes
      from a package this site added: update that package to a version without it, or tell the owner which package it is.
    - The new migration folders arrive with the upgrade. Never edit them.
@@ -37,7 +37,7 @@ Start with a clean git tree: commit what's there. Never stash: Publish ships the
    - The page progress bar, for an older site (an optional extra, skip it if it clashes): copy `src/lib/page-progress.ts`, the `.page-progress` block at the end of `src/styles/global.css`, and the `installPageProgress` lines in `src/layouts/Base.astro` and `src/portal/PortalApp.tsx`.
    - Anything this site charges, books or limits with its own code: bring it up to `docs/agent/orders-and-stock.md`, and tell the owner what you changed.
    - In this site's own code, remove anything that makes an owner: `ownerEmails` in `src/server/auth-settings.ts`, a hardcoded address,
-     a seeded admin, a read of `SITE_OWNER_EMAILS` or `config.ownerEmails`. To email the owner, send kind `notification` with no `to`.
+     a seeded admin, a read of `SITE_OWNER_EMAILS` or `config.ownerEmails`. To email the owner, send to an address they saved in the app's settings (`email.md`).
    - A `String[]` column: move it to a related table or `Json` (`database.md`).
    - The template's own tests: copy them over, because old copies check old behaviour: `cp -R /tmp/site-template/tests/. tests/`. Tests this
      site added stay. If it changed one of the template's tests, redo that change after copying.
@@ -109,7 +109,7 @@ Start with a clean git tree: commit what's there. Never stash: Publish ships the
    with the upgrade, and `docs/agent/ui.md` now holds the full "Buttons and forms" and dashboard rules. `AGENTS.md`: copy the
    template's (`cp /tmp/site-template/AGENTS.md AGENTS.md`) and add this site's own rules back at its end, if it had any.
    Nothing in the code changes.
-   **Coming from below 0.10.26** (the required version, and the dashboard's top-bar menus). `AGENTS.md`: copy the template's
+   **Coming from below 0.10.26** (the `effect` override in step 3, and the dashboard's top-bar menus). `AGENTS.md`: copy the template's
    (`cp /tmp/site-template/AGENTS.md AGENTS.md`) and add this site's own rules back at its end, if it had any.
    `src/portal/` is this site's own code, so the upgrade leaves it. In the dashboard, clicking the user menu or the theme menu did nothing on a wide screen: the menu opened
    off screen. If this site still has the template's `Menu` (`src/portal/ui/overlay.tsx`) and top bar
@@ -118,11 +118,40 @@ Start with a clean git tree: commit what's there. Never stash: Publish ships the
    account `Menu` with its `header`; in `src/styles/app.css`, `.menu-header-name`, `.menu-header-email` and
    `.menu-item .menu-item-check`. A site that changed its own menu: keep its changes, and only draw the open menu with
    `createPortal(…, document.body)`. Check it in the Preview: both menus open under their button, on a wide and a narrow screen.
-   **Coming from below 0.10.27** (the required version: the owner's own files). Managed files only (`scripts/platform.mjs`,
+   **Coming from below 0.10.27** (required: the owner's own files). Managed files only (`scripts/platform.mjs`,
    `src/platform/files.ts`, `files-browser.ts`, `video.ts`, `docs/agent/`): the upgrade brings them, and nothing in this
    site's own code changes. `AGENTS.md`: copy the template's (`cp /tmp/site-template/AGENTS.md AGENTS.md`) and add this
    site's own rules back at its end, if it had any. Check it: `npm run platform -- files search a` answers (a list, or
    "no file called").
+   **Coming from below 0.10.29** (required: live meetings and webinars). The upgrade brings `src/platform/meetings.ts` and
+   `docs/agent/meetings.md` (managed). Nothing else changes by itself, and nothing to install. `AGENTS.md` is left to you:
+   copy the template's (`cp /tmp/site-template/AGENTS.md AGENTS.md`; this site's own rules at its end go back after it).
+   A site that already runs live sessions through another service (Zoom, Meet, a video API) at the owner's request: leave it
+   working; move it onto `meetings.md` only when the owner asks.
+   **Coming from below 0.10.30** (the app's own email; optional). The upgrade brings `src/platform/email.ts` and
+   `docs/agent/email.md` (managed), and `tests/email.test.ts` (with the tests in step 3). Nothing else changes by itself, and
+   nothing to install. `AGENTS.md` is left to you: copy the template's (`cp /tmp/site-template/AGENTS.md AGENTS.md`; this
+   site's own rules at its end go back after it). A site that already sends its own email through another mail service at
+   the owner's request: leave it working; move it onto `email.md` only when the owner asks. A site whose code sends the
+   `notification` kind through `src/platform/auth/email.ts` to reach the owner: that kind no longer exists; send to an
+   address the owner saved in the app's settings instead (`email.md` "Who you may email").
+   **Coming from below 0.10.31** (live updates; optional). The upgrade brings `src/platform/realtime.ts`,
+   `src/platform/realtime-client.ts` and `docs/agent/realtime.md` (managed), and `tests/realtime.test.ts` (with the tests in
+   step 3). `package.json` is left to you: add `"phoenix": "1.8.17"` to `dependencies` and `"@types/phoenix": "1.6.8"` to
+   `devDependencies` (step 9's `npm install` fetches them). `AGENTS.md` is left to you: copy the template's
+   (`cp /tmp/site-template/AGENTS.md AGENTS.md`; this site's own rules at its end go back after it). A site that already
+   pushes live updates through another service at the owner's request: leave it working; move it onto `realtime.md` only
+   when the owner asks.
+   **Coming from below 0.10.33** (the required version: `ws` and `cross-spawn`, build tools' packages with known security
+   problems, and template emails). `package.json` is left to you: the `ws` override in step 3. `package-lock.json` is left to
+   you: step 3's `npm audit fix` after `npm install` moves `cross-spawn` to 7.1.2 or later (`npm ls ws cross-spawn` shows
+   both). The upgrade brings `src/platform/email.ts` and `docs/agent/email.md` (managed); `tests/email.test.ts` and
+   `tests/upgrade.test.ts` are left to you: copy the template's
+   (`cp /tmp/site-template/tests/email.test.ts /tmp/site-template/tests/upgrade.test.ts tests/`; a site that added its own
+   checks to `upgrade.test.ts` keeps them and adds the `ws` one). `AGENTS.md` is left to you: copy the template's
+   (`cp /tmp/site-template/AGENTS.md AGENTS.md`; this site's own rules at its end go back after it). Nothing in this
+   site's own code changes. Code that builds one html per recipient for a list can move to one template send (`email.md`
+   "Each person's own values") when the task touches it.
 9. Check it:
    ```bash
    npm install
@@ -182,6 +211,12 @@ shared history merges once with `--allow-unrelated-histories`. No `upstream` and
 
 ## What each version fixed
 A site below a version has its problems, and these rules can't fix them for it:
+- below 0.10.33: it ships packages with known security problems (`ws` and `cross-spawn`, through the build tools), and no
+  template emails (one email with each person's own values, filled in and escaped by the platform) and no `previewEmail`;
+- below 0.10.32: no `realtime` check (it can't see whether live updates connect, or send a test event);
+- below 0.10.31: no helper for live updates (events pushed to the page, chat, who's online, through the platform);
+- below 0.10.30: no helper for the app's own email (receipts, reminders, newsletters through the platform, from the owner's domain);
+- below 0.10.29: no helper for the platform's live meetings and webinars (scheduling, going live, who may join, keeping a recording);
 - below 0.10.27: it can't find the files and videos the owner uploaded in the dashboard (`files search`);
 - below 0.10.26: it ships a package with a known security problem (`effect`, through `prisma`);
 - below 0.10.24: no safe helpers for the owner's own Ezypay, Stripe or PayPal account (an app that sells can't let the owner pick);

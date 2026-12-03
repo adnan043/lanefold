@@ -21,10 +21,11 @@ is compared byte for byte). Read `docs/agent/<topic>.md` in this folder instead 
 `{{DOCS_URL}}`; for any other one, `DEVELOPERS.md` or `STORE-LISTING.md`, if present, says what it is on
 that computer; otherwise it isn't available there: do the task without it and say so in one line.
 
-## First: is this site on the required template version? (0.10.27)
-Read `version` in `template.json` at the start of a session, new or resumed, before anything else. **If it's below 0.10.27, this site
-has problems these rules can't fix for it:** from the owner's uploaded files you can't find (below 0.10.27) and packages with known security problems (below 0.10.26 and 0.10.17), the owner's
-own payment provider (below 0.10.24) and the platform's video (below 0.10.23) to account takeover (below 0.10.16); `upgrade.md`
+## First: is this site on the required template version? (0.10.33)
+Read `version` in `template.json` at the start of a session, new or resumed, before anything else. **If it's below 0.10.33, this site
+has problems these rules can't fix for it:** from packages with known security problems (below 0.10.33, 0.10.26 and 0.10.17),
+the platform's live meetings and webinars (below 0.10.29), the owner's uploaded files you can't find (below 0.10.27) and the owner's
+own payment provider (below 0.10.24) to the platform's video (below 0.10.23) and account takeover (below 0.10.16); `upgrade.md`
 "What each version fixed" lists them all.
 
 **Upgrade it now, as your first step, without asking.** The owner won't know what to answer, and nothing reaches visitors until they
@@ -111,11 +112,14 @@ upgraded and can be older; when they differ, the current copy wins:
 | `cache.md` | a read that runs on many requests (settings, hours, menus, categories, products, page text, totals), a slow page, or saving data a cached read shows |
 | `upgrade.md` | this site's `template.json` is below the required version, or the owner asks to upgrade |
 | `database.md` | the schema, a migration, seed data, an index, a new model, how the database connection behaves |
-| `seo.md` | a new public page, titles and descriptions, URLs, social cards, sitemap, robots.txt, RSS |
+| `seo.md` | a new public page, a blog post or content collection, titles and descriptions, URLs, social cards, sitemap, robots.txt, RSS |
 | `site-api.md` | any server route or backend code |
 | `background-jobs.md` | anything that happens later, on a schedule, with retries: reminders, follow-ups, summaries, cleanups |
 | `files.md` | anything that stores a file a person picks (photos, documents, attachments, avatars, audio) or shows one back; a file or video the OWNER uploaded ("use my hero photo"): find it with `npm run platform -- files search`, ask which when there are two |
 | `video.md` | any video people watch in the app: lessons, courses, a video library, members' or product videos (upload, play, who may watch) |
+| `email.md` | any email the app itself sends: a receipt, a confirmation, a reminder, a notice, a newsletter (who may be emailed, consent, retries, what to do when it isn't sent) |
+| `meetings.md` | any live session: a meeting, class, coaching call, webinar or live event, or a booking that ends in a call (schedule, go live, who may join, recordings) |
+| `realtime.md` | anything that changes on screen without a reload: live status, chat, new-message badges, live dashboards, who's online (channels, who may listen, publishing) |
 | `preview.md` | the Preview is broken, blank or stale; the dev server, its port or log; a generated file; a merge left half done |
 | `publishing.md` | git, scripts, dependencies, config, redirects, going live |
 | `payments.md` | anything sold: a Buy or Subscribe button, a price, checkout, a membership or paid page, orders, refunds |
@@ -130,6 +134,13 @@ decides what's left (one conditional statement, a unique index or a short lock; 
 amount. **An app that sells (a store listing), or an owner who asks for their own account → `payments-providers.md`**:
 Ezypay and the owner's own Stripe and PayPal, the OWNER picks in the app's admin (`src/platform/payment-providers/`);
 never one provider hard-coded, keys only from the owner's secrets.
+
+**Email the app sends → the platform's own, ALWAYS (`email.md`)**: `sendEmail()` / `sendEmailBatch()` from
+`src/platform/email.ts`, never a mail service's own account. Only to an address its owner gave this app; marketing only
+with a saved yes; a key from your own ids; an email that didn't go never fails the visitor's request.
+
+**Live updates → the platform's realtime, ALWAYS (`realtime.md`)**: `publish()` after your write, `useChannel()` in the
+browser; anything not public is a `private-`/`presence-` channel your token route grants. Never your own WebSocket server.
 
 **Files and video → the platform's own, ALWAYS (`files.md`, `video.md`).** Never offer, suggest or scaffold the owner's own
 bucket, S3, R2 or a video host; video is the built-in upload or an embed, never a direct file link. No storage or video
@@ -253,11 +264,7 @@ show / hide (`PasswordInput`, `bindPasswordReveal()`).
 
 ## Recipes (details in the topic docs)
 - **A Site API route**: `site-api.md` (guards in order, validator, explicit select, keyset page).
-- **A portal screen** (all of it, every time; `ui.md` "A new screen, start to finish"): reads as `queryOptions` /
-  `infiniteQueryOptions` in `src/portal/queries.ts`; the screen in `src/portal/screens/<name>.tsx` from the kit; in
-  `src/portal/routes.tsx` a `createRoute` (literal path, `staticData: {title}`, a `loader` with
-  `queryClient.ensureQueryData`, `lazyRouteComponent`), `routeTree` and a `NAV_GROUPS` item with its `icon`;
-  gated: an `ability` on its catalogue entry (`/me` and `Abilities` follow).
+- **A portal screen**: every step of `ui.md` "A new screen, start to finish", every time.
 - **An admin-only feature**: ONE entry in `CATALOGUE` (`src/server/permissions.ts`: codename,
   title, group, `ability`, default `roles`; no migration) and its line in `tests/permissions.test.ts`, routes behind
   `requirePermission(PERMISSIONS.X)` (own records: `can`), nav item `ability: '<ability>'`
@@ -265,28 +272,15 @@ show / hide (`PasswordInput`, `bindPasswordReveal()`).
 - **A list + detail** (like `/jobs`): data route first; the list copies `src/pages/jobs/index.astro` (`performance.md`
   "List pages"); the detail copies `src/pages/jobs/[slug].astro`: 404 + `<NotFound>` when the route answered 404, 503 +
   "not available" when the read failed (an outage is never a 404); outside HTML only via `sanitizeHtml`.
-- **A blog post: add a Markdown file** `src/content/blog/<slug>.md` (the file name is the URL;
-  never rename a published one). Front matter is checked at build by `src/content.config.ts` (read it):
-  `title`, `description`, `publishedAt` required; a `cover` file in `src/assets/blog/` (1200×630) is optimised at build;
-  `draft: true` shows only in the Preview. Headings from `##`. It goes live with the next Publish, with the list, RSS,
-  sitemap and home page. No blog/CMS API: never fetch posts. Never paste untrusted HTML into Markdown.
+- **A blog post, or content kept in the repo** (team, FAQ, services): a Markdown file or a content collection; `seo.md`
+  "Content in the repo" has both recipes. No blog/CMS API: never fetch posts.
 - **A static page**: `src/pages/<name>.astro` with `prerender = true`, `staticContext()`,
   `<Base isStatic title description>`; words in `src/content/site.ts`; add it to `NAV`. It is in
   the sitemap automatically (`seo.md`).
-- **A collection of content in the repo** (team, FAQ, services): a content collection in
-  `src/content.config.ts` like `blog` (`glob()` for Markdown, `file()` for one JSON/YAML file)
-  with a strict schema, read with `getCollection()` in a prerendered page. Create the data file
-  FIRST, then the collection (one added before its file exists stays empty until `{{PREVIEW_COMMAND}} restart`).
-  Content the OWNER edits on the live site (without a Publish) is not a collection: it is a table (next item).
 - **A new table (model)**: `database.md` (`@@map`, lengths, an `@@index` per query shape, `migrate dev --create-only`,
   BEGIN/COMMIT, `migrate dev`, `npx prisma generate`), then a Site API route (`site-api.md`), then the page or screen.
-- **A file upload** (photos, documents, attachments): `files.md`. Your route checks THIS feature's own limits first
-  (types, a size that fits it, who may upload), then `createUpload()`; the browser sends the bytes with `putFile()` (the
-  page calls `allowFileUploads()`); your route confirms with `completeUpload()` and keeps the file id in your own table.
-  Private by default; show files through your route (it checks access, then redirects to a short link).
-- **Video people watch** (lessons, a course, a library): `video.md`. Only through `src/platform/video.ts`: never store,
-  serve or proxy video bytes yourself. Check who may watch by THIS app's rules first, then a fresh `playback()` link per
-  viewer, every view, never cached or shared; a guest's sends `guest: true` and the visitor's IP (`viewerIp`).
+- **A file upload**: `files.md` "In short". THIS feature's own limits first, private by default.
+- **Video people watch**: `video.md` "In short". Only through `src/platform/video.ts`, a fresh link per viewer.
 - **Something to sell** (a product, a booking fee, a membership): `payments.md`. Create the
   sandbox price (`npm run platform -- prices add …`), put `<BuyButton price="<key>" />` on the
   page, record what was bought in `src/server/payments-hooks.ts`, gate member pages with
@@ -297,9 +291,7 @@ show / hide (`PasswordInput`, `bindPasswordReveal()`).
 - **An image**: the file in `src/assets/`, rendered with `Cover` (`src/components/Cover.astro`)
   or `<Picture>` from `astro:assets` in a PRERENDERED page (optimised at build). Images in SSR
   pages and the portal are served as they are: commit them resized, or use the CDN's sizing.
-- **A separate app at its own path** (`/crm`) only when asked: ONE host page
-  `src/pages/crm/[...path].astro` copied from the portal's, its own router with
-  `basepath: '/crm'`, the portal's shell and UI kit.
+- **A separate app at its own path** (`/crm`) only when asked: `ui.md` "A separate app at its own path".
 
 ## Production rules
 - The deployed Worker has limits (128 MB, short CPU): bounded queries, keyset paging, no whole-table loops, nothing big
@@ -317,7 +309,7 @@ show / hide (`PasswordInput`, `bindPasswordReveal()`).
 - **The owner comes only from "View as admin" in the dashboard** (`auth.md`, `src/platform/auth/owner.ts`). No sign-up,
   email, code, password, setting or migration makes an owner, and someone signing up with the owner's
   email is a normal user. Never add another way in. The owner's `viewer.email` is empty, and the site never
-  knows their address: to email them, send kind `notification` with no `to`.
+  knows their address: to email them, use an address they saved in the app's settings (`email.md`).
 - **Cache reads that repeat, and never show old data.** Every query is billed; a cache read isn't. Fix the query first, then
   cache what many requests read and rarely changes. Trace each read: who reads it, is it the same for all, every place that changes
   it (clear it in each), what if it's old. Never money decisions, access or edit screens. Read `cache.md` first; say what you cached and why.
