@@ -48,7 +48,7 @@ import {boardAccessRequestRoutes} from './routes/board-access-requests';
 import {flowRoutes} from './routes/flows';
 import {publicBoardRoutes} from './routes/public-board';
 import {emailUnsubscribeRoutes} from './routes/email-unsubscribe';
-import {resendWebhookRoutes} from './routes/resend-webhook';
+import {emailSetupRoutes, resendWebhookRoutes} from './routes/resend-webhook';
 import {accountExportRoutes} from './routes/account-export';
 import {userSearchRoutes} from './routes/user-search';
 import {realtimeRoutes} from './routes/realtime';
@@ -258,6 +258,7 @@ export const app = new Hono()
   .route('/auth', authRoutes(authSettings))
   .route('/admin', adminRoutes)
   .route('/site', siteRoutes)
+  .route('/', emailSetupRoutes)
   .route('/memberships', membershipRoutes)
   .route('/', boardRoutes)
   .route('/', laneActionRoutes)

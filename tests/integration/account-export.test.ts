@@ -107,4 +107,59 @@ describe.skipIf(!DATABASE_URL)('PRIV-1 account export completeness and paging (i
     expect((await ann.request('HEAD', '/site-api/account/export/more?list=comments&before=1')).status).toBe(405);
     expect((await new Browser(app).get('/site-api/account/export/more?list=comments&before=1')).status).toBe(401);
   });
+
+  it('like Trello: after leaving a workspace the export has none of its cards, checklists, card files, templates or flows; own comments stay', async () => {
+    const mine = await card('BOB-LEFT-CARD', bobId, 'a');
+    const list = await db.checklist.create({data: {cardId: mine.id, workspaceId: ws, title: 'BOB-LEFT-LIST', position: 'a'}, select: {id: true}});
+    await db.checklistItem.create({data: {checklistId: list.id, workspaceId: ws, text: 'EDITED-LATER-BY-ANN', position: 'a'}});
+    await db.attachment.create({data: {workspaceId: ws, cardId: mine.id, fileId: 'fileleft1', name: 'bob-left-card-file.pdf', contentType: 'application/pdf', size: 10, ready: true, uploadedBy: bobId}});
+    await db.attachment.create({data: {workspaceId: ws, fileId: 'fileleft2', name: 'bob-chat-file.pdf', contentType: 'application/pdf', size: 10, ready: true, uploadedBy: bobId}});
+    await db.comment.create({data: {cardId: mine.id, workspaceId: ws, authorId: bobId, bodyMd: 'BOB-OWN-WORDS'}});
+    await db.cardTemplate.create({data: {workspaceId: ws, kind: 'card', name: 'BOB-LEFT-TEMPLATE', payload: {}, createdBy: bobId}});
+    await db.flow.create({data: {boardId: board, workspaceId: ws, name: 'BOB-LEFT-FLOW', triggerKind: 'card_created', config: {}, createdBy: bobId}});
+    await db.cardRecurrence.create({data: {cardId: mine.id, workspaceId: ws, boardId: board, frequency: 'weekly', anchorOn: new Date('2026-12-01'), nextRunOn: new Date('2026-12-08'), createdBy: bobId}});
+
+    // While Bob is a member, it is all there.
+    const before = (await bob.get('/site-api/account/export')).json;
+    expect(before.cards.items.map((c: any) => c.title)).toEqual(['BOB-LEFT-CARD']);
+    expect(before.checklistItems.items).toHaveLength(1);
+    expect(before.attachments.items).toHaveLength(2);
+    expect(before.cardTemplates.items).toHaveLength(1);
+    expect(before.flows.items).toHaveLength(1);
+    expect(before.cardRecurrences.items).toHaveLength(1);
+
+    // Bob leaves; Ann goes on editing his card.
+    await db.workspaceMember.delete({where: {workspaceId_userId: {workspaceId: ws, userId: bobId}}});
+    await db.$executeRaw`DELETE FROM login_attempts WHERE kind = 'rl:export'`; // the hour's slot, taken by the first export
+    const after = await bob.get('/site-api/account/export');
+    expect(after.status).toBe(200);
+    const j = after.json;
+    for (const name of ['cards', 'checklists', 'checklistItems', 'cardTemplates', 'flows', 'cardRecurrences', 'workspaces', 'boards']) {
+      expect(j[name].items, name).toEqual([]);
+    }
+    expect(j.attachments.items.map((a: any) => a.name)).toEqual(['bob-chat-file.pdf']);
+    expect(j.comments.items.map((c: any) => c.bodyMd)).toEqual(['BOB-OWN-WORDS']);
+    expect(JSON.stringify(j)).not.toMatch(/BOB-LEFT-|EDITED-LATER-BY-ANN|bob-left-card-file/);
+    // The paging route answers by the same rule.
+    for (const list of ['cards', 'checklists', 'checklistItems', 'attachments', 'flows', 'cardTemplates', 'cardRecurrences']) {
+      const more = await bob.get(`/site-api/account/export/more?list=${list}&before=2000000000`);
+      expect(more.status).toBe(200);
+      expect(JSON.stringify(more.json.items), list).not.toMatch(/BOB-LEFT-|EDITED-LATER-BY-ANN|bob-left-card-file/);
+    }
+
+    // A seat on the board (a guest) opens the board again, and its cards come back.
+    await db.boardMember.create({data: {boardId: board, userId: bobId, workspaceId: ws, role: 'member'}});
+    const seated = await bob.get(`/site-api/account/export/more?list=cards&before=2000000000`);
+    expect(seated.json.items.map((c: any) => c.title)).toEqual(['BOB-LEFT-CARD']);
+  });
+
+  it('a private board the person has no seat on is left out, as in the app', async () => {
+    await card('BOB-PRIVATE-CARD', bobId, 'a');
+    await db.board.update({where: {id: board}, data: {visibility: 'private'}});
+    const res = await bob.get('/site-api/account/export');
+    expect(res.json.cards.items).toEqual([]);
+    // Ann (the owner) still sees private boards: her card there is hers to export.
+    await card('ANN-PRIVATE-CARD', annId, 'b');
+    expect((await ann.get('/site-api/account/export')).json.cards.items.map((c: any) => c.title)).toEqual(['ANN-PRIVATE-CARD']);
+  });
 });
