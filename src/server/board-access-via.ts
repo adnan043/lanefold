@@ -52,6 +52,34 @@ export type AccessRow = {
   workspace: {graceUntil?: Date | null; members: {role: string}[]};
 };
 
+/**
+ * Prisma `where` on `boards` for "boardAccess() would answer non-null", for reads of MANY rows where resolving each
+ * board in code would cost a query per row (the account export: PRIV-1). The same rules as `resolveAccess`, spelled
+ * as a filter: `boardReachable`, never another person's Inbox, and then one of
+ *   - a seat on the board (a guest's seat, or a member's override: both resolve to a role), not on an Inbox it is not in;
+ *   - the visitor's own Inbox, as a workspace member;
+ *   - a workspace member, on a board that is not private;
+ *   - a workspace owner or admin (they see private boards too).
+ * tests/board-access-via.test.ts checks it against resolveAccess over every role, seat, visibility and Inbox case.
+ */
+export const boardReadable = (userId: number) => {
+  const member = {workspace: {members: {some: {userId}}}};
+  return {
+    AND: [
+      {workspace: {archivedAt: null}},
+      {OR: [{inboxOf: null}, {inboxOf: userId}]},
+      {
+        OR: [
+          {boardMembers: {some: {userId}}, OR: [{inboxOf: null}, member]},
+          {inboxOf: userId, ...member},
+          {visibility: {not: 'private'}, ...member},
+          {workspace: {members: {some: {userId, role: {in: ['owner', 'admin']}}}}},
+        ],
+      },
+    ],
+  };
+};
+
 /** boardAccess()'s resolution, on a row already read with `accessSelect` (and filtered by `boardReachable`). */
 export function resolveAccess(board: AccessRow, userId: number): BoardAccess | null {
   const rawRole = board.workspace.members[0]?.role;

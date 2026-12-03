@@ -5,6 +5,7 @@ import {validator} from 'hono/validator';
 import type {PrismaClient} from '../../generated/prisma/client';
 import {audit} from '../../platform/auth';
 import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
+import {boardReadable} from '../board-access-via';
 import {dbLimited} from '../soft-limit';
 
 /**
@@ -17,8 +18,9 @@ import {dbLimited} from '../soft-limit';
  * What is in it: the account, settings, memberships, everything the person wrote (cards they created with their
  * checklists, comments, messages, uploaded files' details, templates, recurrences, flows, saved filters), what they
  * are on (card assignments and watches, conversations), reactions, notifications, board access requests, time entries,
- * orders and subscriptions, and their signed-in devices (browser and dates). Not in it: other people's content and the
- * card activity log (shown on each card in the app).
+ * orders and subscriptions, and their signed-in devices (browser and dates). Not in it: other people's content, the
+ * card activity log (shown on each card in the app), and content others can edit (cards, checklists, card files,
+ * templates, flows, recurrences) on boards the person can no longer open, e.g. in a workspace they left (`onReadableBoard`).
  *
  * OWN rows only: every read is keyed on the viewer's id (`userId | authorId | senderId | createdBy | uploadedBy`); the
  * only request input is the list name (a fixed map) and a numeric cursor. Never another person's email or name:
@@ -62,6 +64,15 @@ const reactionCursor = (raw: string) => {
 };
 const by = (key: string) => (row: Row) => String(row[key]);
 
+/**
+ * Like Trello: content other people can also edit (a card's text, its checklists, a card file's name, a template, a
+ * flow, a recurrence) is in the export only while the person can still open it in the app: the card read routes' rule
+ * (boardAccess, as the `boardReadable` filter IN the query), or for a template, an active workspace membership. A
+ * workspace they left (or a private board they lost their seat on) keeps its later edits by others out of their file.
+ * Their OWN words stay wherever they are (comments, messages, time-entry notes, chat files): that is their data.
+ */
+const onReadableBoard = (me: number) => ({board: boardReadable(me)});
+
 /** Card files are downloaded through the access-checked route (a fresh 5-minute link); chat files through chat's. */
 function fileLink(a: {id: number; fileId: string | null; ready: boolean; cardId: number | null; messageId: bigint | null}): string | null {
   if (!a.fileId || !a.ready) return null;
@@ -93,7 +104,7 @@ export const EXPORT_LISTS = {
     limit: 250, parse: intCursor, cursor: by('id'),
     read: (db, me, before, take) =>
       db.card.findMany({
-        where: {createdBy: me, ...(before !== null ? {id: {lt: before as number}} : {})},
+        where: {createdBy: me, ...onReadableBoard(me), ...(before !== null ? {id: {lt: before as number}} : {})},
         select: {
           id: true, workspaceId: true, boardId: true, laneId: true, number: true, title: true, descriptionMd: true, priority: true,
           startDate: true, dueDate: true, dueAt: true, completedAt: true, archivedAt: true, createdAt: true, updatedAt: true,
@@ -105,7 +116,7 @@ export const EXPORT_LISTS = {
     limit: LIMIT, parse: intCursor, cursor: by('id'),
     read: (db, me, before, take) =>
       db.checklist.findMany({
-        where: {card: {createdBy: me}, ...(before !== null ? {id: {lt: before as number}} : {})},
+        where: {card: {createdBy: me, ...onReadableBoard(me)}, ...(before !== null ? {id: {lt: before as number}} : {})},
         select: {id: true, cardId: true, title: true, createdAt: true},
         orderBy: {id: 'desc'}, take,
       }),
@@ -114,7 +125,7 @@ export const EXPORT_LISTS = {
     limit: LIMIT, parse: intCursor, cursor: by('id'),
     read: (db, me, before, take) =>
       db.checklistItem.findMany({
-        where: {checklist: {card: {createdBy: me}}, ...(before !== null ? {id: {lt: before as number}} : {})},
+        where: {checklist: {card: {createdBy: me, ...onReadableBoard(me)}}, ...(before !== null ? {id: {lt: before as number}} : {})},
         select: {id: true, checklistId: true, text: true, doneAt: true, dueDate: true, dueAt: true, createdAt: true},
         orderBy: {id: 'desc'}, take,
       }),
@@ -141,7 +152,8 @@ export const EXPORT_LISTS = {
     limit: LIMIT, parse: intCursor, cursor: by('id'),
     read: async (db, me, before, take) =>
       (await db.attachment.findMany({
-        where: {uploadedBy: me, ...(before !== null ? {id: {lt: before as number}} : {})},
+        // A card's file only while its card can be opened; a chat file (or one not sent yet) is the person's own upload.
+        where: {uploadedBy: me, OR: [{cardId: null}, {card: onReadableBoard(me)}], ...(before !== null ? {id: {lt: before as number}} : {})},
         select: {id: true, workspaceId: true, cardId: true, messageId: true, fileId: true, url: true, name: true, contentType: true, size: true, ready: true, createdAt: true},
         orderBy: {id: 'desc'}, take,
       })).map(({fileId, ...a}) => ({...a, download: fileLink({...a, fileId})})),
@@ -225,7 +237,7 @@ export const EXPORT_LISTS = {
     limit: LIMIT, parse: intCursor, cursor: by('id'),
     read: (db, me, before, take) =>
       db.cardTemplate.findMany({
-        where: {createdBy: me, ...(before !== null ? {id: {lt: before as number}} : {})},
+        where: {createdBy: me, workspace: {archivedAt: null, members: {some: {userId: me}}}, ...(before !== null ? {id: {lt: before as number}} : {})},
         select: {id: true, workspaceId: true, kind: true, name: true, payload: true, createdAt: true},
         orderBy: {id: 'desc'}, take,
       }),
@@ -234,7 +246,7 @@ export const EXPORT_LISTS = {
     limit: LIMIT, parse: intCursor, cursor: by('cardId'),
     read: (db, me, before, take) =>
       db.cardRecurrence.findMany({
-        where: {createdBy: me, ...(before !== null ? {cardId: {lt: before as number}} : {})},
+        where: {createdBy: me, card: onReadableBoard(me), ...(before !== null ? {cardId: {lt: before as number}} : {})},
         select: {cardId: true, workspaceId: true, boardId: true, frequency: true, intervalCount: true, anchorOn: true, endsOn: true, nextRunOn: true, enabled: true, createdAt: true},
         orderBy: {cardId: 'desc'}, take,
       }),
@@ -243,7 +255,7 @@ export const EXPORT_LISTS = {
     limit: LIMIT, parse: intCursor, cursor: by('id'),
     read: (db, me, before, take) =>
       db.flow.findMany({
-        where: {createdBy: me, ...(before !== null ? {id: {lt: before as number}} : {})},
+        where: {createdBy: me, ...onReadableBoard(me), ...(before !== null ? {id: {lt: before as number}} : {})},
         select: {id: true, workspaceId: true, boardId: true, name: true, triggerKind: true, enabled: true, config: true, createdAt: true, updatedAt: true},
         orderBy: {id: 'desc'}, take,
       }),
@@ -381,7 +393,7 @@ export const accountExportRoutes = new Hono()
     const body: Record<string, unknown> = {
       exportedAt: new Date().toISOString(),
       about:
-        'Your own data in this app: your account, settings, memberships, signed-in devices, payments, and what you wrote or did (cards you created with their checklists, comments, messages, files you uploaded, templates, flows). Ids refer to cards, boards, conversations and workspaces you can open in the app. Other people are never named here. A list with "truncated": true has more: the Download my data button in Settings fetches every page into this file; the rest of a list can also be read with GET /site-api/account/export/more?list=<name>&before=<nextBefore>.',
+        'Your own data in this app: your account, settings, memberships, signed-in devices, payments, and what you wrote or did (cards you created with their checklists, comments, messages, files you uploaded, templates, flows). Cards, their checklists and files, templates and flows are included only from boards and workspaces you can still open, like in the app; your own comments and messages are always included. Ids refer to cards, boards, conversations and workspaces you can open in the app. Other people are never named here. A list with "truncated": true has more: the Download my data button in Settings fetches every page into this file; the rest of a list can also be read with GET /site-api/account/export/more?list=<name>&before=<nextBefore>.',
       account: {...user, twoStepOn: user.totpEnabledAt !== null, totpEnabledAt: undefined},
       preferences: profile,
       devices,

@@ -39,6 +39,12 @@ export const healthQuery = queryOptions({
   queryFn: () => read<{database: boolean; auth: boolean; siteKey: boolean}>(api.health.$get()),
 });
 
+/** Site owners only (`manageMaintenance`): whether Resend's bounce webhook secret is added. A boolean, never the secret. */
+export const emailSetupQuery = queryOptions({
+  queryKey: ['email-setup'],
+  queryFn: () => read<{bounceHandling: boolean}>(api.email.setup.$get()),
+});
+
 export type UsersPage = {users: AdminUser[]; nextBefore: number | null};
 export type AuditPage = {events: AuditRow[]; nextBefore: string | null};
 

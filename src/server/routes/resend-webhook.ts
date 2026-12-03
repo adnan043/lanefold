@@ -6,14 +6,16 @@ import {audit} from '../../platform/auth';
 import {constantTimeEqual, utf8} from '../../platform/auth/encoding';
 import {config} from '../../platform/config';
 import {getDb} from '../../platform/db';
-import {problem} from '../../platform/guards';
+import {problem, requireAuth, requirePermission, withViewer} from '../../platform/guards';
 import {suppressAddresses} from '../email-suppression';
+import {PERMISSIONS} from '../permissions';
 
 /**
  * Resend's bounce and complaint webhook (PRIV-3): an address that bounced for good or marked our email as spam goes on
  * `email_suppressions`, so invites, notification emails and the digest stop going to it (src/server/email-suppression.ts).
  *
  *   POST /site-api/email/resend-webhook      Resend → this site, signed with the owner secret RESEND_WEBHOOK_SECRET
+ *   GET  /site-api/email/setup               site owners: `{bounceHandling}`, whether that secret is added (never its value)
  *
  * The owner sets it up in Resend (Webhooks → Add endpoint → this URL, events `email.bounced` and `email.complained`)
  * and adds the endpoint's signing secret (`whsec_…`) as the site secret RESEND_WEBHOOK_SECRET. Without that secret the
@@ -115,4 +117,14 @@ export const resendWebhookRoutes = new Hono().post('/email/resend-webhook', conf
   // Never the address itself: the audit row says what happened and which delivery it was.
   if (added) await audit(db, {actorUserId: null, action: 'email.suppressed', meta: {reason, count: added, delivery: id}});
   return c.json({ok: true, handled: true, added});
+});
+
+/**
+ * `GET /email/setup` (site owners: the dashboard's "Bounce handling is not set up" notice): ONE boolean, whether the
+ * owner secret RESEND_WEBHOOK_SECRET is added. Never the secret, its length or any part of it. Mounted with the other
+ * routes (after `sameOrigin` / `csrf`), not with the webhook. No database read.
+ */
+export const emailSetupRoutes = new Hono().get('/email/setup', withViewer, requireAuth, requirePermission(PERMISSIONS.MAINTENANCE_MANAGE), c => {
+  c.header('Cache-Control', 'private, no-store');
+  return c.json({bounceHandling: Boolean(config.ownerSecret('RESEND_WEBHOOK_SECRET'))});
 });
