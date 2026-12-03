@@ -20,6 +20,7 @@ import { Popover } from "../../portal/ui/popover";
 import { call } from "../api";
 import {useWriteCooldown} from '../write-cooldown';
 import {chatSearch} from '../chat/search';
+import {useWorkspace} from '../workspace';
 import type { NotificationT } from "./bell";
 import "./bell.css";
 
@@ -51,7 +52,12 @@ const KIND_KEYS: Record<string, MessageKey> = {
   access_granted: "notif.kind.access_granted",
   digest: "notif.kind.digest",
   card_stale: "notif.kind.card_stale",
+  grace_started: "notif.kind.grace_started",
+  grace_ending: "notif.kind.grace_ending",
 };
+
+/** REQ-3: a workspace's grace notices open its billing page. */
+const BILLING_KINDS = new Set(["grace_started", "grace_ending"]);
 
 /** The bell's popover and its list: lazy (loaded when the bell is first opened or hovered), the bell and its count are not. */
 export default function NotificationPanel({
@@ -69,6 +75,7 @@ export default function NotificationPanel({
   const { formatRelative, errorMessage } = useI18n();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { setCurrentId } = useWorkspace();
   const [busy, setBusy] = useState<string | null>(null);
   const list = useInfiniteQuery({ ...listQuery(), enabled: open });
   const refresh = () =>
@@ -94,6 +101,11 @@ export default function NotificationPanel({
   const open_ = (n: NotificationT) => {
     setOpen(false);
     if (n.kind === "digest") void navigate({ to: "/my-day" });
+    else if (BILLING_KINDS.has(n.kind)) {
+      // The billing page shows the current workspace: switch to the one the notice is about first.
+      setCurrentId(n.workspaceId);
+      void navigate({ to: "/settings/billing" });
+    }
     else if (n.conversationId)
       void navigate({ to: "/chat", search: chatSearch(n.conversationId) });
     else if (n.boardId && n.cardId)
@@ -182,7 +194,7 @@ export default function NotificationPanel({
                 type="button"
                 className="notif-item"
                 data-unread={n.read ? undefined : ""}
-                disabled={busy === n.id || (n.read && n.kind !== "digest" && !n.conversationId && !n.boardId)}
+                disabled={busy === n.id || (n.read && n.kind !== "digest" && !BILLING_KINDS.has(n.kind) && !n.conversationId && !n.boardId)}
                 aria-busy={busy === n.id || undefined}
                 onClick={() => go(n)}
               >

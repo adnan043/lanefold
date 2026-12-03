@@ -2,6 +2,8 @@ import {Prisma, type PrismaClient} from '../generated/prisma/client';
 import {cache} from '../platform/cache';
 import {FILE_CEILING_BYTES} from '../lib/file-limits';
 import {MAX_BOARDS_CAP, UNLIMITED_MEMBERS} from '../lib/plan-limits';
+import {noticeGraceStarted} from './grace-notices';
+import {plansOnSale} from './plans-on-sale';
 
 /**
  * Entitlements: THE only place that decides what a workspace may do (docs/product/SPEC.md §10).
@@ -15,7 +17,9 @@ import {MAX_BOARDS_CAP, UNLIMITED_MEMBERS} from '../lib/plan-limits';
  *    once the workspace is back under its limits. Nothing is ever deleted by a mode switch or a downgrade.
  *  - No way out, no lock-in (REQ-8): when no bigger plan can be bought (no `plan_limits.price_key_monthly` above the
  *    workspace's plan), no grace clock starts and the workspace never turns read-only; new members are still refused
- *    at the limit. `upgradeAvailable` says whether to show upgrade prompts at all.
+ *    at the limit. `upgradeAvailable` says whether to show upgrade prompts at all. On the live site, while payments
+ *    are still in test mode, nothing can be bought for real (REQ-1, `plans-on-sale.ts`): the same rule applies.
+ *  - A grace clock that starts notifies the workspace's owners and admins in the app (REQ-3, `grace-notices.ts`).
  *
  * Cost: ONE database read (workspace LEFT JOIN plan_limits) in parallel with the cached `app_settings` row;
  * memoized per request (per database client, which is per request).
@@ -141,11 +145,13 @@ export function computeEntitlements({limits, workspace, mode, upgradable = true,
 /* ------------------------------------------------------------- upgradable (REQ-8) */
 
 /**
- * SQL: a plan bigger than `p` (the workspace's plan_limits row, alias `p`) has a price key, so an over-limit workspace
- * has a way out. Grace starts and read-only apply only then. Bounded: plan_limits holds a handful of rows.
+ * SQL: a plan bigger than `p` (the workspace's plan_limits row, alias `p`) has a price key AND plans are on sale now
+ * (`onSale`, REQ-1: not while the live site takes only test payments), so an over-limit workspace has a way out. Grace
+ * starts and read-only apply only then. Bounded: plan_limits holds a handful of rows.
  */
-export const UPGRADABLE = Prisma.sql`EXISTS (SELECT 1 FROM plan_limits u WHERE u.rank > p.rank AND u.price_key_monthly <> '')`;
-/** The same for the LEFT JOIN reads, where `p` may be missing (a deleted plan): then any priced plan counts. */
+export const upgradableSql = (onSale: boolean) =>
+  Prisma.sql`(${onSale}::boolean AND EXISTS (SELECT 1 FROM plan_limits u WHERE u.rank > p.rank AND u.price_key_monthly <> ''))`;
+/** For the LEFT JOIN reads, where `p` may be missing (a deleted plan): then any priced plan counts. `onSale` is ANDed in JS. */
 const UPGRADABLE_ANY = Prisma.sql`EXISTS (SELECT 1 FROM plan_limits u WHERE u.rank > COALESCE(p.rank, -1) AND u.price_key_monthly <> '')`;
 
 /* ------------------------------------------------------------- app settings */
@@ -220,6 +226,7 @@ function buildFrom(row: Row, mode: BillingMode, graceUntil: Date | null): Entitl
   return computeEntitlements({
     limits: limitsOf(row),
     mode,
+    // `row.upgradable` already has plansOnSale() ANDed in (load / getEntitlementsMany).
     upgradable: row.upgradable,
     workspace: {
       id: row.id,
@@ -231,7 +238,7 @@ function buildFrom(row: Row, mode: BillingMode, graceUntil: Date | null): Entitl
 }
 
 async function load(db: PrismaClient, workspaceId: number): Promise<Entitlements | null> {
-  const [rows, settings] = await Promise.all([
+  const [rows, settings, onSale] = await Promise.all([
     db.$queryRaw<Row[]>`
       SELECT w.id, w.plan, w.member_count, w.grace_until,
              p.max_members, p.max_boards, p.max_file_bytes, p.flow_runs_per_month, p.audit_log,
@@ -239,9 +246,11 @@ async function load(db: PrismaClient, workspaceId: number): Promise<Entitlements
       FROM workspaces w LEFT JOIN plan_limits p ON p.plan = w.plan
       WHERE w.id = ${workspaceId} LIMIT 1`,
     getAppSettings(db),
+    plansOnSale(),
   ]);
-  const row = rows[0];
-  if (!row) return null;
+  const found = rows[0];
+  if (!found) return null;
+  const row: Row = {...found, upgradable: found.upgradable && onSale};
   const build = (graceUntil: Date | null) => buildFrom(row, settings.billingMode, graceUntil);
   const result = build(row.grace_until);
   // Over a PAID limit with no clock running (a failed sweep, a missed hook): start it now, so the workspace can never
@@ -299,7 +308,7 @@ export async function getEntitlementsMany(db: PrismaClient, workspaceIds: readon
   const ids = [...new Set(workspaceIds)].slice(0, MAX_ENTITLEMENTS_BATCH);
   const out = new Map<number, Entitlements>();
   if (ids.length === 0) return out;
-  const [rows, settings] = await Promise.all([
+  const [found, settings, onSale] = await Promise.all([
     db.$queryRaw<Row[]>`
       SELECT w.id, w.plan, w.member_count, w.grace_until,
              p.max_members, p.max_boards, p.max_file_bytes, p.flow_runs_per_month, p.audit_log,
@@ -308,7 +317,9 @@ export async function getEntitlementsMany(db: PrismaClient, workspaceIds: readon
       WHERE w.id = ANY(${ids}::int[])
       LIMIT ${ids.length}`,
     getAppSettings(db),
+    plansOnSale(),
   ]);
+  const rows = found.map(row => ({...row, upgradable: row.upgradable && onSale}));
   let perDb = memo.get(db);
   if (!perDb) memo.set(db, (perDb = new Map()));
   const slow: number[] = [];
@@ -379,21 +390,24 @@ export function notReadOnlySql(workspaceId: Prisma.Sql, mode: BillingMode, now: 
  */
 export async function startGraceForWorkspaces(db: PrismaClient, ids: number[], {restartExpired = false}: {restartExpired?: boolean} = {}): Promise<void> {
   if (ids.length === 0) return;
-  await db.$executeRaw`
+  const upgradable = upgradableSql(await plansOnSale());
+  // A clock that starts (again) has sent no notice yet: grace_notice back to 0 (REQ-3).
+  const started = await db.$executeRaw`
     UPDATE workspaces w
-    SET grace_until = now() + make_interval(days => s.grace_days)
+    SET grace_until = now() + make_interval(days => s.grace_days), grace_notice = 0
     FROM plan_limits p, app_settings s
     WHERE p.plan = w.plan AND s.id = 1 AND s.billing_mode = 'PAID'
       AND (w.grace_until IS NULL OR (${restartExpired}::boolean AND w.grace_until <= now()))
       AND w.member_count > p.max_members
-      AND ${UPGRADABLE}
+      AND ${upgradable}
       AND w.id = ANY(${ids}::int[])`;
   await db.$executeRaw`
-    UPDATE workspaces w SET grace_until = NULL
+    UPDATE workspaces w SET grace_until = NULL, grace_notice = 0
     FROM plan_limits p, app_settings s
     WHERE p.plan = w.plan AND s.id = 1 AND w.grace_until IS NOT NULL
-      AND (s.billing_mode = 'FREE_FOR_ALL' OR w.member_count <= p.max_members OR NOT ${UPGRADABLE})
+      AND (s.billing_mode = 'FREE_FOR_ALL' OR w.member_count <= p.max_members OR NOT ${upgradable})
       AND w.id = ANY(${ids}::int[])`;
+  if (Number(started) > 0) await noticeGraceStarted(db, {workspaceIds: ids});
 }
 
 /** `startGraceForWorkspaces` by plan or workspace (or all). `restartExpired`: see there (plan changes only). */
@@ -401,24 +415,28 @@ export async function startGraceForOverLimit(db: PrismaClient, options: {plan?: 
   const plan = options.plan ?? null;
   const workspaceId = options.workspaceId ?? null;
   const restartExpired = options.restartExpired ?? false;
+  const upgradable = upgradableSql(await plansOnSale());
+  // A clock that starts (again) has sent no notice yet: grace_notice back to 0 (REQ-3).
   const started = await db.$executeRaw`
     UPDATE workspaces w
-    SET grace_until = now() + make_interval(days => s.grace_days)
+    SET grace_until = now() + make_interval(days => s.grace_days), grace_notice = 0
     FROM plan_limits p, app_settings s
     WHERE p.plan = w.plan AND s.id = 1 AND s.billing_mode = 'PAID'
       AND (w.grace_until IS NULL OR (${restartExpired}::boolean AND w.grace_until <= now()))
       AND w.member_count > p.max_members
-      AND ${UPGRADABLE}
+      AND ${upgradable}
       AND (${plan}::text IS NULL OR w.plan = ${plan})
       AND (${workspaceId}::int IS NULL OR w.id = ${workspaceId})`;
-  // Back under the limits (or FREE_FOR_ALL): drop an old clock so a later overage starts a fresh grace.
+  // Back under the limits (or FREE_FOR_ALL, or nothing to buy): drop an old clock so a later overage starts a fresh grace.
   await db.$executeRaw`
-    UPDATE workspaces w SET grace_until = NULL
+    UPDATE workspaces w SET grace_until = NULL, grace_notice = 0
     FROM plan_limits p, app_settings s
     WHERE p.plan = w.plan AND s.id = 1 AND w.grace_until IS NOT NULL
-      AND (s.billing_mode = 'FREE_FOR_ALL' OR w.member_count <= p.max_members OR NOT ${UPGRADABLE})
+      AND (s.billing_mode = 'FREE_FOR_ALL' OR w.member_count <= p.max_members OR NOT ${upgradable})
       AND (${plan}::text IS NULL OR w.plan = ${plan})
       AND (${workspaceId}::int IS NULL OR w.id = ${workspaceId})`;
+  // REQ-3: tell the owners and admins (bounded; the daily grace sweep sends what is left after a mass start).
+  if (Number(started) > 0) await noticeGraceStarted(db, {workspaceIds: workspaceId ? [workspaceId] : undefined, plan});
   return Number(started);
 }
 

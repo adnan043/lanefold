@@ -48,7 +48,16 @@ export async function call<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE
 }
 
 /** Wire shapes (`src/server/routes/boards.ts`). Revisions are strings (bigint). */
-export type WorkspaceT = {id: number; name: string; slug: string; plan: string; memberCount: number; role: string};
+export type WorkspaceT = {
+  id: number;
+  name: string;
+  slug: string;
+  plan: string;
+  memberCount: number;
+  role: string;
+  /** REQ-3: over the plan's member limit, the workspace becomes read-only at this time (null: no grace clock). */
+  graceUntil?: string | null;
+};
 export type BoardSummary = {
   id: number;
   name: string;

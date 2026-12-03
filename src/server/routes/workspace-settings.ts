@@ -12,7 +12,9 @@ import {notFound, requireWorkspaceRole} from '../workspaces';
 /**
  * Workspace settings and the viewer's preferences.
  *   PATCH /workspaces/:id            {name}      rename (admin+, audited)
- *   POST  /workspaces/:id/transfer   {userId}    hand ownership to an existing member (owner only, one transaction)
+ *   GET   /workspaces/:id/transfer-candidates?after=   the members ownership may go to: active accounts only (owner only)
+ *   POST  /workspaces/:id/transfer   {userId}    hand ownership to an existing, ACTIVE member (owner only, one transaction;
+ *                                                 409 `user_inactive` for a suspended account, REQ-7)
  *   GET   /preferences                           the viewer's locale, theme, density (user_profiles; defaults when none)
  *   PATCH /preferences               {locale?, themeMode?, density?, fontScale?, radius?, reduceMotion?}   saved for the signed-in user only
  *   GET   /workspaces/archived                  my archived workspaces (owner only)
@@ -57,6 +59,10 @@ const transferBody = validator('json', (value, c) => {
   if (!userId) return invalid(c, {userId: {code: 'invalid', message: 'Choose a member of this workspace.'}});
   return {userId};
 });
+
+const afterQuery = validator('query', value => ({after: idOf(typeof value.after === 'string' ? value.after : '') ?? 0}));
+/** Transfer candidates one page lists. */
+const CANDIDATES_PAGE = 50;
 
 const archiveBody = validator('json', (value, c) => {
   const name = textField(objectOf(value)?.confirmName, 1, 80);
@@ -112,6 +118,23 @@ export const workspaceSettingsRoutes = new Hono()
     return c.json({workspace: row});
   })
 
+  // REQ-7: only people who can act as owner: members other than me whose account is active (never a suspended one).
+  // Names only (no address). Keyset on user id, index workspace_members(workspace_id, user_id) + users pkey.
+  .get('/workspaces/:id/transfer-candidates', afterQuery, withViewer, requireAuth, withDb, requireWorkspaceRole('owner'), async c => {
+    const {db, workspaceId, viewer} = c.var;
+    const {after} = c.req.valid('query');
+    const rows = await db.workspaceMember.findMany({
+      where: {workspaceId, userId: {not: viewer.id!, gt: after}, user: {status: 'active'}},
+      orderBy: {userId: 'asc'},
+      take: CANDIDATES_PAGE + 1,
+      select: {userId: true, role: true, user: {select: {name: true}}},
+    });
+    const page = rows.slice(0, CANDIDATES_PAGE);
+    return c.json({
+      items: page.map(row => ({userId: row.userId, name: row.user.name, role: row.role})),
+      nextAfter: rows.length > CANDIDATES_PAGE ? page.at(-1)!.userId : null,
+    });
+  })
   .post('/workspaces/:id/transfer', transferBody, withViewer, requireAuth, withDb, requireWorkspaceRole('owner'), async c => {
     const {db, workspaceId, viewer} = c.var;
     const {userId: targetId} = c.req.valid('json');
@@ -119,16 +142,19 @@ export const workspaceSettingsRoutes = new Hono()
     try {
       await db.$transaction(async tx => {
         // Only a member of THIS workspace (anyone else: 404, never a word about their other workspaces).
-        const isMember = await tx.workspaceMember.findFirst({where: {workspaceId, userId: targetId}, select: {userId: true}});
+        const isMember = await tx.workspaceMember.findFirst({where: {workspaceId, userId: targetId}, select: {userId: true, user: {select: {status: true}}}});
         if (!isMember) throw new Refuse(404, 'not_found', 'No such member.');
+        // REQ-7: a suspended (or otherwise inactive) account cannot act as owner: the workspace would be stuck.
+        if (isMember.user.status !== 'active') throw new Refuse(409, 'user_inactive', 'That account is not active, so it cannot own the workspace. Choose someone else.');
         // The new owner's cap (it locks their user row, as create and restore do), then the workspace row.
         if (await ownedWorkspaceCapReached(tx, targetId)) {
           throw new Refuse(409, 'limit_reached', 'That member already owns the most workspaces anyone may own.');
         }
         await tx.$queryRaw`SELECT id FROM workspaces WHERE id = ${workspaceId} FOR UPDATE`;
-        // Both writes are conditional on the roles we expect, inside the lock: a concurrent change is a 409.
-        const target = await tx.workspaceMember.updateMany({where: {workspaceId, userId: targetId}, data: {role: 'owner'}});
-        if (target.count === 0) throw new Refuse(404, 'not_found', 'No such member.');
+        // Both writes are conditional on the roles we expect, inside the lock: a concurrent change is a 409. The new
+        // owner's account must still be active in the same write (a suspension meanwhile: 409 `user_inactive`).
+        const target = await tx.workspaceMember.updateMany({where: {workspaceId, userId: targetId, user: {status: 'active'}}, data: {role: 'owner'}});
+        if (target.count === 0) throw new Refuse(409, 'user_inactive', 'That account is not active, so it cannot own the workspace. Choose someone else.');
         const me = await tx.workspaceMember.updateMany({where: {workspaceId, userId: viewer.id!, role: 'owner'}, data: {role: 'admin'}});
         if (me.count === 0) throw new Refuse(409, 'conflict', 'Ownership changed. Reload and try again.');
       });

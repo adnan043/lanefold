@@ -163,6 +163,24 @@ export const workspaceBillingQuery = (id: number) =>
     queryFn: () => read<WorkspaceBilling>(api.workspaces[':id'].billing.$get({param: {id: String(id)}})),
   });
 
+/** REQ-8: a money event that needs a person (server: src/server/billing-alerts.ts). Ids only. */
+export type BillingAlert = {
+  id: number;
+  kind: 'refund_ambiguous' | 'workspace_missing' | 'other';
+  workspaceId: number | null;
+  subscriptionId: string | null;
+  checkoutId: string | null;
+  priceKey: string | null;
+  createdAt: string;
+  lastSeenAt: string;
+};
+
+/** `/dashboard/billing`: the open billing alerts (site:billing:manage). */
+export const billingAlertsQuery = queryOptions({
+  queryKey: ['billing', 'alerts'],
+  queryFn: () => read<{alerts: BillingAlert[]; more: boolean}>(api.billing.alerts.$get()),
+});
+
 /** `/dashboard/plans`: every plan's limits. */
 export const planLimitsQuery = queryOptions({
   queryKey: ['billing', 'plans'],

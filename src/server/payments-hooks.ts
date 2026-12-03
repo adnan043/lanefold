@@ -2,6 +2,7 @@ import {audit} from '../platform/auth';
 import {config} from '../platform/config';
 import {getDb} from '../platform/db';
 import {cancelMembership, type Checkout, definePaymentHooks, grantsAccess, type PlatformMembership, type Refund} from '../platform/payments';
+import {recordBillingAlert} from './billing-alerts';
 import {startGraceForOverLimit} from './entitlements';
 
 /**
@@ -186,8 +187,19 @@ export async function cancelSupersededMemberships(membership: PlatformMembership
   if (!modeGrants(mode)) return 0;
   const db = database();
   // The workspace is gone (its only member deleted the account, which deletes a solo workspace): nothing to keep in
-  // step, nothing to cancel here, and no error (an event must not be retried forever for it).
-  if (!(await db.workspace.findUnique({where: {id: workspaceId}, select: {id: true}}))) return 0;
+  // step, nothing to cancel here, and no error (an event must not be retried forever for it). But real money arrived
+  // for nothing: a billing alert for the site's owners (REQ-8), once per subscription and billing period.
+  if (!(await db.workspace.findUnique({where: {id: workspaceId}, select: {id: true}}))) {
+    await recordBillingAlert(db, {
+      kind: 'workspace_missing',
+      dedupeKey: `workspace_missing:${membership.id}:${membership.currentPeriodEnd ?? ''}`,
+      workspaceId,
+      subscriptionId: membership.id,
+      checkoutId: membership.checkoutId,
+      priceKey: membership.price,
+    });
+    return 0;
+  }
   // Only subscriptions that grant here (live payments on the live site, as modeGrants): a test one never outranks a paid one.
   const lower = await db.$queryRaw<{id: string; mode: string}[]>`
     WITH running AS (
@@ -220,7 +232,7 @@ export async function cancelSupersededMemberships(membership: PlatformMembership
 }
 
 /** A fully refunded plan checkout ends its subscription now (the refund event does not say so itself). */
-async function cancelRefundedPlan(order: {priceKey: string; userId: number | null; metadata: unknown}): Promise<void> {
+async function cancelRefundedPlan(order: {checkoutId: string; priceKey: string; userId: number | null; metadata: unknown}): Promise<void> {
   const raw = (order.metadata as {workspaceId?: unknown} | null)?.workspaceId;
   const workspaceId = typeof raw === 'string' && /^\d{1,10}$/.test(raw) ? Number(raw) : null;
   if (!workspaceId || !order.userId) return;
@@ -234,7 +246,14 @@ async function cancelRefundedPlan(order: {priceKey: string; userId: number | nul
     take: 2,
   });
   if (candidates.length > 1) {
-    console.error(`[payments] refund: several active subscriptions match (workspace ${workspaceId}); none cancelled`);
+    // A person must cancel the refunded one by hand: a billing alert on /dashboard Billing (REQ-8), once per refund.
+    await recordBillingAlert(db, {
+      kind: 'refund_ambiguous',
+      dedupeKey: `refund_ambiguous:${order.checkoutId}`,
+      workspaceId,
+      checkoutId: order.checkoutId,
+      priceKey: order.priceKey,
+    });
     return;
   }
   const sub = candidates[0];
@@ -283,7 +302,7 @@ export const paymentHooks = definePaymentHooks({
     const db = database();
     const order = await db.order.findUnique({
       where: {checkoutId: refund.checkoutId},
-      select: {id: true, priceKey: true, userId: true, metadata: true},
+      select: {id: true, checkoutId: true, priceKey: true, userId: true, metadata: true},
     });
     // The refund came before the payment was recorded: throw so the platform sends it again (1 min, 2 min, 10 min, 1 h).
     if (!order) throw new Error('A refund arrived before its payment was recorded: tried again later.');

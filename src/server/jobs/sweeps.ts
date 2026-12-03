@@ -2,11 +2,17 @@ import {Prisma, type PrismaClient} from '../../generated/prisma/client';
 import {audit} from '../../platform/auth';
 import {config} from '../../platform/config';
 import {forgetEntitlements, startGraceForWorkspaces} from '../entitlements';
+import {sweepGraceNotices} from '../grace-notices';
+import {plansOnSale} from '../plans-on-sale';
 import {cutoff, DEFAULT_RETENTION, DELETE_BATCH, keepDays, MAX_PAGES, nextCursor, PAGE_SIZE} from './logic';
 
 const UPLOAD_BATCH = 25;
-/** A bigger plan than `p` can be bought (entitlements.ts UPGRADABLE, the same rule): grace only applies then (REQ-8). */
-const UPGRADABLE = Prisma.sql`EXISTS (SELECT 1 FROM plan_limits u WHERE u.rank > p.rank AND u.price_key_monthly <> '')`;
+/**
+ * A bigger plan than `p` can be bought (entitlements.ts upgradableSql, the same rule): grace only applies then (REQ-8),
+ * and never while the live site takes only test payments (REQ-1, `onSale`).
+ */
+const upgradableSql = (onSale: boolean) =>
+  Prisma.sql`(${onSale}::boolean AND EXISTS (SELECT 1 FROM plan_limits u WHERE u.rank > p.rank AND u.price_key_monthly <> ''))`;
 const UPLOAD_BATCHES = 4;
 /** Rows per delete for sign-in housekeeping (small rows on their own time index). */
 const SESSION_BATCH = 5000;
@@ -83,10 +89,14 @@ export async function sweepEndedMemberships(db: PrismaClient): Promise<{moved: n
   return {moved};
 }
 
-/** Daily: start the grace clock for workspaces now over their limits, drop it for those back under. */
-export async function sweepGrace(db: PrismaClient): Promise<{checked: number}> {
+/**
+ * Daily: start the grace clock for workspaces now over their limits, drop it for those back under; then send the grace
+ * notices still owed and the "read-only in 3 days" reminders (REQ-3, grace-notices.ts).
+ */
+export async function sweepGrace(db: PrismaClient): Promise<{checked: number; started: number; ending: number}> {
   let cursor = 0;
   let checked = 0;
+  const UPGRADABLE = upgradableSql(await plansOnSale());
   for (let page = 0; page < MAX_PAGES; page++) {
     const rows = await db.$queryRaw<{id: number}[]>`
       SELECT w.id
@@ -110,7 +120,8 @@ export async function sweepGrace(db: PrismaClient): Promise<{checked: number}> {
     if (next === null) break;
     cursor = next;
   }
-  return {checked};
+  const notices = await sweepGraceNotices(db);
+  return {checked, ...notices};
 }
 
 /**

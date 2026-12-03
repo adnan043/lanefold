@@ -18,14 +18,16 @@ import {inviteCtx, isRefusal} from './board-members';
  * Mounted ONCE at `/` in `app.ts`.
  *
  *   GET  /boards/:id/access-request            {status: none | pending | member}     the visitor's own request
- *   POST /boards/:id/access-request            {status: pending | member}            ask (any signed-in person)
+ *   POST /boards/:id/access-request            {status: pending | member | needs_invite}   ask (any signed-in person)
  *   GET  /boards/:id/access-requests           {items}                               the pending list: who may add people
  *   POST /access-requests/:id/approve  {role}  seat them (member or viewer)          who may add people
  *   POST /access-requests/:id/decline                                                who may add people
  *
  * The requester's side never tells whether a board exists: a missing, archived or Inbox board answers exactly like a
- * real one (`pending`), and nothing about the board (its name, its workspace) is ever returned. Only someone who can
- * already open it learns `member`. A request again after a decline is quiet for DECLINE_QUIET_DAYS (no new
+ * real one the visitor has no way to (`needs_invite`: nothing is stored, so the screen says to ask for an invite link
+ * instead of promising an answer that never comes, REQ-6), and nothing about the board (its name, its workspace) is
+ * ever returned. A visitor with a way to the board (below) gets `pending`. Only someone who can already open it learns
+ * `member`. A request again after a decline is quiet for DECLINE_QUIET_DAYS (no new
  * notification), so admins are not pestered. New requests are capped per person per hour (counted in the table itself).
  *
  * The approver side is guarded like adding people (board-members.ts inviteCtx: board access IN the query, 404 when
@@ -93,7 +95,7 @@ export const boardAccessRequestRoutes = new Hono()
     const db = c.var.db;
     const me = c.var.viewer.id!;
     const boardId = idOf(c.req.param('id'));
-    if (!boardId) return c.json({status: 'pending'}, 202);
+    if (!boardId) return c.json({status: 'needs_invite'});
     const {token} = c.req.valid('json');
     const tokenHash = token ? await sha256Hex(token) : null;
     const since = new Date(Date.now() - 3600_000);
@@ -123,10 +125,11 @@ export const boardAccessRequestRoutes = new Hono()
       c.header('Retry-After', '3600');
       return c.json(problem('rate_limited', 'Too many access requests. Try again in an hour.'), 429);
     }
-    // No such board (or one nobody can join), or a stranger with no way to it: the same answer as a real request, and
-    // nothing stored, nobody notified. Any signed-in account could otherwise put its chosen name in the bell of every
-    // tenant's admins by walking board ids (SEC-1), and tell real boards from missing ones (MAP-9).
-    if (!board || !board.has_path) return c.json({status: 'pending'}, 202);
+    // No such board (or one nobody can join), or a stranger with no way to it: ONE answer for both, nothing stored,
+    // nobody notified. Any signed-in account could otherwise put its chosen name in the bell of every tenant's admins by
+    // walking board ids (SEC-1), and tell real boards from missing ones (MAP-9). The answer says what is true (REQ-6):
+    // no request was sent, ask someone on the board for an invite link.
+    if (!board || !board.has_path) return c.json({status: 'needs_invite'});
     // ONE statement: a new request, or a closed one opened again (approved earlier but no access now, or declined
     // long enough ago). An open request, or one declined recently, is left as it is and nobody is notified.
     const quiet = new Date(Date.now() - DECLINE_QUIET_DAYS * 86_400_000);
