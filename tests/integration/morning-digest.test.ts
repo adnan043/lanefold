@@ -83,6 +83,20 @@ describe.skipIf(!DATABASE_URL)('morning digest (integration, real Postgres)', ()
     expect(await digests(annId)).toHaveLength(1);
   });
 
+  it('counts a card whose due TIME today has passed as overdue, one still ahead as due today (CODE-3)', async () => {
+    await optIn(annId);
+    // `card` (due today, no time) is due today. Two timed cards due today: 08:00 has passed at 09:00, 17:00 has not.
+    const passed = await newCard('Stand-up', day(0), [annId]);
+    await db.card.update({where: {id: passed}, data: {dueAt: new Date(NOW.getTime() - 3_600_000)}});
+    const ahead = await newCard('Review', day(0), [annId]);
+    await db.card.update({where: {id: ahead}, data: {dueAt: new Date(NOW.getTime() + 8 * 3_600_000)}});
+    expect((await run()).made).toBe(1);
+    const [row] = await digests(annId);
+    expect(row!.digest).toMatchObject({dueCount: 2, overdueCount: 1});
+    // The overdue card is listed first.
+    expect((row!.digest!.cardIds as number[])[0]).toBe(passed);
+  });
+
   it('the bell list carries the numbers of the digest and nothing of another person', async () => {
     await optIn(annId);
     await run();

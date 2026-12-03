@@ -5,7 +5,7 @@ vi.mock('../src/server/entitlements', () => ({startGraceForWorkspaces: m.grace, 
 vi.mock('../src/platform/auth', () => ({audit: m.audit}));
 
 import {PAGE_SIZE} from '../src/server/jobs/logic';
-import {sweepEndedMemberships, sweepGrace} from '../src/server/jobs/sweeps';
+import {drainPurges, sweepEndedMemberships, sweepGrace} from '../src/server/jobs/sweeps';
 
 beforeEach(() => Object.values(m).forEach(f => f.mockClear()));
 
@@ -52,6 +52,41 @@ describe('sweepEndedMemberships', () => {
     const db = mk({maxMembers: 3}, [full, [{id: PAGE_SIZE + 1, plan: 'pro'}]]);
     expect((await sweepEndedMemberships(db as never)).moved).toBe(PAGE_SIZE + 1);
     expect(db.$queryRaw).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('drainPurges (DATA-3)', () => {
+  const purge = (rows: number, size = 500) => {
+    let left = rows;
+    return {size, step: vi.fn(async () => {
+      const n = Math.min(size, left);
+      left -= n;
+      return n;
+    })};
+  };
+
+  it('keeps deleting past the old fixed 20 batches until a batch comes back short', async () => {
+    const big = purge(50_000);
+    const small = purge(10);
+    expect(await drainPurges([big, small], Date.now() + 60_000)).toEqual([50_000, 10]);
+    expect(big.step).toHaveBeenCalledTimes(101); // 100 full batches, then an empty one
+    expect(small.step).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes the tables in turn, so one backlog never starves another, and stops at the deadline', async () => {
+    const a = purge(100_000);
+    const b = purge(100_000);
+    let t = 0;
+    const out = await drainPurges([a, b], 10, () => t++);
+    expect(out[0]! > 0 && out[1]! > 0).toBe(true);
+    expect(Math.abs(a.step.mock.calls.length - b.step.mock.calls.length)).toBeLessThanOrEqual(1);
+    expect(out[0]! + out[1]!).toBeLessThan(200_000);
+  });
+
+  it('does nothing when the budget is already spent', async () => {
+    const a = purge(10);
+    expect(await drainPurges([a], 0, () => 1)).toEqual([0]);
+    expect(a.step).not.toHaveBeenCalled();
   });
 });
 

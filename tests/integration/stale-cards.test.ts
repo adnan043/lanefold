@@ -1,6 +1,7 @@
 import {afterAll, beforeAll, beforeEach, describe, expect, it} from 'vitest';
 
 import {app} from '../../src/server/app';
+import {forgetEntitlements} from '../../src/server/entitlements';
 import {runStaleCards} from '../../src/server/jobs/stale-cards';
 import {Browser, configureEnv, DATABASE_URL, db, resetDatabase, signedIn, userId} from './support/harness';
 
@@ -179,6 +180,36 @@ describe.skipIf(!DATABASE_URL)('stale cards (integration, real Postgres)', () =>
       const told = await db.notification.findMany({where: {kind: 'card_stale', userId: catId}, select: {cardId: true}});
       expect(told.map(n => n.cardId).sort()).toEqual([...ids].sort());
       expect((await runStaleCards(db, now(), 4)).sent).toBe(0);
+    });
+
+    it('600 stale cards of a read-only workspace never starve another workspace of its reminder (OPS-5)', async () => {
+      // Ann's workspace (lower board ids, walked first) goes read-only with 600 more stale cards, Cat on each.
+      await turnOn(7);
+      await db.$executeRaw`
+        INSERT INTO cards (board_id, lane_id, workspace_id, title, position, lane_entered_at, updated_at)
+        SELECT ${board}::int, ${lane1}::int, ${ws}::int, 'Frozen ' || g, lpad(g::text, 8, '0'), now() - interval '10 days', now()
+        FROM generate_series(1, 600) g`;
+      await db.card.updateMany({where: {boardId: board}, data: {laneEnteredAt: new Date(Date.now() - 10 * DAY)}});
+      await db.$executeRaw`
+        INSERT INTO card_members (card_id, user_id, workspace_id)
+        SELECT id, ${catId}::int, ${ws}::int FROM cards WHERE board_id = ${board}::int AND id <> ${card}::int`;
+      await db.workspace.update({where: {id: ws}, data: {plan: 'free', memberCount: 9999, graceUntil: new Date(Date.now() - DAY)}});
+      forgetEntitlements(db, ws);
+      // Bob's workspace is fine: one stale card, Bob on it (created last: the highest ids).
+      const bobWs = (await db.workspace.findFirstOrThrow({where: {name: 'Beta'}, select: {id: true}})).id;
+      const bobBoard = (await bob.post(`/site-api/workspaces/${bobWs}/boards`, {name: 'Live', lanes: ['To do']})).json.board.id as number;
+      const bobLane = (await bob.get(`/site-api/boards/${bobBoard}`)).json.lanes[0].id as number;
+      const live = (await bob.post(`/site-api/lanes/${bobLane}/cards`, {title: 'Live'})).json.items[0].id as number;
+      await db.board.update({where: {id: bobBoard}, data: {staleDays: 7}});
+      await enteredAgo(10, now(), live);
+      await db.cardMember.create({data: {cardId: live, userId: bobId, workspaceId: bobWs}});
+      await db.notification.deleteMany();
+
+      const result = await runStaleCards(db);
+      expect(result.sent).toBe(1);
+      expect(await bells(bobId)).toEqual([{cardId: live, actorId: null, boardId: bobBoard, workspaceId: bobWs}]);
+      expect(await bells(catId)).toEqual([]);
+      expect(result.scanned).toBe(1);
     });
   });
 

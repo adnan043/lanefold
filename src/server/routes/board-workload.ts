@@ -22,7 +22,8 @@ import {boardFor, refused} from './boards';
  *    NO card_members row at all (a card whose only assignees lost their seat shows under nobody).
  *  - Only people who can still see the board are listed: an active workspace member passing the same seat rule the card
  *    panel uses (seatFilter: private boards need a seat, an Inbox is its owner's alone, and an Inbox board has no workload).
- *  - "Overdue" = due before `today`; "dueSoon" = due from `today` up to 7 days after it. Estimate = the sum of
+ *  - "Overdue" = the app's one rule (CODE-3, src/app/due.ts): a due time that has passed, else due before `today`;
+ *    "dueSoon" = not overdue and due from `today` up to 7 days after it. Estimate = the sum of
  *    cards.estimate_minutes (cards with no estimate add nothing).
  *  - Names only: never an email address. Bounded: the 100 busiest people (truncated says there were more), at most 5000 rows.
  *  - ONE aggregate statement (plus the lane names, in parallel): no query per person or per lane. Not cached: the answer
@@ -82,7 +83,9 @@ export const boardWorkloadRoutes = new Hono().get('/boards/:id/workload', todayQ
   const [rows, lanes] = await Promise.all([
     db.$queryRaw<Row[]>`
       WITH oc AS (
-        SELECT c.id, c.lane_id, c.due_date, c.estimate_minutes
+        SELECT c.id, c.lane_id, c.due_date, c.estimate_minutes,
+          -- CODE-3: the one overdue rule (src/app/due.ts isOverdue): a due TIME that has passed, else a due day before today.
+          COALESCE(c.due_at < now(), c.due_date < ${today}::date) AS late
         FROM cards c
         JOIN lanes l ON l.id = c.lane_id AND l.archived_at IS NULL
         JOIN boards b ON b.id = c.board_id AND b.inbox_of IS NULL
@@ -102,8 +105,8 @@ export const boardWorkloadRoutes = new Hono().get('/boards/:id/workload', todayQ
       )
       SELECT cm.user_id, u.name, oc.lane_id,
              count(*)::int AS open,
-             (count(*) FILTER (WHERE oc.due_date < ${today}::date))::int AS overdue,
-             (count(*) FILTER (WHERE oc.due_date >= ${today}::date AND oc.due_date <= ${today}::date + 7))::int AS soon,
+             (count(*) FILTER (WHERE oc.late))::int AS overdue,
+             (count(*) FILTER (WHERE NOT oc.late AND oc.due_date >= ${today}::date AND oc.due_date <= ${today}::date + 7))::int AS soon,
              COALESCE(sum(oc.estimate_minutes), 0)::int AS est
       FROM busiest bz
       -- workspace_id: index (user_id, workspace_id, card_id) reads only this workspace's assignments, not every one the person has.
@@ -114,8 +117,8 @@ export const boardWorkloadRoutes = new Hono().get('/boards/:id/workload', todayQ
       UNION ALL
       SELECT NULL::int, NULL::text, oc.lane_id,
              count(*)::int,
-             (count(*) FILTER (WHERE oc.due_date < ${today}::date))::int,
-             (count(*) FILTER (WHERE oc.due_date >= ${today}::date AND oc.due_date <= ${today}::date + 7))::int,
+             (count(*) FILTER (WHERE oc.late))::int,
+             (count(*) FILTER (WHERE NOT oc.late AND oc.due_date >= ${today}::date AND oc.due_date <= ${today}::date + 7))::int,
              COALESCE(sum(oc.estimate_minutes), 0)::int
       FROM oc
       WHERE NOT EXISTS (SELECT 1 FROM card_members cm2 WHERE cm2.card_id = oc.id)

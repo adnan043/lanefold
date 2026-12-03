@@ -1,7 +1,7 @@
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
 
 import {applyWorkspacePlan, recordMembership} from '../../src/server/payments-hooks';
-import {cleanupOld, sweepEndedMemberships, sweepGrace} from '../../src/server/jobs/sweeps';
+import {CLEANUP_BUDGET_MS, cleanupOld, sweepEndedMemberships, sweepGrace} from '../../src/server/jobs/sweeps';
 import {configureEnv, DATABASE_URL, db, resetDatabase} from './support/harness';
 
 describe.skipIf(!DATABASE_URL)('scheduled sweeps (integration, real Postgres)', () => {
@@ -145,5 +145,56 @@ describe.skipIf(!DATABASE_URL)('scheduled sweeps (integration, real Postgres)', 
     expect((await cleanupOld(db, undefined)).uploads).toBe(2);
     const left = await db.attachment.findMany({select: {name: true}, orderBy: {name: 'asc'}});
     expect(left.map(r => r.name)).toEqual(['half-hour-open', 'new-open', 'old-ready']);
+  });
+
+  it('clears 50,000 old read notifications and 50,000 expired refresh tokens in one budgeted run, two runs at once are harmless (DATA-3)', async () => {
+    await resetDatabase();
+    const user = await db.user.create({data: {email: 'many@example.com', passwordHash: 'x', name: 'Many'}, select: {id: true}});
+    const ws = await db.workspace.create({data: {name: 'many', slug: 'many', plan: 'free', memberLimit: 5, createdBy: null}, select: {id: true}});
+    const N = 50_000;
+    // Past the old fixed cap (20 batches = 10,000 notifications, 100,000 tokens a day): read 100 days ago.
+    await db.$executeRaw`
+      INSERT INTO notifications (user_id, workspace_id, kind, created_at, read_at)
+      SELECT ${user.id}::int, ${ws.id}::int, 'assigned', now() - interval '120 days', now() - interval '100 days' FROM generate_series(1, ${N}::int)`;
+    // Kept: read lately, and unread younger than 180 days.
+    await db.$executeRaw`
+      INSERT INTO notifications (user_id, workspace_id, kind, created_at, read_at)
+      VALUES (${user.id}::int, ${ws.id}::int, 'assigned', now() - interval '120 days', now() - interval '10 days'),
+             (${user.id}::int, ${ws.id}::int, 'assigned', now() - interval '120 days', NULL)`;
+    await db.$executeRaw`
+      INSERT INTO refresh_tokens (family_id, user_id, token_hash, expires_at, absolute_expires_at)
+      SELECT gen_random_uuid(), ${user.id}::int, lpad(to_hex(g), 64, '0'), now() - interval '8 days', now() - interval '1 day'
+      FROM generate_series(1, ${N}::int) g`;
+    await db.$executeRaw`
+      INSERT INTO refresh_tokens (family_id, user_id, token_hash, expires_at, absolute_expires_at)
+      VALUES (gen_random_uuid(), ${user.id}::int, ${'f'.repeat(64)}, now() + interval '20 days', now() + interval '30 days')`;
+
+    const started = Date.now();
+    // Two runs at once (an overlap, a retry): SKIP LOCKED batches split the rows; nothing is deleted or counted twice.
+    const [a, b] = await Promise.all([cleanupOld(db, {}), cleanupOld(db, {})]);
+    const took = Date.now() - started;
+    expect(took).toBeLessThan(CLEANUP_BUDGET_MS);
+    expect(a.notifications + b.notifications).toBe(N);
+    expect(a.sessions + b.sessions).toBe(N);
+    expect(await db.notification.count()).toBe(2);
+    expect(await db.refreshToken.count()).toBe(1);
+    // Nothing left for the next run.
+    expect(await cleanupOld(db, {})).toMatchObject({notifications: 0, sessions: 0});
+  }, 120_000);
+
+  it('stops at its time budget and leaves the rest for the next run (DATA-3)', async () => {
+    await resetDatabase();
+    const user = await db.user.create({data: {email: 'budget@example.com', passwordHash: 'x', name: 'Budget'}, select: {id: true}});
+    const ws = await db.workspace.create({data: {name: 'budget', slug: 'budget', plan: 'free', memberLimit: 5, createdBy: null}, select: {id: true}});
+    await db.$executeRaw`
+      INSERT INTO notifications (user_id, workspace_id, kind, created_at, read_at)
+      SELECT ${user.id}::int, ${ws.id}::int, 'assigned', now() - interval '120 days', now() - interval '100 days' FROM generate_series(1, 3000)`;
+    // A clock that moves one second per look: a 4.5 s budget allows the first few batches of the first round only.
+    let t = 0;
+    const first = await cleanupOld(db, {}, Date.now(), {budgetMs: 4_500, clock: () => (t += 1_000)});
+    expect(first.notifications).toBeGreaterThan(0);
+    expect(first.notifications).toBeLessThan(3000);
+    const second = await cleanupOld(db, {});
+    expect(first.notifications + second.notifications).toBe(3000);
   });
 });
