@@ -327,13 +327,14 @@ describe.skipIf(!DATABASE_URL)('account deletion: solo workspaces, paid plans, l
     expect((await remove(ann)).status).toBe(200);
 
     // Every integer column whose name says it holds a user id (the audit's erasure-scan.sql), except the platform's own
-    // security log (audit_events, managed: it records the deletion itself).
+    // security log (audit_events, managed: it records the deletion itself) and the restore ledger (restore_ledger,
+    // DATA-7: it records the deletion so a database restore cannot undo it; id and creation time only).
     // One prepared statement: each column counted through query_to_xml with identifiers quoted by format(%I).
     const cols = await db.$queryRaw<{t: string; c: string; n: number}[]>`
       SELECT table_name AS t, column_name AS c,
              (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I WHERE %I = %s', table_name, column_name, ${annId}::int), false, true, '')))[1]::text::int AS n
         FROM information_schema.columns
-       WHERE table_schema = 'public' AND data_type IN ('integer', 'bigint') AND table_name NOT IN ('audit_events', '_prisma_migrations')
+       WHERE table_schema = 'public' AND data_type IN ('integer', 'bigint') AND table_name NOT IN ('audit_events', 'restore_ledger', '_prisma_migrations')
          AND column_name ~ '(user_id|actor|author|sender|created_by|uploaded_by|_by$|assignee|inbox_of|owner_user)'`;
     expect(cols.length).toBeGreaterThan(40);
     const hits = cols.filter(r => r.n > 0).map(r => `${r.t}.${r.c}=${r.n}`);

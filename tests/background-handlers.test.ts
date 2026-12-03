@@ -5,6 +5,7 @@ import {describe, expect, it} from 'vitest';
 import {FLOW_EVENTS_LIST} from '../src/server/after-response';
 import {background} from '../src/server/background';
 import {ACCESS_REQUEST_EMAIL_LIST} from '../src/server/jobs/access-request-email';
+import {BILLING_ALERT_EMAIL_LIST} from '../src/server/jobs/billing-alert-email';
 import {DUE_REMINDERS_LIST, TIMED_REMINDER_LIST} from '../src/server/jobs/due-reminders';
 import {FLOWS_LIST} from '../src/server/jobs/flows';
 import {INVITE_EMAIL_LIST} from '../src/server/jobs/invite-email';
@@ -33,6 +34,7 @@ describe('background handlers match background.json (OPS-7)', () => {
     const constants = [
       INVITE_EMAIL_LIST,
       ACCESS_REQUEST_EMAIL_LIST,
+      BILLING_ALERT_EMAIL_LIST,
       NOTIFICATION_EMAIL_LIST,
       RECURRING_CARDS_LIST,
       DUE_REMINDERS_LIST,

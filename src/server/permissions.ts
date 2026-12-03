@@ -76,6 +76,17 @@ export const CATALOGUE = definePermissions({
     group: 'Billing',
     ability: 'manageMaintenance',
   },
+  /**
+   * DATA-7: download the erasure and opt-out ledger, and re-apply it after the database was restored from a backup
+   * (`/dashboard/users`, "After a restore"). Re-applying deletes accounts again: owners only (no default role).
+   */
+  RESTORE_MANAGE: {
+    codename: 'site:restore:manage',
+    title: 'Re-apply erasures after a restore',
+    description: 'Download the list of deleted accounts and email opt-outs, and apply it again after a database restore.',
+    group: 'Users',
+    ability: 'restoreData',
+  },
 });
 
 /** Codenames by key: `PERMISSIONS.BILLING_MANAGE` is `'site:billing:manage'`. */

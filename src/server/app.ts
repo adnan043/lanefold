@@ -53,6 +53,8 @@ import {accountExportRoutes} from './routes/account-export';
 import {userSearchRoutes} from './routes/user-search';
 import {realtimeRoutes} from './routes/realtime';
 import {liveEvents} from './live';
+import {restoreLedgerRoutes} from './routes/restore-ledger';
+import {adminUserIdGuard, ownNameGuard} from './upstream-guards';
 import {BoardGone} from './board-rev';
 import {jsonBodies} from './validation';
 import {notFound} from './workspaces';
@@ -249,6 +251,10 @@ export const app = new Hono()
     return c.json({viewer, roles: access.roles, abilities});
   })
 
+  // API-6: two inputs the managed routes answer with a 500, refused here first (upstream-guards.ts; reported upstream).
+  .use('/auth/me', ownNameGuard)
+  .use('/admin/users/:id', adminUserIdGuard)
+  .use('/admin/users/:id/*', adminUserIdGuard)
   .route('/auth', authRoutes(authSettings))
   .route('/admin', adminRoutes)
   .route('/site', siteRoutes)
@@ -277,6 +283,7 @@ export const app = new Hono()
   .route('/', searchRoutes)
   .route('/', savedFilterRoutes)
   .route('/', userSearchRoutes)
+  .route('/', restoreLedgerRoutes)
   .route('/', importExportRoutes)
   .route('/', accountPreflightRoutes)
   .route('/', accountExportRoutes)

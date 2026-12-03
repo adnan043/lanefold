@@ -1,10 +1,13 @@
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
-import {useState} from 'react';
+import {useEffect, useState} from 'react';
+
+import {rules} from '../../lib/rules';
 
 import {api, ApiError, read} from '../api';
 import {formatBytes, PlanBadge, planLabel, TestModeBadge} from '../billing-shared';
 import {
   type BillingAlert,
+  billingAlertEmailQuery,
   billingAlertsQuery,
   billingSettingsQuery,
   type MyWorkspace,
@@ -21,6 +24,7 @@ import {
   Drawer,
   EmptyState,
   ErrorNote,
+  Field,
   Icon,
   LoadingBlock,
   Notice,
@@ -29,6 +33,7 @@ import {
   RadioCards,
   Switch,
   useConfirm,
+  useForm,
   useToast,
   useCooldown,
 } from '../ui';
@@ -217,7 +222,7 @@ function AlertsCard() {
   return (
     <Card
       title="Billing alerts"
-      description="Payments that need a person. Nothing is emailed: check here."
+      description="Payments that need a person. Each new one is also emailed to the address below, when you set one."
       actions={rows && rows.length > 0 && <Badge tone="danger">{alerts.data?.more ? `${rows.length}+ open` : `${rows.length} open`}</Badge>}>
       {alerts.isPending ? (
         <LoadingBlock rows={2} />
@@ -247,13 +252,72 @@ function AlertsCard() {
                   </Button>
                 }>
                 {text.body(alert)} <span className="muted">Since {when(alert.createdAt)}.</span>
+                {alert.emailProblem && <span className="muted"> {EMAIL_PROBLEM_TEXT[alert.emailProblem] ?? EMAIL_PROBLEM_TEXT.other}</span>}
               </Notice>
             );
           })}
         </div>
       )}
       {resolve.error && <ErrorNote error={resolve.error} title="Could not mark it resolved" />}
+      <AlertEmailForm />
     </Card>
+  );
+}
+
+/** Why an alert's email did not go, in plain words (never the platform's codes). */
+const EMAIL_PROBLEM_TEXT: Record<string, string> = {
+  not_set_up: 'Not emailed: set up email on this app\'s Plugins tab.',
+  no_emails: 'Not emailed: add emails on the Plugins page.',
+  domain_not_verified: 'Not emailed: finish verifying the sending domain on the Plugins page.',
+  paused: 'Not emailed: sending is paused for the account (the dashboard says why).',
+  trial_recipient: 'Not emailed: during the free trial only your own team can be emailed.',
+  daily_limit: 'Not emailed: today\'s sending limit was reached.',
+  other: 'Not emailed.',
+};
+
+/** REQ-8: the address new billing alerts are emailed to (the owner's own sign-in has no address). */
+function AlertEmailForm() {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const saved = useQuery(billingAlertEmailQuery);
+  const form = useForm({email: ''}, {email: [rules.email(), rules.maxLength(254)]});
+  const loaded = saved.data?.email;
+  // Fill the field once the saved address arrives (and again after a save).
+  useEffect(() => {
+    if (loaded !== undefined) form.reset({email: loaded});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded]);
+  const save = useMutation({
+    mutationFn: (email: string) => read<{email: string}>(api.billing['alert-email'].$put({json: {email}})),
+    onSuccess: data => {
+      queryClient.setQueryData(billingAlertEmailQuery.queryKey, data);
+      toast.success(data.email ? 'Billing alerts will be emailed there.' : 'Billing alerts will not be emailed.');
+    },
+    onError: err => {
+      form.noteError(err);
+      if (err instanceof ApiError) form.setServerErrors(err.fields);
+    },
+  });
+  return (
+    <form className="form-stack billing-alert-email" noValidate onSubmit={form.submit(values => save.mutate(values.email.trim()))}>
+      {saved.error ? (
+        <ErrorNote error={saved.error} />
+      ) : (
+        <Field
+          id="f-email"
+          label="Email new alerts to"
+          optional
+          hint="Yours or your team's address. Leave it empty to only see alerts here."
+          error={form.error('email')}>
+          <input {...form.field('email')} type="email" autoComplete="email" inputMode="email" placeholder="billing@example.com" disabled={saved.isPending} />
+        </Field>
+      )}
+      <div className="form-actions">
+        <Button type="submit" variant="secondary" icon="mail" pending={save.isPending} pendingLabel="Saving…" disabled={saved.isPending || !!saved.error || form.blocked}>
+          Save address
+        </Button>
+      </div>
+    </form>
   );
 }
 

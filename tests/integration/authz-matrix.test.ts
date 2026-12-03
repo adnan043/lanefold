@@ -312,6 +312,16 @@ const TABLE: Row[] = [
   // REQ-8: billing alerts are the site owners' (site:billing:manage); nothing in them names a person.
   row('GET /billing/alerts', 'perm', {path: () => '/billing/alerts'}),
   row('POST /billing/alerts/:id/resolve', 'perm', {path: () => '/billing/alerts/999999/resolve', body: () => ({})}),
+  // REQ-8 follow-up: where alerts are emailed (site:billing:manage); the address only to those who may set it.
+  row('GET /billing/alert-email', 'perm', {path: () => '/billing/alert-email'}),
+  row('PUT /billing/alert-email', 'perm', {path: () => '/billing/alert-email', body: () => ({email: ''})}),
+  // DATA-7: the restore ledger (site:restore:manage, owners only): ids, creation times and address hashes, no names.
+  row('GET /restore-ledger', 'perm', {path: () => '/restore-ledger'}),
+  row('POST /restore-ledger/replay', 'perm', {
+    path: () => '/restore-ledger/replay',
+    body: () => ({format: 'lanefold-restore-ledger', version: 1, keyCheck: '', entries: [{k: 'unsuppressed', h: 'f'.repeat(64)}]}),
+    note: 'a file with no account in it: applying it changes nothing',
+  }),
 
   // ---- members.ts --------------------------------------------------------------------------
   row('GET /workspaces/:id/members', 'resource', {path: r => `/workspaces/${r.ws}/members`}),
