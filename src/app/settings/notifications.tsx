@@ -6,7 +6,9 @@ import {type ApiError, call} from '../api';
 import {SettingsNav} from './nav';
 
 type Mode = 'off' | 'digest' | 'immediate';
-type State = {mode: Mode; available: boolean};
+/** PRIV-2: why this person's own address gets no email from the site (null: it does). */
+type Suppressed = 'unsubscribed' | 'bounced' | 'complained' | null;
+type State = {mode: Mode; available: boolean; suppressed?: Suppressed};
 const key = ['notification-email'];
 
 type Digest = {hour: number | null; timezone: string | null; mailConfigured: boolean; emailOn: boolean};
@@ -32,6 +34,7 @@ function DigestCard() {
     mutationFn: (hour: number | null) => call<Digest>('PATCH', '/morning-digest', {hour, timezone: browserZone()}),
     onSuccess: saved => {
       queryClient.setQueryData(digestKey, saved);
+      void queryClient.invalidateQueries({queryKey: key}); // the suppression notice above may have changed (PRIV-2)
       toast.success(t('settings.saved'));
     },
     onError: () => undefined, // shown next to the field below
@@ -87,6 +90,7 @@ export function NotificationSettings() {
     mutationFn: (mode: Mode) => call<State>('PATCH', '/notification-email', {mode}),
     onSuccess: saved => {
       queryClient.setQueryData(key, saved);
+      void queryClient.invalidateQueries({queryKey: digestKey}); // its `emailOn` (and the suppression notice) follow this choice
       toast.success(t('settings.saved'));
     },
     onError: () => undefined, // shown next to the field below
@@ -104,6 +108,9 @@ export function NotificationSettings() {
         ) : (
           <div className="lf-form">
             {!data.available && <Notice tone="warning">{t('notifEmail.unavailable')}</Notice>}
+            {data.suppressed === 'unsubscribed' && <Notice>{t('notifEmail.suppressedUnsubscribed')}</Notice>}
+            {data.suppressed === 'bounced' && <Notice tone="warning">{t('notifEmail.suppressedBounced')}</Notice>}
+            {data.suppressed === 'complained' && <Notice tone="warning">{t('notifEmail.suppressedComplained')}</Notice>}
             <Field id="f-notif-email" label={t('notifEmail.label')} hint={t('notifEmail.hint')}>
               <Select
                 id="f-notif-email"
