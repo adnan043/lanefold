@@ -1653,3 +1653,14 @@ model EmailSuppression {
 
   @@map("email_suppressions")
 }
+
+/// OPS-3: named random keys the app makes on first use and keeps (src/server/email-key.ts): the key of the
+/// email-suppression hashes and the unsubscribe links, so rotating `JWT_SECRET` changes neither. Never sent to the
+/// browser or logged.
+model AppSecret {
+  name      String   @id @db.VarChar(40)
+  value     String   @db.VarChar(128)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("app_secrets")
+}

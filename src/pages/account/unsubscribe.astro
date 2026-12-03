@@ -1,7 +1,7 @@
 ---
 /**
  * Stop an opt-in email (notification emails or the morning digest) from the link in that email (`?t=`), WITHOUT
- * signing in. PRERENDERED. A button press, not the page load, uses the token: email scanners open links too.
+ * signing in, and the "Don't email me again" link of invite emails. PRERENDERED. A button press, not the page load, uses the token: email scanners open links too.
  * The token is checked by `GET /site-api/email/unsubscribe` (which email it is) and used by its `POST`
  * (src/server/routes/email-unsubscribe.ts); the mail client's own one-click button posts to the same route.
  */
@@ -18,9 +18,10 @@ const {site, viewer} = await staticContext(Astro.request);
     <div class="card auth-card">
       <h1>Unsubscribe</h1>
       <form id="unsubscribe-form" class="auth-form" novalidate>
-        <p class="muted" data-unsubscribe-what>Checking the link…</p>
+        <p class="muted" data-unsubscribe-what role="status">Checking the link…</p>
         <p class="notice" data-form-status hidden></p>
         <button class="button" type="submit" disabled>Unsubscribe</button>
+        <button class="button button-secondary" type="button" data-unsubscribe-retry hidden>Try again</button>
       </form>
       <p class="muted"><a href="/privacy/" data-astro-prefetch>Privacy policy</a></p>
     </div>
@@ -30,6 +31,7 @@ const {site, viewer} = await staticContext(Astro.request);
 <script>
   import {replaceWithMessage} from '../../lib/account';
   import {bindForm, postJson} from '../../lib/form';
+  import {linkCheckOutcome, linkTokenUsable, type LinkCheck} from '../../lib/unsubscribe-link';
   import {siteFetch} from '../../platform/browser';
 
   const WHAT: Record<string, string> = {
@@ -37,6 +39,16 @@ const {site, viewer} = await staticContext(Astro.request);
     digest: 'Turn off the morning digest (in the app and by email).',
     all: 'Stop every email from this site to this address (invites, notifications and the digest).',
   };
+
+  /** Asks the server which email the link stops. Only a 404 is "not valid" (FE-6): an outage or no answer is "try again". */
+  async function checkLink(path: string): Promise<LinkCheck> {
+    try {
+      const res = await siteFetch(path, {headers: {accept: 'application/json'}});
+      return linkCheckOutcome(res.status, await res.json().catch(() => null), Object.keys(WHAT));
+    } catch {
+      return linkCheckOutcome(null, null, Object.keys(WHAT));
+    }
+  }
 
   // Client navigation (ClientRouter): runs on every `astro:page-load` while this is the page.
   document.addEventListener('astro:page-load', async () => {
@@ -48,38 +60,61 @@ const {site, viewer} = await staticContext(Astro.request);
       url.searchParams.delete('t');
       window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}`);
     }
-    if (!token || token.length > 60) {
+    if (!linkTokenUsable(token)) {
       replaceWithMessage(form, 'This link is not complete. Open it from the email again.');
       return;
     }
     const path = `/site-api/email/unsubscribe?t=${encodeURIComponent(token)}`;
-    let check: {kind?: string; subscribed?: boolean} | null = null;
-    try {
-      const res = await siteFetch(path, {headers: {accept: 'application/json'}});
-      check = res.ok ? ((await res.json()) as {kind?: string; subscribed?: boolean}) : null;
-    } catch {
-      check = null;
-    }
-    if (!check || typeof check.kind !== 'string' || !(check.kind in WHAT)) {
-      replaceWithMessage(form, 'This unsubscribe link is not valid. You can switch emails off in Settings > Notifications after signing in.');
-      return;
-    }
-    if (check.subscribed === false) {
-      replaceWithMessage(form, 'You are already unsubscribed from these emails.');
-      return;
-    }
     const what = form.querySelector<HTMLElement>('[data-unsubscribe-what]');
-    if (what) what.textContent = WHAT[check.kind]!;
     const button = form.querySelector<HTMLButtonElement>('button[type="submit"]');
-    if (button) button.disabled = false;
-    bindForm(form, {
-      rules: {},
-      pendingLabel: 'Unsubscribing…',
-      async submit() {
-        const {result} = await postJson(siteFetch, path, {});
-        if (result.ok) replaceWithMessage(form, result.message ?? 'Done. You are unsubscribed.');
-        return result;
-      },
+    const retry = form.querySelector<HTMLButtonElement>('[data-unsubscribe-retry]');
+
+    const show = (check: LinkCheck): void => {
+      if (check.state === 'invalid') {
+        replaceWithMessage(form, 'This unsubscribe link is not valid. You can switch emails off in Settings > Notifications after signing in.');
+        return;
+      }
+      if (check.state === 'retry') {
+        if (what) what.textContent = 'We could not check this link just now. Try again in a moment.';
+        if (button) button.hidden = true;
+        if (retry) {
+          retry.hidden = false;
+          retry.disabled = false;
+          retry.removeAttribute('aria-busy');
+          retry.textContent = 'Try again';
+          retry.focus();
+        }
+        return;
+      }
+      if (retry) retry.hidden = true;
+      if (!check.subscribed) {
+        replaceWithMessage(form, 'You are already unsubscribed from these emails.');
+        return;
+      }
+      if (what) what.textContent = WHAT[check.kind]!;
+      if (button) {
+        button.hidden = false;
+        button.disabled = false;
+      }
+      bindForm(form, {
+        rules: {},
+        pendingLabel: 'Unsubscribing…',
+        async submit() {
+          const {result} = await postJson(siteFetch, path, {});
+          if (result.ok) replaceWithMessage(form, result.message ?? 'Done. You are unsubscribed.');
+          return result;
+        },
+      });
+    };
+
+    retry?.addEventListener('click', async () => {
+      if (retry.disabled) return;
+      retry.disabled = true;
+      retry.setAttribute('aria-busy', 'true');
+      retry.textContent = 'Checking…';
+      if (what) what.textContent = 'Checking the link…';
+      show(await checkLink(path));
     });
+    show(await checkLink(path));
   });
 </script>

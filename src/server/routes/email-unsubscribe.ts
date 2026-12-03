@@ -4,8 +4,9 @@ import {validator} from 'hono/validator';
 
 import {audit} from '../../platform/auth';
 import {problem, withDb} from '../../platform/guards';
-import {hashSuppressed, readSuppressionToken, suppress, SUPPRESSION_TOKEN_MAX} from '../email-suppression';
-import {readUnsubscribeToken, UNSUBSCRIBE_TOKEN_MAX, type UnsubscribeKind} from '../mail/unsubscribe';
+import {EMAIL_LINK_TOKEN_MAX} from '../../lib/unsubscribe-link';
+import {hashSuppressed, suppress, verifySuppressionToken} from '../email-suppression';
+import {type UnsubscribeKind, verifyUnsubscribeToken} from '../mail/unsubscribe';
 
 /**
  * One-click unsubscribe from the opt-in emails (RFC 8058), WITHOUT sign-in. The signed token in `?t=` is the whole
@@ -30,7 +31,7 @@ const noStore = createMiddleware(async (c, next) => {
 
 const tokenQuery = validator('query', (value, c) => {
   const t = typeof value.t === 'string' ? value.t : '';
-  if (!t || t.length > Math.max(UNSUBSCRIBE_TOKEN_MAX, SUPPRESSION_TOKEN_MAX)) return c.json(problem('not_found', 'This unsubscribe link is not valid.'), 404);
+  if (!t || t.length > EMAIL_LINK_TOKEN_MAX) return c.json(problem('not_found', 'This unsubscribe link is not valid.'), 404);
   return {t};
 });
 
@@ -43,22 +44,22 @@ const MESSAGE: Record<UnsubscribeKind | 'all', string> = {
 export const emailUnsubscribeRoutes = new Hono()
   .use('/email/unsubscribe', noStore)
   .get('/email/unsubscribe', tokenQuery, withDb, async c => {
-    const hash = await readSuppressionToken(c.req.valid('query').t);
+    const hash = await verifySuppressionToken(c.req.valid('query').t);
     if (hash) return c.json({kind: 'all', subscribed: !(await hashSuppressed(c.var.db, hash))});
-    const who = await readUnsubscribeToken(c.req.valid('query').t);
+    const who = await verifyUnsubscribeToken(c.req.valid('query').t);
     if (!who) return c.json(problem('not_found', 'This unsubscribe link is not valid.'), 404);
     const row = await c.var.db.userProfile.findUnique({where: {userId: who.userId}, select: {emailNotifyMode: true, digestHour: true}});
     const subscribed = who.kind === 'notifications' ? (row?.emailNotifyMode ?? 'off') !== 'off' : row?.digestHour != null;
     return c.json({kind: who.kind, subscribed});
   })
   .post('/email/unsubscribe', tokenQuery, withDb, async c => {
-    const hash = await readSuppressionToken(c.req.valid('query').t);
+    const hash = await verifySuppressionToken(c.req.valid('query').t);
     if (hash) {
       // Only ever adds the address; a repeat changes nothing. No audit row: there may be no account behind it.
       await suppress(c.var.db, hash, 'unsubscribed');
       return c.json({ok: true, kind: 'all', message: MESSAGE.all});
     }
-    const who = await readUnsubscribeToken(c.req.valid('query').t);
+    const who = await verifyUnsubscribeToken(c.req.valid('query').t);
     if (!who) return c.json(problem('not_found', 'This unsubscribe link is not valid.'), 404);
     const {db} = c.var;
     // Only ever OFF, only this person's row: one conditional write, so a repeat changes nothing.
