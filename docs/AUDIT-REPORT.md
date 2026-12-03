@@ -328,64 +328,64 @@ Waves run in order. Inside a wave, groups touch different files and can run in p
 
 | id | status | note |
 |---|---|---|
-| DATA-1 | open | |
-| DATA-2 | open | |
-| DATA-3 | open | |
-| SEC-1 | open | |
-| API-1 | open | |
-| CODE-1 | open | |
-| DATA-4 | open | |
-| DATA-6 | open | |
-| DATA-7 | open | |
-| FE-1 | open | |
-| FE-2 | open | |
-| FE-3 | open | |
-| FE-4 | open | |
-| OPS-2 | open | |
-| OPS-3 | open | |
-| OPS-4 | open | |
-| OPS-5 | open | |
-| OPS-6 | open | |
-| PERF-1 | open | |
-| PERF-2 | open | |
-| PRIV-1 | open | |
-| PRIV-2 | open | |
-| REQ-1 | open | |
-| REQ-2 | open | |
-| REQ-3 | open | |
-| REQ-4 | open | |
-| REQ-6 | open | |
-| REQ-7 | open | |
-| REQ-8 | open | |
-| API-2 | open | |
-| API-3 | open | |
-| API-4 | open | |
-| API-5 | open | |
-| API-6 | open | |
-| API-7 | open | |
-| BASE-1 | open | |
-| CODE-2 | open | |
-| CODE-3 | open | |
-| CODE-4 | open | |
-| DATA-8 | open | |
-| FE-6 | open | |
-| FE-7 | open | |
-| FE-8 | open | |
-| FE-9 | open | |
-| FE-10 | open | |
-| FE-11 | open | |
-| FE-12 | open | |
-| FE-13 | open | |
-| FE-14 | open | |
-| FE-15 | open | |
-| OPS-1 | open | |
-| OPS-7 | open | |
-| PERF-3 | open | |
-| PRIV-3 | open | |
-| PRIV-5 | open | |
-| PRIV-6 | open | |
-| PRIV-7 | open | |
-| REQ-11 | open | |
+| DATA-1 | fixed | 1.1 (757c72b). 7 FK indexes, one CONCURRENTLY migration each |
+| DATA-2 | fixed | 1.1 (757c72b). blocker `workspace_has_guests` |
+| DATA-3 | fixed | 1.4 (cdf1215). budgeted hourly cleanup |
+| SEC-1 | fixed | 1.2 (8e11ffd). one shared token limit |
+| API-1 | fixed | 1.3 (0277a3f) |
+| CODE-1 | fixed | 2.3 (f881dc4) |
+| DATA-4 | fixed | 1.3 (0277a3f) |
+| DATA-6 | fixed | 2.1 (b2f6aab). 2 s lock_timeout in the lock statement, one client retry (lock-last not done) |
+| DATA-7 | fixed | 2.6 (5444cee). in-database restore ledger + owner download/replay + RUNBOOK §3e; owner must download it before a restore |
+| FE-1 | fixed | 2.2 (bbe4f66) |
+| FE-2 | fixed | 2.2 (bbe4f66) |
+| FE-3 | fixed | 2.2 (bbe4f66) |
+| FE-4 | fixed | 2.2 (bbe4f66). machine drafts, need review |
+| OPS-2 | fixed | Wave 0 (380828f). template 0.10.33 |
+| OPS-3 | fixed | 1.2 (8e11ffd). DB-stored email key; do not rotate JWT_SECRET in the same deploy |
+| OPS-4 | fixed | 1.4 (cdf1215). every 5 min, 500 people/run; ask Resend for ~10 req/s |
+| OPS-5 | fixed | 1.4 (cdf1215) |
+| OPS-6 | partly fixed | 2.5 (5444cee). sign-up form explains the limit; the limit is managed, sent upstream |
+| PERF-1 | partly fixed | 2.1 (b2f6aab). platform realtime with a 60 s safety poll; saves nothing until Realtime is turned on in the dashboard; the per-request session check is managed (upstream-issues.md); load test not re-run |
+| PERF-2 | partly fixed | 2.2 (bbe4f66). board skeleton layout shift only; CSS split and bundle budget not done |
+| PRIV-1 | fixed | 2.3 + owner decision (f881dc4, a7bf965). complete and paged; cards only from boards still open, like Trello |
+| PRIV-2 | fixed | 1.2 (8e11ffd) |
+| REQ-1 | fixed | 1.5 (fa41d85) |
+| REQ-2 | fixed | 1.1 (757c72b). blocker `paying_subscription`, Cancel plan on the account screen |
+| REQ-3 | fixed | 1.5 (fa41d85) |
+| REQ-4 | fixed | 1.2 (8e11ffd) |
+| REQ-6 | fixed | 1.5 (fa41d85) |
+| REQ-7 | fixed | 1.5 (fa41d85) |
+| REQ-8 | fixed | 1.5 + 2.6 (fa41d85, 5444cee). alerts in /dashboard/billing, emailed to a saved address |
+| API-2 | fixed | 1.2 (8e11ffd). 64 KB body limit, one insert |
+| API-3 | fixed | 2.4 (2dea269). 415 for non-JSON writes |
+| API-4 | fixed | 1.3 (0277a3f) |
+| API-5 | fixed | 2.4 (2dea269) |
+| API-6 | partly fixed | 2.5 (5444cee). site-side guards for the two 500s; managed core fix sent upstream (docs/audit/upstream-issues.md) |
+| API-7 | fixed | 2.4 (2dea269). 405 with Allow |
+| BASE-1 | fixed | 2.1 (b2f6aab) |
+| CODE-2 | fixed | 2.3 (f881dc4) |
+| CODE-3 | fixed | 1.4 (cdf1215) |
+| CODE-4 | fixed | 1.2 (8e11ffd) |
+| DATA-8 | fixed | 2.4 (2dea269). `npm run db:lint`; run `--record` after each publish |
+| FE-6 | fixed | 1.2 (8e11ffd) |
+| FE-7 | fixed | 2.2 (bbe4f66) |
+| FE-8 | fixed | 2.2 (bbe4f66) |
+| FE-9 | partly fixed | 2.2 (bbe4f66). fixed where browsers focus a button on click; Safari and macOS Firefox unchanged |
+| FE-10 | fixed | 2.2 (bbe4f66) |
+| FE-11 | fixed | 2.2 (bbe4f66) |
+| FE-12 | fixed | 2.3 (f881dc4). SPEC now says plain text |
+| FE-13 | fixed | 2.2 (bbe4f66) |
+| FE-14 | fixed | 2.2 (bbe4f66) |
+| FE-15 | fixed | 2.2 (bbe4f66). visible labels |
+| OPS-1 | fixed | 2.4 (2dea269) |
+| OPS-7 | fixed | 2.3 (f881dc4) |
+| PERF-3 | fixed | 2.1 (b2f6aab) |
+| PRIV-3 | fixed | 2.3 (f881dc4) |
+| PRIV-5 | fixed | 1.2 (8e11ffd) |
+| PRIV-6 | fixed | 2.3 + owner decision (f881dc4, a7bf965). owner steps + dashboard notice when RESEND_WEBHOOK_SECRET is missing |
+| PRIV-7 | fixed | 1.1 (757c72b) |
+| REQ-11 | fixed | 2.3 (f881dc4) |
 
 ## Appendix A. Product summary and threat model
 

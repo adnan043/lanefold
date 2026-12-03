@@ -18,8 +18,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "1.1 (757c72b). 7 FK indexes, one CONCURRENTLY migration each"
   },
   {
     "area": "Data",
@@ -40,8 +40,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "1.1 (757c72b). blocker `workspace_has_guests`"
   },
   {
     "area": "Data",
@@ -62,8 +62,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "1.4 (cdf1215). budgeted hourly cleanup"
   },
   {
     "area": "Security",
@@ -84,8 +84,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "1.2 (8e11ffd). one shared token limit"
   },
   {
     "area": "API",
@@ -108,8 +108,8 @@
     "duplicates": [
       "SEC-3"
     ],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "1.3 (0277a3f)"
   },
   {
     "area": "Code",
@@ -133,8 +133,8 @@
       "REQ-9",
       "FE-5"
     ],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.3 (f881dc4)"
   },
   {
     "area": "Data",
@@ -155,8 +155,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "1.3 (0277a3f)"
   },
   {
     "area": "Data",
@@ -177,8 +177,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.1 (b2f6aab). 2 s lock_timeout in the lock statement, one client retry (lock-last not done)"
   },
   {
     "area": "Data",
@@ -199,8 +199,8 @@
     "label": "Likely",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.6 (5444cee). in-database restore ledger + owner download/replay + RUNBOOK §3e; owner must download it before a restore"
   },
   {
     "area": "Frontend",
@@ -221,8 +221,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.2 (bbe4f66)"
   },
   {
     "area": "Frontend",
@@ -243,8 +243,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.2 (bbe4f66)"
   },
   {
     "area": "Frontend",
@@ -265,8 +265,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.2 (bbe4f66)"
   },
   {
     "area": "Frontend",
@@ -287,8 +287,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.2 (bbe4f66). machine drafts, need review"
   },
   {
     "area": "Ops",
@@ -311,8 +311,8 @@
     "duplicates": [
       "SEC-4"
     ],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "Wave 0 (380828f). template 0.10.33"
   },
   {
     "area": "Ops",
@@ -333,8 +333,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "1.2 (8e11ffd). DB-stored email key; do not rotate JWT_SECRET in the same deploy"
   },
   {
     "area": "Ops",
@@ -355,8 +355,8 @@
     "label": "Likely",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "1.4 (cdf1215). every 5 min, 500 people/run; ask Resend for ~10 req/s"
   },
   {
     "area": "Ops",
@@ -377,8 +377,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "1.4 (cdf1215)"
   },
   {
     "area": "Ops",
@@ -399,8 +399,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "partly fixed",
+    "fixNote": "2.5 (5444cee). sign-up form explains the limit; the limit is managed, sent upstream"
   },
   {
     "area": "Performance",
@@ -423,8 +423,8 @@
     "duplicates": [
       "DATA-10"
     ],
-    "status": "open",
-    "fixNote": ""
+    "status": "partly fixed",
+    "fixNote": "2.1 (b2f6aab). platform realtime with a 60 s safety poll; saves nothing until Realtime is turned on in the dashboard; the per-request session check is managed (upstream-issues.md); load test not re-run"
   },
   {
     "area": "Performance",
@@ -445,8 +445,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "partly fixed",
+    "fixNote": "2.2 (bbe4f66). board skeleton layout shift only; CSS split and bundle budget not done"
   },
   {
     "area": "Privacy",
@@ -470,8 +470,8 @@
       "REQ-5",
       "DATA-5"
     ],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.3 + owner decision (f881dc4, a7bf965). complete and paged; cards only from boards still open, like Trello"
   },
   {
     "area": "Privacy",
@@ -492,8 +492,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "1.2 (8e11ffd)"
   },
   {
     "area": "Requirements",
@@ -514,8 +514,8 @@
     "label": "Likely",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "1.5 (fa41d85)"
   },
   {
     "area": "Requirements",
@@ -536,8 +536,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "1.1 (757c72b). blocker `paying_subscription`, Cancel plan on the account screen"
   },
   {
     "area": "Requirements",
@@ -558,8 +558,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "1.5 (fa41d85)"
   },
   {
     "area": "Requirements",
@@ -582,8 +582,8 @@
     "duplicates": [
       "PRIV-4"
     ],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "1.2 (8e11ffd)"
   },
   {
     "area": "Requirements",
@@ -604,8 +604,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "1.5 (fa41d85)"
   },
   {
     "area": "Requirements",
@@ -626,8 +626,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "1.5 (fa41d85)"
   },
   {
     "area": "Requirements",
@@ -648,8 +648,8 @@
     "label": "Likely",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "1.5 + 2.6 (fa41d85, 5444cee). alerts in /dashboard/billing, emailed to a saved address"
   },
   {
     "area": "Data",
@@ -670,8 +670,8 @@
     "label": "Confirmed",
     "duplicateOf": "PRIV-1",
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "merged into PRIV-1: 2.3 + owner decision (f881dc4, a7bf965). complete and paged; cards only from boards still open, like Trello"
   },
   {
     "area": "Frontend",
@@ -692,8 +692,8 @@
     "label": "Confirmed",
     "duplicateOf": "CODE-1",
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "merged into CODE-1: 2.3 (f881dc4)"
   },
   {
     "area": "Requirements",
@@ -714,8 +714,8 @@
     "label": "Confirmed",
     "duplicateOf": "PRIV-1",
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "merged into PRIV-1: 2.3 + owner decision (f881dc4, a7bf965). complete and paged; cards only from boards still open, like Trello"
   },
   {
     "area": "API",
@@ -738,8 +738,8 @@
     "duplicates": [
       "SEC-2"
     ],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "1.2 (8e11ffd). 64 KB body limit, one insert"
   },
   {
     "area": "API",
@@ -760,8 +760,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.4 (2dea269). 415 for non-JSON writes"
   },
   {
     "area": "API",
@@ -782,8 +782,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "1.3 (0277a3f)"
   },
   {
     "area": "API",
@@ -804,8 +804,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.4 (2dea269)"
   },
   {
     "area": "API",
@@ -826,8 +826,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "partly fixed",
+    "fixNote": "2.5 (5444cee). site-side guards for the two 500s; managed core fix sent upstream (docs/audit/upstream-issues.md)"
   },
   {
     "area": "API",
@@ -848,8 +848,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.4 (2dea269). 405 with Allow"
   },
   {
     "area": "Baseline",
@@ -870,8 +870,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.1 (b2f6aab)"
   },
   {
     "area": "Code",
@@ -892,8 +892,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.3 (f881dc4)"
   },
   {
     "area": "Code",
@@ -914,8 +914,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "1.4 (cdf1215)"
   },
   {
     "area": "Code",
@@ -936,8 +936,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "1.2 (8e11ffd)"
   },
   {
     "area": "Data",
@@ -958,8 +958,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.4 (2dea269). `npm run db:lint`; run `--record` after each publish"
   },
   {
     "area": "Frontend",
@@ -980,8 +980,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "1.2 (8e11ffd)"
   },
   {
     "area": "Frontend",
@@ -1002,8 +1002,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.2 (bbe4f66)"
   },
   {
     "area": "Frontend",
@@ -1024,8 +1024,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.2 (bbe4f66)"
   },
   {
     "area": "Frontend",
@@ -1046,8 +1046,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "partly fixed",
+    "fixNote": "2.2 (bbe4f66). fixed where browsers focus a button on click; Safari and macOS Firefox unchanged"
   },
   {
     "area": "Frontend",
@@ -1068,8 +1068,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.2 (bbe4f66)"
   },
   {
     "area": "Frontend",
@@ -1090,8 +1090,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.2 (bbe4f66)"
   },
   {
     "area": "Frontend",
@@ -1112,8 +1112,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.3 (f881dc4). SPEC now says plain text"
   },
   {
     "area": "Frontend",
@@ -1134,8 +1134,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.2 (bbe4f66)"
   },
   {
     "area": "Frontend",
@@ -1156,8 +1156,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.2 (bbe4f66)"
   },
   {
     "area": "Frontend",
@@ -1178,8 +1178,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.2 (bbe4f66). visible labels"
   },
   {
     "area": "Ops",
@@ -1200,8 +1200,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.4 (2dea269)"
   },
   {
     "area": "Ops",
@@ -1222,8 +1222,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.3 (f881dc4)"
   },
   {
     "area": "Performance",
@@ -1244,8 +1244,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.1 (b2f6aab)"
   },
   {
     "area": "Privacy",
@@ -1269,8 +1269,8 @@
       "REQ-10",
       "DATA-9"
     ],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.3 (f881dc4)"
   },
   {
     "area": "Privacy",
@@ -1291,8 +1291,8 @@
     "label": "Suspected",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "1.2 (8e11ffd)"
   },
   {
     "area": "Privacy",
@@ -1313,8 +1313,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.3 + owner decision (f881dc4, a7bf965). owner steps + dashboard notice when RESEND_WEBHOOK_SECRET is missing"
   },
   {
     "area": "Privacy",
@@ -1335,8 +1335,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "1.1 (757c72b)"
   },
   {
     "area": "Requirements",
@@ -1357,8 +1357,8 @@
     "label": "Confirmed",
     "duplicateOf": null,
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "2.3 (f881dc4)"
   },
   {
     "area": "Data",
@@ -1379,8 +1379,8 @@
     "label": "Confirmed",
     "duplicateOf": "PRIV-3",
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "merged into PRIV-3: 2.3 (f881dc4)"
   },
   {
     "area": "Data",
@@ -1401,8 +1401,8 @@
     "label": "Confirmed",
     "duplicateOf": "PERF-1",
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "partly fixed",
+    "fixNote": "merged into PERF-1: 2.1 (b2f6aab). platform realtime with a 60 s safety poll; saves nothing until Realtime is turned on in the dashboard; the per-request session check is managed (upstream-issues.md); load test not re-run"
   },
   {
     "area": "Privacy",
@@ -1423,8 +1423,8 @@
     "label": "Likely",
     "duplicateOf": "REQ-4",
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "merged into REQ-4: 1.2 (8e11ffd)"
   },
   {
     "area": "Requirements",
@@ -1445,8 +1445,8 @@
     "label": "Confirmed",
     "duplicateOf": "CODE-1",
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "merged into CODE-1: 2.3 (f881dc4)"
   },
   {
     "area": "Requirements",
@@ -1467,8 +1467,8 @@
     "label": "Confirmed",
     "duplicateOf": "PRIV-3",
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "merged into PRIV-3: 2.3 (f881dc4)"
   },
   {
     "area": "Security",
@@ -1489,8 +1489,8 @@
     "label": "Confirmed",
     "duplicateOf": "API-2",
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "merged into API-2: 1.2 (8e11ffd). 64 KB body limit, one insert"
   },
   {
     "area": "Security",
@@ -1511,8 +1511,8 @@
     "label": "Confirmed",
     "duplicateOf": "API-1",
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "merged into API-1: 1.3 (0277a3f)"
   },
   {
     "area": "Security",
@@ -1533,7 +1533,7 @@
     "label": "Confirmed",
     "duplicateOf": "OPS-2",
     "duplicates": [],
-    "status": "open",
-    "fixNote": ""
+    "status": "fixed",
+    "fixNote": "merged into OPS-2: Wave 0 (380828f). template 0.10.33"
   }
 ]
