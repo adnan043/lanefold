@@ -4,10 +4,10 @@ import {Link} from '../nav';
 
 import {useI18n, useT} from '../../i18n';
 import {Badge, Button, buttonClass, Card, Icon, initials, LoadingBlock, Notice, PageHeader, Person, useConfirm, useToast} from '../../portal/ui';
-import {type ApiError, call} from '../api';
+import {api, type ApiError, call} from '../api';
 import {useWorkspace} from '../workspace';
 import {useWriteCooldown} from '../write-cooldown';
-import {blockerAction, type BlockerReason, canEndPlanNow, hasMoreMembers, isCapped} from './account-logic';
+import {blockerAction, blockerKey, type BlockerReason, canEndPlanNow, hasMoreMembers, isCapped} from './account-logic';
 import {SettingsNav} from './nav';
 
 type Reason = BlockerReason;
@@ -15,15 +15,21 @@ type Preflight = {
   canDelete: boolean;
   blockers: {
     reason: Reason;
-    workspaceId: number;
+    /** Null only for paying_subscription of a plan bought for no workspace. */
+    workspaceId: number | null;
     name: string;
     plan: string;
     archived: boolean;
     otherMembers: number;
     actions: string[];
     candidates: {userId: number; name: string | null}[];
-    /** paid_workspace: when the plan renews (the end of the paid period), or null when the platform did not say. */
+    /** paid_workspace / paying_subscription: when the plan renews (the end of the paid period), or null when unknown. */
     planEndsAt?: string | null;
+    /** workspace_has_guests: how many guests use its boards, and some of those boards (DATA-2). */
+    guests?: number;
+    boards?: {boardId: number; name: string}[];
+    /** paying_subscription: the viewer's own subscription, cancelled in place at period end (REQ-2). */
+    subscriptionId?: string | null;
   }[];
   summary: {
     removed: {
@@ -154,8 +160,51 @@ export function Account() {
       setBusy(null);
     }
   };
+  // REQ-2: a plan they bought for a workspace they do not delete is cancelled at the end of the paid period (the
+  // existing cancel route: the buyer may always cancel it), then the preflight is read again.
+  const cancelPlan = useMutation({mutationFn: (subscriptionId: string) => api.memberships.cancel(subscriptionId, true)});
+  const cancelSubscription = async (subscriptionId: string) => {
+    setBusy(`sub:${subscriptionId}`);
+    try {
+      const ok = await confirm({
+        title: t('billing.cancelTitle'),
+        body: t('billing.cancelBody'),
+        confirmLabel: t('billing.cancelConfirm'),
+        pendingLabel: t('billing.cancelling'),
+        action: async () => {
+          try {
+            await cancelPlan.mutateAsync(subscriptionId);
+          } catch (error) {
+            cooldown.note(error);
+            throw new Error(errorMessage(error));
+          }
+        },
+      });
+      if (!ok) return;
+      toast.success(t('billing.cancelled'));
+      await Promise.all([
+        queryClient.invalidateQueries({queryKey: ['memberships']}),
+        queryClient.invalidateQueries({queryKey: ['billing']}),
+        check.refetch(),
+      ]);
+    } finally {
+      setBusy(null);
+    }
+  };
   const data = check.data;
   const day = (iso: string) => formatDate(iso, {dateStyle: 'medium'});
+  const reasonText = (b: Preflight['blockers'][number]) => {
+    switch (b.reason) {
+      case 'last_workspace_owner':
+        return t('account.reason.last_workspace_owner', {count: formatNumber(b.otherMembers)});
+      case 'workspace_has_guests':
+        return t('account.reason.workspace_has_guests', {count: formatNumber(b.guests ?? 0)});
+      case 'paying_subscription':
+        return b.planEndsAt ? t('account.reason.paying_subscription', {date: day(b.planEndsAt)}) : t('account.reason.paying_subscription_noDate');
+      default:
+        return b.planEndsAt ? t('account.reason.paid_workspace', {date: day(b.planEndsAt)}) : t('account.reason.paid_workspace_noDate');
+    }
+  };
   const count = (n: number, cap: number) => (isCapped(n, cap) ? t('account.capped', {count: formatNumber(cap)}) : formatNumber(n));
 
   return (
@@ -184,41 +233,50 @@ export function Account() {
               <ul className="lf-blockers" aria-label={t('account.blockersLabel')}>
                 {data.blockers.map(b => {
                   const action = blockerAction(b);
+                  const wsId = b.workspaceId;
+                  const name = b.name || t('account.subscriptionNoWorkspace');
                   return (
-                    <li key={b.workspaceId} className="lf-blocker">
+                    <li key={blockerKey(b)} className="lf-blocker">
                       <div className="lf-blocker-head">
                         <span className="lf-blocker-tile" aria-hidden="true">
-                          {initials(b.name) || '?'}
+                          {initials(name) || '?'}
                         </span>
                         <div className="lf-blocker-text">
                           <p className="lf-blocker-name">
-                            <strong dir="auto">{b.name}</strong> {b.archived && <Badge tone="warning">{t('account.archived')}</Badge>}
+                            <strong dir="auto">{name}</strong> {b.archived && <Badge tone="warning">{t('account.archived')}</Badge>}
                           </p>
-                          <p className="muted">
-                            {b.reason === 'last_workspace_owner'
-                              ? t('account.reason.last_workspace_owner', {count: formatNumber(b.otherMembers)})
-                              : b.planEndsAt
-                                ? t('account.reason.paid_workspace', {date: day(b.planEndsAt)})
-                                : t('account.reason.paid_workspace_noDate')}
-                          </p>
-                          {b.archived && <p className="muted">{t('account.archivedHint')}</p>}
+                          <p className="muted">{reasonText(b)}</p>
+                          {b.archived && action === 'restore' && <p className="muted">{t('account.archivedHint')}</p>}
                         </div>
-                        {action !== 'handover' && (
+                        {action === 'subscription' && b.subscriptionId && (
+                          <div className="lf-blocker-actions">
+                            <Button
+                              variant="danger"
+                              size="sm"
+                              onClick={() => void cancelSubscription(b.subscriptionId!)}
+                              pending={busy === `sub:${b.subscriptionId}`}
+                              pendingLabel={t('billing.cancelling')}
+                              disabled={(busy !== null && busy !== `sub:${b.subscriptionId}`) || cooldown.blocked}>
+                              {t('billing.cancelPlan')}
+                            </Button>
+                          </div>
+                        )}
+                        {(action === 'restore' || action === 'plan') && wsId !== null && (
                           <div className="lf-blocker-actions">
                             {canEndPlanNow(b) && (
                               <Button
                                 variant="danger"
                                 size="sm"
-                                onClick={() => void endPlanNow(b.workspaceId, b.name)}
-                                pending={busy === `end:${b.workspaceId}`}
+                                onClick={() => void endPlanNow(wsId, b.name)}
+                                pending={busy === `end:${wsId}`}
                                 pendingLabel={t('account.endPlan.pending')}
-                                disabled={(busy !== null && busy !== `end:${b.workspaceId}`) || cooldown.blocked}>
+                                disabled={(busy !== null && busy !== `end:${wsId}`) || cooldown.blocked}>
                                 {t('account.action.endPlan')}
                               </Button>
                             )}
                             <Link
                               to={action === 'restore' ? '/settings/workspace' : '/settings/billing'}
-                              onClick={() => setCurrentId(b.workspaceId)}
+                              onClick={() => setCurrentId(wsId)}
                               className={buttonClass({variant: 'secondary', size: 'sm'})}>
                               {t(action === 'restore' ? 'account.action.restore' : 'account.action.plan')}
                               <Icon name="arrow-right" size={14} />
@@ -226,13 +284,32 @@ export function Account() {
                           </div>
                         )}
                       </div>
-                      {action === 'handover' && (
+                      {action === 'guests' && wsId !== null && (b.boards?.length ?? 0) > 0 && (
+                        <div className="lf-blocker-people">
+                          <p className="lf-blocker-label">{t('account.guestBoardsLabel')}</p>
+                          <ul className="lf-candidates">
+                            {b.boards!.map(k => (
+                              <li key={k.boardId} className="lf-candidate">
+                                <Link
+                                  to="/b/$boardId"
+                                  params={{boardId: String(k.boardId)}}
+                                  onClick={() => setCurrentId(wsId)}
+                                  className={buttonClass({variant: 'secondary', size: 'sm'})}>
+                                  <bdi>{k.name}</bdi>
+                                  <Icon name="arrow-right" size={14} />
+                                </Link>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {action === 'handover' && wsId !== null && (
                         <div className="lf-blocker-people">
                           {b.candidates.length > 0 && <p className="lf-blocker-label">{t('account.candidatesLabel')}</p>}
                           <ul className="lf-candidates">
                             {b.candidates.map(k => {
                               const name = k.name ?? t('workspaceSettings.transfer.unnamed');
-                              const key = `${b.workspaceId}:${k.userId}`;
+                              const key = `${wsId}:${k.userId}`;
                               return (
                                 <li key={k.userId} className="lf-candidate">
                                   <Person name={name} />
@@ -241,7 +318,7 @@ export function Account() {
                                     size="sm"
                                     icon="user"
                                     aria-label={t('account.action.makeOwner', {name})}
-                                    onClick={() => void makeOwner(b.workspaceId, b.name, k.userId, name)}
+                                    onClick={() => void makeOwner(wsId, b.name, k.userId, name)}
                                     pending={busy === key}
                                     pendingLabel={t('account.makeOwner.pending')}
                                     disabled={(busy !== null && busy !== key) || cooldown.blocked}>
@@ -252,7 +329,7 @@ export function Account() {
                             })}
                           </ul>
                           {hasMoreMembers(b.otherMembers, b.candidates.length) && (
-                            <Link to="/members" onClick={() => setCurrentId(b.workspaceId)} className={buttonClass({variant: 'ghost', size: 'sm'})}>
+                            <Link to="/members" onClick={() => setCurrentId(wsId)}className={buttonClass({variant: 'ghost', size: 'sm'})}>
                               {t('account.action.transfer')}
                               <Icon name="arrow-right" size={14} />
                             </Link>

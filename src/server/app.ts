@@ -105,10 +105,12 @@ async function databaseAnswers(): Promise<boolean> {
   return up;
 }
 
-/** The reason codes the account-deletion trigger raises (migration 20261103130000_account_deletion_cleanup). */
+/** The reason codes the account-deletion trigger raises (current: migration 20261203100700_account_deletion_guests_and_subscriptions). */
 const DELETE_BLOCKED = {
   last_workspace_owner: 'Make someone else an owner of your shared workspaces first.',
+  workspace_has_guests: 'Guests use the boards of a workspace that would be deleted with your account. Remove them from its boards first.',
   paid_workspace: 'Cancel the plan of your paid workspaces first.',
+  paying_subscription: 'Cancel the plans you pay for first.',
   workspace_needs_action: 'Delete or move the boards, cards, files and messages in your workspaces first.',
 } as const;
 type DeleteBlocked = keyof typeof DELETE_BLOCKED;
@@ -129,7 +131,7 @@ export function dbFailure(err: unknown): {busy: boolean; unreachable: boolean; b
   const kind = typeof cause.kind === 'string' ? cause.kind : '';
   const message = typeof e.message === 'string' ? e.message : '';
   const raised = typeof cause.originalMessage === 'string' ? cause.originalMessage : message;
-  const prefix = /\b(last_workspace_owner|paid_workspace|workspace_needs_action):/.exec(raised)?.[1] as DeleteBlocked | undefined;
+  const prefix = /\b(last_workspace_owner|workspace_has_guests|paid_workspace|paying_subscription|workspace_needs_action):/.exec(raised)?.[1] as DeleteBlocked | undefined;
   const blocked = prefix && (sqlState === 'P0001' || /\bP0001\b/.test(message)) ? prefix : null;
   const isPrisma = /^P\d{4}$/.test(code);
   const target = e.meta?.target;

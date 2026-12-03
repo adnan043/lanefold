@@ -121,6 +121,158 @@ describe.skipIf(!DATABASE_URL)('account deletion: solo workspaces, paid plans, l
     expect(await db.membership.findUniqueOrThrow({where: {subscriptionId: 'sub_solo'}, select: {userId: true, email: true}})).toEqual({userId: null, email: null});
   });
 
+  it('DATA-2: a solo workspace whose board has a guest blocks deletion; the guest’s board, cards and comments stay', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const ws = await mk(ann, 'Client work');
+    const {board, lane, card} = await boardWithCard(ann, ws, 'Brief');
+    // Bob is a guest: a seat on the board, not a workspace member. He adds a card and a comment.
+    await db.boardMember.create({data: {boardId: board, userId: bobId, workspaceId: ws, role: 'member'}});
+    expect((await bob.post(`/site-api/lanes/${lane}/cards`, {title: 'Bob’s card'})).status).toBeLessThan(300);
+    expect((await bob.post(`/site-api/cards/${card}/comments`, {body: 'from the guest'})).status).toBeLessThan(300);
+    const bobCards = await db.card.count({where: {boardId: board, createdBy: bobId}});
+    const bobComments = await db.comment.count({where: {cardId: card, authorId: bobId}});
+    expect(bobCards).toBe(1);
+    expect(bobComments).toBe(1);
+
+    const res = await ann.get(PREFLIGHT);
+    const pre = res.json;
+    expect(pre.canDelete).toBe(false);
+    expect(pre.blockers).toEqual([
+      expect.objectContaining({reason: 'workspace_has_guests', workspaceId: ws, guests: 1, actions: ['remove_guests'], boards: [{boardId: board, name: 'B'}]}),
+    ]);
+    // Not deleted with the account while it blocks; and nothing of the guest is shown (no name, no email).
+    expect(pre.summary.removed.workspaces).toEqual([]);
+    expect(JSON.stringify(pre)).not.toMatch(/bob/i);
+
+    const refused = await remove(ann);
+    expect(refused.status).toBe(409);
+    expect(refused.json.error).toBe('workspace_has_guests');
+    expect(await db.user.count({where: {id: annId}})).toBe(1);
+    expect(await db.board.count({where: {id: board}})).toBe(1);
+    expect(await db.card.count({where: {boardId: board, createdBy: bobId}})).toBe(bobCards);
+    expect(await db.comment.count({where: {cardId: card, authorId: bobId}})).toBe(bobComments);
+    expect(await db.boardMember.count({where: {boardId: board, userId: bobId}})).toBe(1);
+
+    // The guest removed: the workspace goes with the account again.
+    await db.boardMember.delete({where: {boardId_userId: {boardId: board, userId: bobId}}});
+    expect((await ann.get(PREFLIGHT)).json.canDelete).toBe(true);
+    expect((await remove(ann)).status).toBe(200);
+    expect(await db.workspace.count({where: {id: ws}})).toBe(0);
+  });
+
+  it('DATA-2: the owner’s own board seat is not a guest; a solo workspace with no guests is still deletable', async () => {
+    const ws = await mk(ann, 'Alone');
+    const {board} = await boardWithCard(ann, ws);
+    await db.boardMember.upsert({
+      where: {boardId_userId: {boardId: board, userId: annId}},
+      create: {boardId: board, userId: annId, workspaceId: ws, role: 'admin'},
+      update: {},
+    });
+    const pre = (await ann.get(PREFLIGHT)).json;
+    expect(pre.canDelete).toBe(true);
+    expect(pre.blockers).toEqual([]);
+    expect((await remove(ann)).status).toBe(200);
+    expect(await db.workspace.count({where: {id: ws}})).toBe(0);
+  });
+
+  it('REQ-2: an admin who pays for a shared workspace’s plan is blocked until it is cancelled; the workspace stays', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const ws = await mk(bob, 'Shared paid');
+    await db.workspaceMember.create({data: {workspaceId: ws, userId: annId, role: 'admin'}});
+    await db.workspace.update({where: {id: ws}, data: {plan: 'pro', memberCount: 2}});
+    await db.membership.create({
+      data: {subscriptionId: 'sub_admin', priceKey: 'pro', status: 'active', userId: annId, email: 'ann@example.test', workspaceId: ws, currentPeriodEnd: day(25)},
+    });
+
+    const pre = (await ann.get(PREFLIGHT)).json;
+    expect(pre.canDelete).toBe(false);
+    expect(pre.blockers).toEqual([
+      expect.objectContaining({reason: 'paying_subscription', workspaceId: ws, name: 'Shared paid', subscriptionId: 'sub_admin', actions: ['cancel_plan']}),
+    ]);
+    expect((pre.blockers as Blocker[])[0]!.planEndsAt?.slice(0, 10)).toBe(iso(25));
+    // Bob (the owner, who does not pay) is not blocked by Ann's subscription.
+    expect(((await bob.get(PREFLIGHT)).json.blockers as Blocker[]).map(b => b.reason)).toEqual(['last_workspace_owner']);
+
+    const refused = await remove(ann);
+    expect(refused.status).toBe(409);
+    expect(refused.json.error).toBe('paying_subscription');
+    expect(await db.user.count({where: {id: annId}})).toBe(1);
+
+    // Cancelled at period end (what the Cancel button records): deletable; the plan keeps running until then.
+    await db.membership.update({where: {subscriptionId: 'sub_admin'}, data: {accessEndsAt: day(25)}});
+    expect((await ann.get(PREFLIGHT)).json.canDelete).toBe(true);
+    expect((await remove(ann)).status).toBe(200);
+    expect(await db.workspace.findUniqueOrThrow({where: {id: ws}, select: {plan: true}})).toEqual({plan: 'pro'});
+    expect(await db.membership.findUniqueOrThrow({where: {subscriptionId: 'sub_admin'}, select: {userId: true, email: true}})).toEqual({userId: null, email: null});
+  });
+
+  it('REQ-2: a solo paid workspace shows paid_workspace only (not also paying_subscription)', async () => {
+    const ws = await mk(ann, 'Mine paid');
+    await db.workspace.update({where: {id: ws}, data: {plan: 'pro'}});
+    await db.membership.create({data: {subscriptionId: 'sub_own', priceKey: 'pro', status: 'active', userId: annId, workspaceId: ws, currentPeriodEnd: day(5)}});
+    expect(((await ann.get(PREFLIGHT)).json.blockers as Blocker[]).map(b => b.reason)).toEqual(['paid_workspace']);
+  });
+
+  it('PRIV-7: the "kept" counts leave out what goes with a solo workspace or the Inbox', async () => {
+    const solo = await mk(ann, 'Solo');
+    const {card} = await boardWithCard(ann, solo, 'mine');
+    expect((await ann.post(`/site-api/cards/${card}/comments`, {body: 'note to self'})).status).toBeLessThan(300);
+    let pre = (await ann.get(PREFLIGHT)).json;
+    expect(pre.summary.anonymised).toEqual({comments: 0, messages: 0, cards: 0});
+
+    // A card and a comment in someone else's workspace do stay.
+    const shared = await mk(bob, 'Shared');
+    await db.workspaceMember.create({data: {workspaceId: shared, userId: annId, role: 'member'}});
+    const {lane, card: bobCard} = await boardWithCard(bob, shared);
+    expect((await ann.post(`/site-api/lanes/${lane}/cards`, {title: 'ann in shared'})).status).toBeLessThan(300);
+    expect((await ann.post(`/site-api/cards/${bobCard}/comments`, {body: 'kept'})).status).toBeLessThan(300);
+    pre = (await ann.get(PREFLIGHT)).json;
+    expect(pre.summary.anonymised).toEqual({comments: 1, messages: 0, cards: 1});
+  });
+
+  it('DATA-1: deleting a solo user with a 500-card workspace (checklists, files) stays well under a 5 s statement timeout', async () => {
+    // Bulk of other people's rows, so a missing index on a cascade shows as seq scans of a real-sized table.
+    const other = await mk(bob, 'Big other');
+    const o = await boardWithCard(bob, other);
+    await db.$executeRaw`
+      INSERT INTO cards (board_id, lane_id, workspace_id, title, position, number, updated_at)
+      SELECT ${o.board}, ${o.lane}, ${other}, 'o' || g, 'p' || lpad(g::text, 6, '0'), 10 + g, now() FROM generate_series(1, 20000) g`;
+    await db.$executeRaw`
+      INSERT INTO checklists (card_id, workspace_id, title, position, updated_at)
+      SELECT id, workspace_id, 'c', 'a', now() FROM cards WHERE workspace_id = ${other}`;
+    await db.$executeRaw`
+      INSERT INTO attachments (card_id, workspace_id, name, updated_at)
+      SELECT id, workspace_id, 'f.txt', now() FROM cards WHERE workspace_id = ${other}`;
+
+    const ws = await mk(ann, 'Big solo');
+    const s = await boardWithCard(ann, ws);
+    await db.$executeRaw`
+      INSERT INTO cards (board_id, lane_id, workspace_id, title, position, number, created_by, updated_at)
+      SELECT ${s.board}, ${s.lane}, ${ws}, 's' || g, 'p' || lpad(g::text, 6, '0'), 10 + g, ${annId}, now() FROM generate_series(1, 499) g`;
+    await db.$executeRaw`
+      INSERT INTO checklists (card_id, workspace_id, title, position, updated_at)
+      SELECT id, workspace_id, 'c', 'a', now() FROM cards WHERE workspace_id = ${ws}`;
+    await db.$executeRaw`
+      INSERT INTO attachments (card_id, workspace_id, name, updated_at)
+      SELECT id, workspace_id, 'f.txt', now() FROM cards WHERE workspace_id = ${ws}`;
+    await db.$executeRaw`ANALYZE cards, checklists, attachments`;
+    expect(await db.card.count({where: {workspaceId: ws}})).toBe(500);
+
+    const started = Date.now();
+    const scans = await db.$transaction(async tx => {
+      await tx.$executeRaw`SET LOCAL statement_timeout = '5s'`;
+      await tx.$executeRaw`DELETE FROM users WHERE id = ${annId}`;
+      // This transaction's own scans: without an index on the key, each deleted lane / card scans the whole child table.
+      return tx.$queryRaw<{relname: string; seq_scan: number}[]>`
+        SELECT relname::text, seq_scan::int FROM pg_stat_xact_user_tables WHERE relname IN ('cards', 'checklists', 'attachments')`;
+    });
+    const ms = Date.now() - started;
+    expect(await db.workspace.count({where: {id: ws}})).toBe(0);
+    expect(await db.card.count({where: {workspaceId: other}})).toBe(20001);
+    expect(ms).toBeLessThan(2500);
+    for (const s of scans) expect(s.seq_scan, s.relname).toBeLessThan(20);
+  }, 30_000);
+
   it('DATA-1: a recurring card keeps recurring after its creator deleted the account', async () => {
     const ws = await mk(bob, 'Shared');
     await db.workspaceMember.create({data: {workspaceId: ws, userId: annId, role: 'member'}});

@@ -1,11 +1,16 @@
 /** Pure rules of the account-deletion preflight screen (`account.tsx`). */
-export type BlockerReason = 'last_workspace_owner' | 'paid_workspace';
-export type BlockerAction = 'restore' | 'handover' | 'plan';
+export type BlockerReason = 'last_workspace_owner' | 'workspace_has_guests' | 'paid_workspace' | 'paying_subscription';
+export type BlockerAction = 'restore' | 'handover' | 'guests' | 'plan' | 'subscription';
 
-/** The one fix to offer: an archived workspace must be restored first; else by reason. */
+/**
+ * The one fix to offer. A plan they pay for is cancelled in place (POST /memberships/:id/cancel, at period end),
+ * archived workspace or not. Otherwise an archived workspace must be restored first; else by reason.
+ */
 export function blockerAction(b: {reason: BlockerReason; archived: boolean}): BlockerAction {
+  if (b.reason === 'paying_subscription') return 'subscription';
   if (b.archived) return 'restore';
-  return b.reason === 'last_workspace_owner' ? 'handover' : 'plan';
+  if (b.reason === 'last_workspace_owner') return 'handover';
+  return b.reason === 'workspace_has_guests' ? 'guests' : 'plan';
 }
 
 /**
@@ -20,3 +25,7 @@ export const isCapped = (n: number, cap: number) => n >= cap;
 
 /** Other members beyond the named candidates: the screen links to Members for them. */
 export const hasMoreMembers = (otherMembers: number, candidates: number) => otherMembers > candidates;
+
+/** A stable list key: one blocker per workspace, except paying_subscription (one per subscription, workspace optional). */
+export const blockerKey = (b: {reason: BlockerReason; workspaceId: number | null; subscriptionId?: string | null}) =>
+  b.reason === 'paying_subscription' ? `sub:${b.subscriptionId ?? ''}` : `ws:${b.workspaceId ?? ''}`;
