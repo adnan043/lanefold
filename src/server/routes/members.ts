@@ -359,7 +359,8 @@ const roleBody = validator("json", (value, c) => {
 });
 
 const linkBody = validator("json", (value, c) => {
-  const body = objectOf(value) ?? {};
+  const body = objectOf(value);
+  if (!body) return invalid(c, {});
   const errors: Record<string, { code: string; message: string }> = {};
   const role = roleOf(body.role, "member");
   if (!role)
@@ -380,7 +381,8 @@ const linkBody = validator("json", (value, c) => {
 });
 
 const inviteBody = validator("json", (value, c) => {
-  const body = objectOf(value) ?? {};
+  const body = objectOf(value);
+  if (!body) return invalid(c, {});
   const errors: Record<string, { code: string; message: string }> = {};
   const role = roleOf(body.role, "member");
   if (!role)

@@ -13,7 +13,7 @@ import {addWatcher, notifyWatchers} from '../card-watch';
 import {FIELD_LIMITS, FIELD_ORDER, fieldCols, fieldShape, valueCols, valueMap} from '../field-shapes';
 import {boardAccess, notFound, boardReachable} from '../workspaces';
 import {isEmoji} from './chat';
-import {HEX_RE, idOf, intField, invalid, likeEscape, objectOf, storedDiffers, textField, type FieldError} from '../validation';
+import {HEX_RE, idOf, intField, invalid, likeEscape, objectOf, queryText, storedDiffers, textField, type FieldError} from '../validation';
 import {afterResponse, notifyAfterResponse, type WithExecutionCtx} from '../after-response';
 import {cardWithAccess, workspaceReadOnly} from '../board-access-via';
 import {CARD_ESTIMATE} from '../../lib/rules';
@@ -247,7 +247,9 @@ export async function atomically<T>(db: PrismaClient, fn: (tx: Tx) => Promise<T>
 export type Parsed<T> = {ok: true; value: T} | {ok: false; errors: Record<string, FieldError>};
 export const body = <T>(parse: (v: Record<string, unknown>) => Parsed<T>) =>
   validator('json', (value, c) => {
-    const result = parse(objectOf(value) ?? {});
+    const v = objectOf(value);
+    if (!v) return invalid(c, {});
+    const result = parse(v);
     return result.ok ? result.value : invalid(c, result.errors);
   });
 
@@ -534,7 +536,7 @@ const coverBody = body(v => {
 
 const pageQuery = validator('query', value => ({
   before: typeof value.before === 'string' ? value.before : '',
-  q: typeof value.q === 'string' ? value.q.trim().slice(0, 80) : '',
+  q: queryText(value.q, 80),
 }));
 
 /* --------------------------------------------------------------- helpers */

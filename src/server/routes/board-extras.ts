@@ -49,7 +49,8 @@ const noStore = createMiddleware(async (c, next) => {
 const cursorQuery = validator('query', value => ({before: typeof value.before === 'string' ? value.before : ''}));
 
 const duplicateBody = validator('json', (value, c) => {
-  const v = objectOf(value) ?? {};
+  const v = objectOf(value);
+  if (!v) return invalid(c, {});
   if (v.cards !== undefined && typeof v.cards !== 'boolean') return invalid(c, {cards: {code: 'invalid', message: 'Must be true or false.'}});
   const cards = v.cards !== false;
   if (v.name === undefined) return {name: null as string | null, cards};

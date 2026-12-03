@@ -1,6 +1,7 @@
-import {Hono} from 'hono';
+import {Hono, type Context} from 'hono';
 import {bodyLimit} from 'hono/body-limit';
 import {HTTPException} from 'hono/http-exception';
+import {TrieRouter} from 'hono/router/trie-router';
 import type {ContentfulStatusCode} from 'hono/utils/http-status';
 
 import {isPreview} from '../platform/api';
@@ -51,6 +52,7 @@ import {resendWebhookRoutes} from './routes/resend-webhook';
 import {accountExportRoutes} from './routes/account-export';
 import {userSearchRoutes} from './routes/user-search';
 import {BoardGone} from './board-rev';
+import {jsonBodies} from './validation';
 import {notFound} from './workspaces';
 
 /**
@@ -164,6 +166,32 @@ export function redactPath(path: string): string {
     .join('/');
 }
 
+/** Which methods each route path answers, built once per isolate from the app's own routes (middleware excluded). */
+let routesByMethod: {router: TrieRouter<true>; methods: string[]} | null = null;
+
+/**
+ * No handler answered. A path that exists for other methods is a 405 with `Allow` (RFC 9110 §15.5.6), so a client can
+ * tell "wrong method" from "wrong URL" (API-7); anything else is the API's 404.
+ */
+function noRoute(c: Context): Response {
+  if (!routesByMethod) {
+    const router = new TrieRouter<true>();
+    const methods = new Set<string>();
+    for (const r of app.routes) {
+      if (r.method === 'ALL') continue;
+      router.add(r.method, r.path, true);
+      methods.add(r.method);
+    }
+    routesByMethod = {router, methods: [...methods]};
+  }
+  const {router, methods} = routesByMethod;
+  const allowed = methods.filter(m => router.match(m, c.req.path)[0].length > 0);
+  if (allowed.length === 0) return c.json(problem('not_found', 'No such Site API route.'), 404);
+  if (allowed.includes('GET')) allowed.push('HEAD');
+  c.header('Allow', allowed.sort().join(', '));
+  return c.json(problem('method_not_allowed', `This address answers ${allowed.join(', ')} only.`), 405);
+}
+
 export const app = new Hono()
   .basePath('/site-api')
   // The editor Preview only: auth cookies carried in headers (its gateway drops cookies).
@@ -182,6 +210,8 @@ export const app = new Hono()
   .use(csrf)
   // No route here takes a big body; uploads never pass through the Worker.
   .use(bodyLimit({maxSize: 64 * 1024, onError: c => c.json(problem('too_large', 'That request is too large.'), 413)}))
+  // Every body after this point is JSON: any other type is a 415, never read as `{}` and filled with defaults (API-3).
+  .use(jsonBodies)
   // New catalogue codenames reach the `permissions` table (once per isolate; no migration).
   .use(syncPermissions(CATALOGUE))
 
@@ -251,7 +281,7 @@ export const app = new Hono()
   .route('/', flowRoutes)
   .route('/', publicBoardRoutes)
 
-  .notFound(c => c.json(problem('not_found', 'No such Site API route.'), 404))
+  .notFound(noRoute)
   .onError((err, c) => {
     const route = `${c.req.method} ${redactPath(c.req.path)}`;
     const ray = c.req.header('cf-ray');

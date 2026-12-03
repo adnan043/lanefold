@@ -9,7 +9,7 @@ import {accessSelect, resolveAccess} from '../board-access-via';
 import {getEntitlements, MAX_CARDS_PER_LANE} from '../entitlements';
 import {FIELD_LIMITS, FIELD_ORDER, FIELD_TYPES, type FieldType, type FieldValue, fieldCols, fieldShape, valueCols, valueMap} from '../field-shapes';
 import {boardAccess, notFound, boardReachable} from '../workspaces';
-import {idOf, invalid, textField, type FieldError} from '../validation';
+import {hasUnstorableChars, idOf, invalid, textField, UNSTORABLE_MESSAGE, type FieldError} from '../validation';
 import {atomically, body, bumpRev, cardCtx, dateOnly, eligible, errAt, finish, Gone, hexOf, badHex, noStore, refused, send, type Parsed} from './card-detail';
 
 /**
@@ -360,6 +360,7 @@ export const cardFieldRoutes = new Hono()
       if (field.type === 'text') {
         const text = typeof value === 'string' ? value.trim() : null;
         if (text === null || text.length > 200) return bad('Use at most 200 characters.');
+        if (hasUnstorableChars(text)) return bad(UNSTORABLE_MESSAGE);
         if (text) row.textValue = text;
       } else if (field.type === 'number') {
         if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 1e12) return bad('Enter a number.');

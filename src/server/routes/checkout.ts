@@ -20,6 +20,7 @@ import {
   type PaymentEventInfo,
 } from '../../platform/payments';
 import {ipLimited, softLimited} from '../soft-limit';
+import {hasUnstorableChars} from '../validation';
 import {membership, ROLE_RANK} from '../workspaces';
 import {applyWorkspacePlan, modeGrants, paymentHooks, recordMembership, refParts} from '../payments-hooks';
 
@@ -354,6 +355,8 @@ export const membershipRoutes = new Hono()
 
   .post('/:id/cancel', cancelBody, withViewer, requireAuth, withDb, async c => {
     const subscriptionId = c.req.param('id');
+    // An id the column cannot hold (too long, a NUL) is no membership: a 404 before the query, never a 500 (API-5).
+    if (subscriptionId.length > 128 || hasUnstorableChars(subscriptionId)) return c.json(problem('not_found', 'No such membership.'), 404);
     const mine = await c.var.db.membership.findFirst({
       where: {subscriptionId, ...(await visibleTo(c.var.db, c.var.viewer))},
       select: {subscriptionId: true, mode: true, workspaceId: true, userId: true},

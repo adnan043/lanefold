@@ -130,7 +130,8 @@ type Input = {name?: string; enabled?: boolean; trigger?: FlowConfig['trigger'];
 
 const flowBody = (partial: boolean) =>
   validator('json', (value, c) => {
-    const v = objectOf(value) ?? {};
+    const v = objectOf(value);
+    if (!v) return invalid(c, {});
     const errors: Errors = {};
     const out: Input = {};
     if (!partial || v.name !== undefined) out.name = parseName(v.name, errors) ?? undefined;

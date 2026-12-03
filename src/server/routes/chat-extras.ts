@@ -11,7 +11,7 @@ import {reserveCardNumbers} from '../card-number';
 import {getEntitlements, MAX_CARDS_PER_LANE} from '../entitlements';
 import {bumpEditRev, conversationAccess, unreadOf} from './chat';
 import {bumpRev} from '../board-rev';
-import {idOf, intField, invalid, likeEscape, objectOf, textField, type FieldError} from '../validation';
+import {idOf, intField, invalid, likeEscape, objectOf, queryText, textField, type FieldError} from '../validation';
 import {boardAccess, notFound, requireWorkspaceRole} from '../workspaces';
 
 /** Small chat additions: one conversation's metadata and the member search of the mention / DM pickers. */
@@ -24,9 +24,9 @@ const noStore = createMiddleware(async (c, next) => {
 });
 
 const searchQuery = validator('query', (value, c) => {
-  const q = typeof value.q === 'string' ? value.q.trim() : '';
-  if (q.length > Q_MAX) return invalid(c, {q: {code: 'too_long', message: `Use at most ${Q_MAX} characters.`}});
-  return {q};
+  const raw = typeof value.q === 'string' ? value.q.trim() : '';
+  if (raw.length > Q_MAX) return invalid(c, {q: {code: 'too_long', message: `Use at most ${Q_MAX} characters.`}});
+  return {q: queryText(raw, Q_MAX)};
 });
 
 const refsQuery = validator('query', (value, c) => {

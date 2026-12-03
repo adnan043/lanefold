@@ -19,6 +19,8 @@ const INTERNAL = new Set<string>([
   'lane_full',
   'too_many_labels',
   'too_many_lanes',
+  'method_not_allowed', // API-7: a wrong HTTP method; the app's own client never sends one (protocol error for API callers)
+  'unsupported_media_type', // API-3: a body that is not JSON; the app's client always sends JSON
 ]);
 
 function sources(dir: string): string[] {
