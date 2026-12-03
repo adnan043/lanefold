@@ -64,8 +64,14 @@ export function noteNotified(userIds: readonly number[]): void {
 
 /** How long a `not_enabled` answer is believed before the flush tries again (per isolate; public, tiny). */
 const OFF_FOR_MS = 5 * 60_000;
+/**
+ * How long a `try_later` / `rate_limited` answer pauses publishing (per isolate): while the platform is busy or not
+ * answering, a write must not add its audience queries and a failing call every time. The safety poll catches up.
+ */
+const BUSY_FOR_MS = 30_000;
 let offUntil = 0;
 let offLogged = false;
+let busyLogged = false;
 
 /** The token route and the flush tell this when the platform says Realtime is off (or on again). */
 export function realtimeAnswered(enabled: boolean): void {
@@ -196,6 +202,7 @@ async function flush(requestUrl: string, db: PrismaClient | null, scope: Scope):
       const res = await publishBatch(requestUrl, events);
       if (res.ok) {
         offLogged = false;
+        busyLogged = false;
         continue;
       }
       if (res.problem === 'not_enabled') {
@@ -205,6 +212,11 @@ async function flush(requestUrl: string, db: PrismaClient | null, scope: Scope):
         return;
       }
       // limit_reached / rate_limited / try_later: nothing to retry here; the safety poll catches up.
+      if (res.problem === 'try_later' || res.problem === 'rate_limited') {
+        offUntil = Math.max(offUntil, Date.now() + BUSY_FOR_MS);
+        if (busyLogged) return;
+        busyLogged = true;
+      }
       console.warn(`[live] publish not sent: ${res.problem} ${res.code}`);
       if (res.problem !== 'invalid') return;
     }
