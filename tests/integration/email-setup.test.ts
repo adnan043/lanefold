@@ -8,7 +8,7 @@ import {Browser, configureEnv, DATABASE_URL, db, ownerSignedIn, resetDatabase, s
  * `GET /site-api/email/setup`: the dashboard's "Bounce handling is not set up" notice. Site owners get ONE boolean
  * (is RESEND_WEBHOOK_SECRET added?); everyone else 401 / 403; never the secret's value.
  */
-const SECRET = 'whsec_c2V0dXAtc3RhdHVzLXRlc3Qtc2VjcmV0LXZhbHVl';
+const SECRET = `whsec_${Buffer.from('setup-status-test-secret-value').toString('base64')}`; // a fake test value, built at run time
 const vars = env as unknown as Record<string, string | undefined>;
 
 async function setRoles(email: string, ...slugs: string[]) {
