@@ -79,6 +79,31 @@ Share-link expiry had no migration folder on 2026-11-04 (it may reuse `boards` c
 - `background.json` vs `src/server/background.ts` (2026-11-30): every list has a handler, named by a literal key so `npm run platform -- jobs` sees it ("background.json: ok"); `tests/background-handlers.test.ts` checks the same. The full list is section 8. (The 2026-11-04 gap, no list for recurring cards and daily flows, is closed: `recurring-cards` and `flows-daily` exist and are scheduled hourly.)
 - Dependencies: `@tanstack/react-virtual` IS now installed (Table view windowing); `marked` is not. The owner approved both in SPEC; nothing to confirm.
 
+## 3e. After any database restore: re-apply erasures and opt-outs (DATA-7, 2026-12-03)
+A restore from a backup brings back every account deleted since that backup (with its solo workspaces) and forgets every
+"don't email me again", bounce and complaint since then. Both are kept in `restore_ledger` (migration
+`20261203220000_restore_ledger`, filled by triggers on `users` and `email_suppressions`; `src/server/restore-ledger.ts`).
+The ledger lives in the same database, because the platform offers no store outside it for data (`docs/agent/files.md`
+"Not for: data (use the Site Database)"; AGENTS.md: no KV/R2/D1/bucket of our own): a restore rolls the ledger back too.
+So the copy that survives is the file the owner downloads. Permission `site:restore:manage` (owners; no default role).
+1. **Before restoring** (the live database still answers): `/dashboard/users` → "After a restore" → **Download the
+   ledger**. Keep `lanefold-restore-ledger-<date>.json` (ids, creation times and keyed address hashes only; no names,
+   no addresses). If the live database is gone, use the newest copy you have and say so in the incident notes: deletions
+   and opt-outs after that copy cannot be re-applied. A weekly download is the cheap insurance.
+2. **Restore**, then publish the code that matches the restored data (the ledger routes need migration `20261203220000`).
+3. **Right after**: same card → choose the file → **Apply the ledger**. It sends 100 entries at a time; the result says
+   how many accounts were deleted again, how many were already gone, which opt-outs were put back or lifted, and lists
+   accounts the database refuses to delete now (e.g. the person is again the last owner of a shared workspace). Fix those
+   in the admin and apply the same file again: it is repeat-safe (a deleted account stays deleted, a present opt-out
+   changes nothing).
+4. Before sending any campaign or digest after a restore, step 3 must be done.
+Rules the replay keeps: an erasure deletes only an account whose id AND `created_at` both match (an id given to someone
+new after the restore is never touched); it goes through the normal deletion trigger (the same cascades as the first
+time); opt-out entries from a file made under another email key (`app_secrets` `email-links-v1`) are skipped and
+reported (their hashes would match nobody). Erasures from before 2026-12-03 are not in the ledger (no row was left to
+copy; the site was not live). Drill (regression test): `tests/integration/restore-ledger.test.ts` deletes an account and
+opts an address out, restores the rows as a backup would, replays the ledger and checks both are gone again.
+
 ## 4. Tests
 - Unit: `npm test` (runs `prisma generate` then `vitest run`). Integration tests run only when `TEST_DATABASE_URL` is set, otherwise they are skipped. The full suite last ran green apart from the items noted in `review-*.md`.
 - Integration steps (names only, never print values): (1) make sure the `lanefold_test` database exists on the Docker Postgres; (2) in your shell, set `TEST_DATABASE_URL` to a connection string for `lanefold_test` (same server and credentials as `DATABASE_URL`, database name `lanefold_test`); (3) run `npx prisma migrate deploy` once with `DATABASE_URL` temporarily pointing at that database (so it has every migration, including the newest); (4) run `npm test`. Do not `echo` or `cat` `.env` or these variables. The suite EMPTIES the tables of that database, so never point it at `lanefold`. Files run one after another (`fileParallelism: false`). A new table must be added to the `TRUNCATE` in `tests/integration/support/harness.ts`.

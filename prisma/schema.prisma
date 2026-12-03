@@ -781,6 +781,10 @@ model BillingAlert {
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   lastSeenAt     DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(3)
   resolvedAt     DateTime? @map("resolved_at") @db.Timestamptz(3)
+  /// When the alert's email to `app_settings.alert_email` was accepted (jobs/billing-alert-email.ts); null: not sent.
+  emailedAt      DateTime? @map("emailed_at") @db.Timestamptz(3)
+  /// Why that email did not go (`not_set_up`, `no_emails`, …), shown on /dashboard Billing; null once it went.
+  emailProblem   String?   @map("email_problem") @db.VarChar(32)
 
   @@index([resolvedAt, id(sort: Desc)])
   @@map("billing_alerts")
@@ -1425,7 +1429,9 @@ model AppSettings {
   maintenanceMessage String   @default("") @map("maintenance_message") @db.VarChar(300)
   /// The brand colour the admin chose, `#rrggbb` (CHECK in the migration); null = the default green.
   brandColor         String?  @map("brand_color") @db.VarChar(7)
-  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// REQ-8: where billing alerts are emailed (saved on /dashboard Billing, `site:billing:manage`). Never cached or logged.
+  alertEmail         String?  @map("alert_email") @db.VarChar(254)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("app_settings")
 }
@@ -1675,6 +1681,22 @@ model EmailSuppression {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@map("email_suppressions")
+}
+
+/// DATA-7: append-only list of account erasures and suppression-list changes, filled by triggers (migration
+/// 20261203220000_restore_ledger), so they can be put back after the database is restored from a backup
+/// (src/server/restore-ledger.ts, docs/product/RUNBOOK.md §3e). `erased`: user_id + user_created_at (both must match on
+/// replay); `suppressed`: email_hash + reason; `unsuppressed`: email_hash. No FK: an entry outlives its user row.
+model RestoreLedger {
+  id            BigInt    @id @default(autoincrement())
+  kind          String    @db.VarChar(16)
+  userId        Int?      @map("user_id")
+  userCreatedAt DateTime? @map("user_created_at") @db.Timestamp(3)
+  emailHash     String?   @map("email_hash") @db.VarChar(64)
+  reason        String?   @db.VarChar(16)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("restore_ledger")
 }
 
 /// OPS-3: named random keys the app makes on first use and keeps (src/server/email-key.ts): the key of the

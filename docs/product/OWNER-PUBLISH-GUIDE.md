@@ -44,7 +44,7 @@ Full text and recommended answers are in `owner-actions.md`. The numbers below a
 
 Do these in order. Tick each one.
 
-1. **Take a snapshot (backup) of the live database.** There is no undo script for the database changes. The snapshot is your undo.
+1. **Take a snapshot (backup) of the live database.** There is no undo script for the database changes. The snapshot is your undo. If you ever restore it, first download the ledger in `/dashboard/users` ("After a restore") and apply it right after the restore, or people who deleted their account or unsubscribed since the snapshot come back (`RUNBOOK.md` §3e).
 2. **Count the rows in the live `jobs` table** (for example in Prisma Studio). Publish deletes this table for good (`20261103083657_drop_job_board`, the old template job board). If it holds real jobs, export them first. If it is empty or only template samples, nothing is lost.
 3. **Count workspaces with no members at all**, and leftover rows of deleted users. One migration (`20261103130000_account_deletion_cleanup`) deletes every workspace with zero members, archived ones too, with everything in them. Their files are deleted later and cannot be brought back. Expect 0 or a few. If the number surprises you, stop and ask.
 4. **Check the work is committed.** Lanefold is committed (166 commits on 2026-11-30). Make sure `git status` is clean and that every folder in `prisma/migrations/` is committed together with `prisma/schema.prisma`: an uncommitted migration folder does not ship. Note the commit you publish: it is what you roll back to.

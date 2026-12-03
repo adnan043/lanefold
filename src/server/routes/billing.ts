@@ -2,7 +2,7 @@ import {Hono} from 'hono';
 import {validator} from 'hono/validator';
 
 import type {PrismaClient} from '../../generated/prisma/client';
-import {audit} from '../../platform/auth';
+import {audit, normalizeEmail} from '../../platform/auth';
 import {sha256Hex} from '../../platform/auth/encoding';
 import {cache} from '../../platform/cache';
 import {config} from '../../platform/config';
@@ -49,6 +49,8 @@ import {BILLING_ALERT_KINDS} from '../billing-alerts';
  *                                                    periods too (each clock moves by the difference, MAP-13)
  *   GET  /site-api/billing/alerts                    open billing alerts (REQ-8: money events that need a person)
  *   POST /site-api/billing/alerts/:id/resolve        mark one resolved (404 when there is no such open alert)
+ *   GET  /site-api/billing/alert-email               the address new billing alerts are emailed to ('' = none)
+ *   PUT  /site-api/billing/alert-email               {email} ('' stops the emails); the address is never logged or cached
  * `site:plans:manage` (/dashboard Plan limits):
  *   GET   /site-api/billing/plans                    every plan's limits
  *   PATCH /site-api/billing/plans/:plan              {maxMembers, maxBoards, maxFileMb, flowRunsPerMonth, auditLog} (null = unlimited)
@@ -121,6 +123,16 @@ const settingsBody = validator('json', (value, c) => {
   const days = intField(body?.graceDays, 0, 365);
   if (!days.ok) return invalid(c, {graceDays: days.error});
   return {billingMode: mode as BillingMode, graceDays: days.value};
+});
+
+/** REQ-8: the address billing alerts go to. '' = none. Never echoed in an error, never logged. */
+const alertEmailBody = validator('json', (value, c) => {
+  const raw = objectOf(value)?.email;
+  if (typeof raw !== 'string' || raw.length > 254) return invalid(c, {email: {code: 'invalid', message: 'Enter an email address, or leave it empty.'}});
+  if (raw.trim() === '') return {email: null};
+  const email = normalizeEmail(raw);
+  if (!email) return invalid(c, {email: {code: 'invalid', message: 'Enter a valid email address, like name@example.com.'}});
+  return {email};
 });
 
 const planBody = validator('json', (value, c) => {
@@ -397,7 +409,18 @@ export const billingRoutes = new Hono()
       where: {resolvedAt: null},
       orderBy: {id: 'desc'},
       take: ALERTS_PAGE + 1,
-      select: {id: true, kind: true, workspaceId: true, subscriptionId: true, checkoutId: true, priceKey: true, createdAt: true, lastSeenAt: true},
+      select: {
+        id: true,
+        kind: true,
+        workspaceId: true,
+        subscriptionId: true,
+        checkoutId: true,
+        priceKey: true,
+        createdAt: true,
+        lastSeenAt: true,
+        emailedAt: true,
+        emailProblem: true,
+      },
     });
     c.header('Cache-Control', 'private, no-store');
     return c.json({
@@ -410,6 +433,8 @@ export const billingRoutes = new Hono()
         priceKey: row.priceKey,
         createdAt: row.createdAt.toISOString(),
         lastSeenAt: row.lastSeenAt.toISOString(),
+        emailedAt: row.emailedAt?.toISOString() ?? null,
+        emailProblem: row.emailProblem,
       })),
       more: rows.length > ALERTS_PAGE,
     });
@@ -424,6 +449,24 @@ export const billingRoutes = new Hono()
     if (!count) return c.json(problem('not_found', 'No such open alert.'), 404);
     await audit(db, {actorUserId: c.var.viewer.id, action: 'billing.alert_resolved', target: ['billing_alert', id], meta: {}});
     return c.json({id, resolved: true});
+  })
+
+  // ---- site owners: where billing alerts are emailed (REQ-8 follow-up) ------------------------------
+  .get('/billing/alert-email', withViewer, requireAuth, requirePermission(PERMISSIONS.BILLING_MANAGE), withDb, async c => {
+    const row = await c.var.db.appSettings.findUnique({where: {id: 1}, select: {alertEmail: true}});
+    c.header('Cache-Control', 'private, no-store');
+    return c.json({email: row?.alertEmail ?? ''});
+  })
+
+  .put('/billing/alert-email', alertEmailBody, withViewer, requireAuth, requirePermission(PERMISSIONS.BILLING_MANAGE), withDb, async c => {
+    const {email} = c.req.valid('json');
+    const db = c.var.db;
+    // Not in getAppSettings (that one is cached and read for every visitor): nothing to invalidate.
+    await db.appSettings.upsert({where: {id: 1}, create: {id: 1, alertEmail: email}, update: {alertEmail: email}, select: {id: true}});
+    // Whether one is set, never the address itself.
+    await audit(db, {actorUserId: c.var.viewer.id, action: 'billing.alert_email_changed', target: ['app_settings', 1], meta: {set: email !== null}});
+    c.header('Cache-Control', 'private, no-store');
+    return c.json({email: email ?? ''});
   })
 
   // ---- site owners: plan limits --------------------------------------------------------------------

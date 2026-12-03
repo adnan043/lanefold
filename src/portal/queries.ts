@@ -173,12 +173,22 @@ export type BillingAlert = {
   priceKey: string | null;
   createdAt: string;
   lastSeenAt: string;
+  /** When its email went to the saved address (null: not sent). */
+  emailedAt: string | null;
+  /** Why the email did not go (`not_set_up`, `no_emails`, …), or null. */
+  emailProblem: string | null;
 };
 
 /** `/dashboard/billing`: the open billing alerts (site:billing:manage). */
 export const billingAlertsQuery = queryOptions({
   queryKey: ['billing', 'alerts'],
   queryFn: () => read<{alerts: BillingAlert[]; more: boolean}>(api.billing.alerts.$get()),
+});
+
+/** `/dashboard/billing`: where new billing alerts are emailed ('' = nowhere). site:billing:manage. */
+export const billingAlertEmailQuery = queryOptions({
+  queryKey: ['billing', 'alert-email'],
+  queryFn: () => read<{email: string}>(api.billing['alert-email'].$get()),
 });
 
 /** `/dashboard/plans`: every plan's limits. */

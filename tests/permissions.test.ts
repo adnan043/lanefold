@@ -33,6 +33,7 @@ describe('the permission catalogue', () => {
         'manageUsers',
         'readAudit',
         'readWorkspaces',
+        'restoreData',
         'shareBoards',
         'updateUsers',
       ].sort()
@@ -50,6 +51,7 @@ describe('the permission catalogue', () => {
         'site:billing:manage',
         'site:maintenance:manage',
         'site:plans:manage',
+        'site:restore:manage',
         'site:role:*',
         'site:role:read',
         'site:role:update',
@@ -78,6 +80,7 @@ describe('the permission catalogue', () => {
       managePlans: false,
       readWorkspaces: false,
       manageMaintenance: false,
+      restoreData: false,
       shareBoards: false,
       manageFlows: false,
     } satisfies Abilities);

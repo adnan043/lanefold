@@ -10,6 +10,7 @@ import type {AdminUser} from '../../lib/types';
 import {api, read} from '../api';
 import {rolesQuery, usersQuery} from '../queries';
 import {ago, useMe, when} from '../shared';
+import {RestoreLedgerCard} from './restore-ledger';
 import {
   Badge,
   Button,
@@ -350,6 +351,7 @@ export function Users() {
           }}
         />
       )}
+      {abilities?.restoreData && <RestoreLedgerCard />}
     </div>
   );
 }

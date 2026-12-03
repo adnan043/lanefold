@@ -10,6 +10,7 @@ import {runMorningDigest} from './jobs/morning-digest';
 import {runStaleCards} from './jobs/stale-cards';
 import {runInviteEmails} from './jobs/invite-email';
 import {runAccessApprovedEmail} from './jobs/access-request-email';
+import {runBillingAlertEmail} from './jobs/billing-alert-email';
 import {runRecurringCards} from './jobs/recurring-cards';
 
 /**
@@ -38,6 +39,12 @@ export const background = defineBackground({
     const db = getDb();
     if (!db) throw new Error('The Site Database is off; trying again later.');
     await runAccessApprovedEmail(db, data);
+  },
+  // REQ-8 follow-up: one email per new billing alert, to the address saved on /dashboard Billing.
+  'billing-alert-emails': async data => {
+    const db = getDb();
+    if (!db) throw new Error('The Site Database is off; trying again later.');
+    await runBillingAlertEmail(db, data);
   },
   'notification-emails': async (_data, job) => {
     const db = getDb();

@@ -3366,6 +3366,14 @@
   padding: 1rem 1.25rem 1.25rem;
 }
 
+/* REQ-8: the alert address form under the alerts list. */
+.screen-billing .billing-alert-email {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+  max-width: 32rem;
+}
+
 .screen-billing .billing-list {
   margin: 0;
   padding: 0;
