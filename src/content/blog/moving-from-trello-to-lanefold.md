@@ -27,7 +27,7 @@ Lanefold can import a board from a Trello export file. In Trello, open the board
 - Lists become lanes. Cards, labels, checklists and comments come with them. Attachments arrive as links, and comments are written under your name with the original author mentioned in the text.
 - Large boards are sent in small batches, and running an import again does not create duplicates.
 
-Only Trello's JSON export is supported. Check the result on a real board before you rely on it. To take a board out of Lanefold, use its Export menu to download JSON or CSV.
+Only Trello's JSON export is supported. Check the result on a real board before you rely on it. To take a board out of Lanefold, open its Board settings and use Export board to download JSON or CSV.
 
 ## A low-risk way to switch
 

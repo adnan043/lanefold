@@ -191,7 +191,6 @@ const TABLE: Row[] = [
   row('PATCH /labels/:id', 'resource', {path: r => `/labels/${r.label}`, body: () => ({name: 'x'}), min: 'member', priv: true}),
   row('DELETE /labels/:id', 'resource', {path: r => `/labels/${r.label}`, min: 'member', priv: true}),
   // ---- card-fields.ts: custom fields and copy ----------------------------------------------
-  row('GET /boards/:id/field-values', 'resource', {path: r => `/boards/${r.board}/field-values`, priv: true}),
   row('POST /boards/:id/fields', 'resource', {path: r => `/boards/${r.board}/fields`, body: () => ({name: 'ZQXF', type: 'text'}), min: 'member', priv: true}),
   row('PUT /boards/:id/fields/order', 'resource', {path: r => `/boards/${r.board}/fields/order`, body: r => ({ids: [Number(r.field)]}), min: 'member', priv: true}),
   row('PATCH /fields/:id', 'resource', {path: r => `/fields/${r.field}`, body: () => ({name: 'ZQXF2'}), min: 'member', priv: true}),
@@ -406,6 +405,7 @@ const TABLE: Row[] = [
   row('PATCH /morning-digest', 'self', {path: () => '/morning-digest', body: () => ({hour: null})}),
   // ---- audit fixes 2026-11-30 --------------------------------------------------------------
   row('GET /account/export', 'self'),
+  row('GET /account/export/more', 'self', {path: () => '/account/export/more?list=comments&before=2147483647', note: 'PRIV-1: the next page of one of your own lists'}),
   row('GET /email/unsubscribe', 'public', {path: () => '/email/unsubscribe?t=x_not_a_token', note: 'the signed token is the capability; a bad one answers 404'}),
   row('POST /email/unsubscribe', 'public', {path: () => '/email/unsubscribe?t=x_not_a_token', note: 'one-click (RFC 8058), no sign-in; a bad token answers 404'}),
   row('POST /email/resend-webhook', 'public', {path: () => '/email/resend-webhook', note: 'server to server, Svix-signed with an owner secret; 404 without the secret, 401 for a bad signature'}),

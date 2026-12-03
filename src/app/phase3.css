@@ -96,17 +96,9 @@ a.lf-day-main:focus-visible {
   }
 }
 
-/* Shortcuts, onboarding steps, setup checklist, starter templates. */
+/* Shortcuts, onboarding steps, starter templates. */
 .lf-steps { margin: 0 0 0.75rem; color: var(--muted); font-size: 0.875rem; }
 .lf-step-title { margin: 0; font-size: 1.0625rem; }
-.lf-setup-count { margin: 0 0 0.5rem; }
-.lf-setup-list { list-style: none; margin: 0.75rem 0 0; padding: 0; display: grid; gap: 0.25rem; }
-.lf-setup-row { display: flex; align-items: center; gap: 0.625rem; min-height: 2.25rem; }
-.lf-setup-row[data-done] { color: var(--muted); }
-.lf-setup-row[data-done] .lf-setup-label { text-decoration: line-through; }
-.lf-setup-row[data-done] .icon { color: var(--success, var(--accent)); }
-.lf-setup-label { flex: 1; }
-.lf-setup-ring { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line-strong); flex: none; }
 .lf-templates { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
 .lf-templates-title { margin: 0 0 0.5rem; font-size: 0.8125rem; color: var(--muted); font-weight: 600; }
 .lf-templates-row { display: grid; gap: 0.5rem; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); }

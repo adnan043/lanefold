@@ -1,4 +1,4 @@
-import {readFileSync} from 'node:fs';
+import {readdirSync, readFileSync} from 'node:fs';
 
 import {describe, expect, it} from 'vitest';
 
@@ -44,5 +44,36 @@ describe('background handlers match background.json (OPS-7)', () => {
       NOTIFY_RETRY_LIST,
     ];
     for (const list of constants) expect(Object.keys(background.handlers)).toContain(list);
+  });
+
+  it('the owner docs name every list, with the right count (OPS-7)', () => {
+    const lists = Object.keys(manifest.lists);
+    const schedules = Object.keys(manifest.schedules).length;
+    const doc = (path: string) => readFileSync(new URL(`../docs/product/${path}`, import.meta.url), 'utf8');
+    const runbook = doc('RUNBOOK.md');
+    const jobs = runbook.slice(runbook.indexOf('## 8. Background jobs'), runbook.indexOf('## 8b.'));
+    for (const list of lists) expect(jobs, `RUNBOOK §8 names ${list}`).toContain(`\`${list}\``);
+    const guide = doc('OWNER-PUBLISH-GUIDE.md');
+    for (const list of lists) expect(guide, `OWNER-PUBLISH-GUIDE names ${list}`).toContain(`\`${list}\``);
+    for (const path of ['RUNBOOK.md', 'OWNER-PUBLISH-GUIDE.md', 'ARCHITECTURE.md', 'STATUS.md']) {
+      const counts = [...doc(path).matchAll(/\b(\d+) lists\b/g)].map(m => Number(m[1]));
+      expect(counts.length, `${path} says how many lists`).toBeGreaterThan(0);
+      expect(counts.every(n => n === lists.length), `${path}: ${counts.join(', ')} lists, background.json has ${lists.length}`).toBe(true);
+    }
+    expect(jobs).toContain(`${schedules} of them scheduled`);
+  });
+
+  it('the owner docs name every owner secret the server reads (PRIV-6)', () => {
+    const dir = new URL('../src/server/', import.meta.url);
+    const files = readdirSync(dir, {recursive: true, encoding: 'utf8'}).filter(f => f.endsWith('.ts'));
+    const names = new Set(files.flatMap(f => [...readFileSync(new URL(f, dir), 'utf8').matchAll(/ownerSecret\('([A-Z0-9_]+)'\)/g)].map(m => m[1]!)));
+    expect(names.has('RESEND_WEBHOOK_SECRET')).toBe(true);
+    const ownerActions = readFileSync(new URL('../docs/product/owner-actions.md', import.meta.url), 'utf8');
+    const runbook = readFileSync(new URL('../docs/product/RUNBOOK.md', import.meta.url), 'utf8');
+    for (const name of names) {
+      expect(ownerActions, `owner-actions.md names ${name}`).toContain(`\`${name}\``);
+      expect(runbook, `RUNBOOK §3b names ${name}`).toContain(`owner secret \`${name}\``);
+    }
+    expect(ownerActions).toMatch(/DMARC/);
   });
 });
