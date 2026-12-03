@@ -1,4 +1,5 @@
 import type {Context} from 'hono';
+import {createMiddleware} from 'hono/factory';
 
 import {problem} from '../platform/guards';
 
@@ -33,6 +34,28 @@ export function objectOf(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
 
+/** `application/json` or a `+json` type, with any parameters (the media types Hono's json validator reads). */
+const JSON_TYPE = /^application\/([\w.-]+\+)?json$/i;
+
+/**
+ * Every Site API body is JSON (API-3). Hono's json validator hands `{}` to a route for a body of any other type
+ * (text/plain, a form, none), and a route with defaults would then act on it (rotate an invite link, move a lane to the
+ * start). A write that carries a body that is not JSON is refused with 415 here, before any validator runs. A write
+ * with an empty body (`POST /…/archive`) passes, as before.
+ */
+export const jsonBodies = createMiddleware(async (c, next) => {
+  const method = c.req.method;
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return next();
+  const type = (c.req.header('content-type') ?? '').split(';')[0]!.trim();
+  if (JSON_TYPE.test(type)) return next();
+  if (c.req.raw.body === null) return next();
+  // No length (HTTP/2, a stream): read it to know. Mounted after `bodyLimit`, so this read is bounded; Hono keeps it.
+  const length = c.req.header('content-length');
+  const hasBody = length !== undefined ? length !== '0' : (await c.req.text()).length > 0;
+  if (!hasBody) return next();
+  return c.json(problem('unsupported_media_type', 'Send the request body as JSON (Content-Type: application/json).'), 415);
+});
+
 /** A positive safe integer from a path or query value, else undefined. */
 export function idOf(value: unknown): number | undefined {
   if (typeof value !== 'string' || !/^\d{1,10}$/.test(value)) return undefined;
@@ -50,7 +73,19 @@ const UNSTORABLE = /\u0000|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF
 /** True when the text holds a character the database cannot store (see UNSTORABLE). */
 export const hasUnstorableChars = (text: string): boolean => UNSTORABLE.test(text);
 
-const UNSTORABLE_ERROR: FieldError = {code: 'invalid', message: 'Remove the invisible or broken characters and try again.'};
+// eslint-disable-next-line no-control-regex
+const UNSTORABLE_ALL = new RegExp(UNSTORABLE.source, 'g');
+
+/**
+ * A search box's `?q=`: trimmed, at most `max` characters, with what the database cannot read taken out (a NUL made
+ * the people pickers answer 500, API-5). Nothing that matches is not an error: the search finds less.
+ */
+export function queryText(value: unknown, max: number): string {
+  return typeof value === 'string' ? value.trim().slice(0, max).replace(UNSTORABLE_ALL, '').trim() : '';
+}
+
+export const UNSTORABLE_MESSAGE = 'Remove the invisible or broken characters and try again.';
+const UNSTORABLE_ERROR: FieldError = {code: 'invalid', message: UNSTORABLE_MESSAGE};
 
 /** A trimmed string within [min, max] characters, or an error. */
 export function textField(value: unknown, min: number, max: number): {ok: true; value: string} | {ok: false; error: FieldError} {

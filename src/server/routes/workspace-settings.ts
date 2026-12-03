@@ -71,7 +71,8 @@ const archiveBody = validator('json', (value, c) => {
 });
 
 const prefsBody = validator('json', (value, c) => {
-  const body = objectOf(value) ?? {};
+  const body = objectOf(value);
+  if (!body) return invalid(c, {});
   const errors: Record<string, FieldError> = {};
   const out: {locale?: string; themeMode?: string; density?: string; fontScale?: number; radius?: string; reduceMotion?: boolean} = {};
   if (body.locale !== undefined) {

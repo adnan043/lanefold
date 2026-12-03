@@ -2,7 +2,7 @@ import {Hono} from 'hono';
 import {validator} from 'hono/validator';
 
 import {requireAuth, withDb, withViewer} from '../../platform/guards';
-import {idOf, likeEscape} from '../validation';
+import {idOf, likeEscape, queryText} from '../validation';
 import {boardAccess, isWorkspaceRole, notFound, resolveBoardRole, type BoardRole} from '../workspaces';
 import {noStore} from './boards';
 
@@ -23,7 +23,7 @@ import {noStore} from './boards';
 const PAGE = 200;
 
 const peopleQuery = validator('query', value => ({
-  q: typeof value.q === 'string' ? value.q.trim().slice(0, 80) : '',
+  q: queryText(value.q, 80),
 }));
 
 export const boardPeopleRoutes = new Hono().get('/boards/:id/people', peopleQuery, withViewer, requireAuth, withDb, noStore, async c => {

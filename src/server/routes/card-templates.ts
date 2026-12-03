@@ -100,7 +100,8 @@ export function parsePayload(value: unknown, {stored = false}: {stored?: boolean
 const nameOf = (value: unknown) => textField(value, 1, TEMPLATE_LIMITS.name);
 
 const createBody = validator('json', (value, c) => {
-  const v = objectOf(value) ?? {};
+  const v = objectOf(value);
+  if (!v) return invalid(c, {});
   const name = nameOf(v.name);
   const payload = parsePayload(v.payload);
   const errors: Record<string, FieldError> = {};

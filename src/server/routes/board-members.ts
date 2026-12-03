@@ -13,7 +13,7 @@ import {mailConfigured} from '../mail/send';
 import {inviteLink, renderInviteEmail} from '../mail/templates';
 import {notify} from '../notifications';
 import {lockNamed, softLimited} from '../soft-limit';
-import {idOf, invalid, likeEscape, objectOf} from '../validation';
+import {idOf, invalid, likeEscape, objectOf, queryText} from '../validation';
 import {guestRole, isWorkspaceRole, notFound, resolveBoardRole, type BoardAccess, type BoardRole} from '../workspaces';
 import {boardFor, bumpRev, noStore, refused} from './boards';
 import {createdRecently, emailLimited, inviteCapFor, inviteCapProblem, inviteEmailHash, lockInviteCap, lockInviteEmail, newToken} from './members';
@@ -82,7 +82,8 @@ const roleBody = validator('json', (value, c) => {
 });
 
 const inviteBody = validator('json', (value, c) => {
-  const body = objectOf(value) ?? {};
+  const body = objectOf(value);
+  if (!body) return invalid(c, {});
   const errors: Record<string, {code: string; message: string}> = {};
   const email = normalizeEmail(body.email);
   if (!email) errors.email = {code: 'invalid', message: 'Enter a valid email address.'};
@@ -102,7 +103,8 @@ const linkBody = validator('json', (value, c) => {
 });
 
 const sharingBody = validator('json', (value, c) => {
-  const body = objectOf(value) ?? {};
+  const body = objectOf(value);
+  if (!body) return invalid(c, {});
   const out: {memberInvites?: 'admins' | 'members'; selfJoin?: boolean} = {};
   if (body.memberInvites !== undefined) {
     if (body.memberInvites !== 'admins' && body.memberInvites !== 'members') {
@@ -119,7 +121,7 @@ const sharingBody = validator('json', (value, c) => {
 });
 
 const candidatesQuery = validator('query', value => ({
-  q: typeof value.q === 'string' ? value.q.trim().slice(0, 80) : '',
+  q: queryText(value.q, 80),
 }));
 
 const asSeat = (role: string | null): BoardRole | null => (role === 'admin' || role === 'member' || role === 'viewer' ? role : null);

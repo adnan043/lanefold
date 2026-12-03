@@ -31,7 +31,8 @@ const BAD_IMAGE = {code: 'bg_image_invalid', message: 'Pick a PNG, JPEG, WebP, G
 class WorkspaceGone extends Error {}
 
 const uploadBody = validator('json', (value, c) => {
-  const v = objectOf(value) ?? {};
+  const v = objectOf(value);
+  if (!v) return invalid(c, {});
   const name = textField(v.name, 1, 200);
   if (!name.ok) return invalid(c, {name: name.error});
   const contentType = typeof v.contentType === 'string' ? v.contentType.toLowerCase().slice(0, 127) : '';
