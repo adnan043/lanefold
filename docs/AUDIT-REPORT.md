@@ -4,6 +4,8 @@ Audit run 2026-12-03 at commit `5fde51e` (`main`, clean tree, template 0.10.28).
 
 Nothing in the app was changed. The only files written are this report, `docs/audit/brief.md`, the nine area files `docs/audit/areas/*.md`, `docs/audit/findings.json` and the evidence under `docs/audit/evidence/2026-12-03/`.
 
+**Where the evidence is.** The evidence (proof scripts, outputs, screenshots; 59 MB with the first audit's) is kept OUT of the repository, on the owner's computer at `~/lanefold-audit-evidence/` (same layout: every `docs/audit/evidence/…` path below is `~/lanefold-audit-evidence/…`). It was taken out because it pushed the repository over the store's 50 MB limit and held a `.sh` file the store refuses; `docs/audit/evidence/` is git-ignored.
+
 **Known context.** The owner's target is **20,000 people using the app at the same time**. It is read here as 20,000 concurrent signed-in users. The app is pre-launch: nothing is published and there is no live traffic. Numbers are labelled **measured** (run on this laptop) or **projected** (arithmetic to 20,000). No test touched the live site.
 
 ---
