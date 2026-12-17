@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 
-import {CHECKSUMS_PATH, checksum, HISTORIC, lintChecksums, lintMigrations, lintSql, MIGRATIONS_DIR, readMigrations, statements} from '../scripts/migration-lint.ts';
+import {CHECKSUMS_PATH, checksum, HISTORIC, lintChecksums, lintMigrations, lintSql, MIGRATIONS_DIR, readMigrations, statements, TEMPLATE} from '../scripts/migration-lint.ts';
 
 const rules = (sql: string, name = '20990101000000_x') => lintSql(name, sql, {}).map(p => p.rule);
 
@@ -15,6 +15,19 @@ describe('migration lint (DATA-8)', () => {
       expect(files.has(name), name).toBe(true);
       expect(lintSql(name, files.get(name)!, {}).length, `${name} no longer needs its HISTORIC entry`).toBeGreaterThan(0);
     }
+  });
+
+  it('exempts only the named template migrations, and still catches an edit to one once it is recorded', () => {
+    const files = readMigrations(MIGRATIONS_DIR);
+    for (const name of Object.keys(TEMPLATE)) expect(files.has(name), name).toBe(true);
+    const sql = 'CREATE INDEX "t_x_idx" ON "t"("x");';
+    const late = {'20260103000000_c': checksum('SELECT 3;')};
+    const both = new Map([['20260102000000_b', sql], ['20260103000000_c', 'SELECT 3;']]);
+    expect(lintSql('20260102000000_b', sql, {}, {'20260102000000_b': 'why'})).toEqual([]);
+    expect(lintChecksums(both, late, {'20260102000000_b': 'why'})).toEqual([]);
+    expect(lintSql('20260102000000_b', sql, {}, {}).map(p => p.rule)).toEqual(['index-not-concurrent']);
+    expect(lintChecksums(both, late, {}).map(p => p.migration)).toEqual(['20260102000000_b']);
+    expect(lintChecksums(both, {...late, '20260102000000_b': checksum('SELECT 2;')}, {'20260102000000_b': 'why'}).map(p => p.migration)).toEqual(['20260102000000_b']);
   });
 
   it('refuses a plain index on an existing table', () => {

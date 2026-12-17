@@ -109,13 +109,15 @@ upgraded and can be older; when they differ, the current copy wins:
 | `security.md` | any route, form, query, HTML, outbound call, secret, log line; before "done" |
 | `review.md` | the END of every task that touched server code or data (the security + performance review, with its report) |
 | `performance.md` | any query, list, page, dependency, image, font, cache or loop |
-| `cache.md` | a read that runs on many requests (settings, hours, menus, categories, products, page text, totals), a slow page, or saving data a cached read shows |
+| `cache.md` | a read that runs on many requests (settings, menus, products, totals), a slow page, or saving data a cached read shows |
 | `upgrade.md` | this site's `template.json` is below the required version, or the owner asks to upgrade |
 | `database.md` | the schema, a migration, seed data, an index, a new model, how the database connection behaves |
 | `seo.md` | a new public page, a blog post or content collection, titles and descriptions, URLs, social cards, sitemap, robots.txt, RSS |
 | `site-api.md` | any server route or backend code |
+| `mobile-api.md` | a phone app: routes in `src/server/mobile/` (website code never imports them), sign-in |
+| `backend-only.md` | `site-mode.json` (no website): read first |
 | `background-jobs.md` | anything that happens later, on a schedule, with retries: reminders, follow-ups, summaries, cleanups |
-| `files.md` | anything that stores a file a person picks (photos, documents, attachments, avatars, audio) or shows one back; a file or video the OWNER uploaded ("use my hero photo"): find it with `npm run platform -- files search`, ask which when there are two |
+| `files.md` | anything that stores a file a person picks (photos, documents, attachments, avatars, audio) or shows one back; a file or video the OWNER uploaded: find it with `npm run platform -- files search`, ask which when there are two |
 | `video.md` | any video people watch in the app: lessons, courses, a video library, members' or product videos (upload, play, who may watch) |
 | `email.md` | any email the app itself sends: a receipt, a confirmation, a reminder, a notice, a newsletter (who may be emailed, consent, retries, what to do when it isn't sent) |
 | `meetings.md` | any live session: a meeting, class, coaching call, webinar or live event, or a booking that ends in a call (schedule, go live, who may join, recordings) |

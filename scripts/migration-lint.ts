@@ -10,6 +10,8 @@
  *   applied-edited        a migration listed in prisma/migration-checksums.json (already applied somewhere) was edited,
  *                         or a new one was inserted BEFORE the newest listed one (it would run out of order).
  *
+ * A migration that arrives with a template upgrade is the template's file, never edited or renamed here: see TEMPLATE.
+ *
  * Pure functions (tests/migration-lint.test.ts) plus a CLI:
  *   node scripts/migration-lint.ts            lint prisma/migrations, exit 1 on a problem
  *   node scripts/migration-lint.ts --record   then add the checksums of the migrations not listed yet (after a publish)
@@ -54,6 +56,18 @@ export const HISTORIC: Record<string, string> = {
   '20261120090000_inbox_per_workspace': PRE_LAUNCH,
   '20261130100000_account_deletion_solo_workspaces': PRE_LAUNCH,
   '20261201100000_server_wave2': PRE_LAUNCH,
+};
+
+/**
+ * Migrations the TEMPLATE ships (docs/agent/upgrade.md: "The new migration folders arrive with the upgrade. Never edit
+ * them"; tests/upgrade.test.ts pins their paths). Their date is the template release's, so one can sort before this
+ * app's newest applied migration, and their SQL is not ours to change. List one here only after checking that no later
+ * migration of this app depends on the order, and say why its locks are acceptable. Once applied, its checksum is
+ * recorded like any other.
+ */
+export const TEMPLATE: Record<string, string> = {
+  '20261130120000_app_device_tokens':
+    'template 0.10.34: one nullable column (no rewrite) and one index on refresh_tokens, which the session sweep keeps small; no later migration touches that table',
 };
 
 const ALLOW_SMALL = /--\s*migration-lint:\s*small-table\b/i;
@@ -127,7 +141,12 @@ const CONCURRENT = /^(?:CREATE (?:UNIQUE )?INDEX|DROP INDEX|REINDEX(?: \w+)?) CO
 const TRANSACTION = /^(?:BEGIN|START TRANSACTION|COMMIT|END|ROLLBACK)\b/i;
 
 /** The index and transaction rules for one migration file. */
-export function lintSql(migration: string, text: string, historic: Record<string, string> = HISTORIC): Problem[] {
+export function lintSql(
+  migration: string,
+  text: string,
+  historic: Record<string, string> = HISTORIC,
+  template: Record<string, string> = TEMPLATE
+): Problem[] {
   const problems: Problem[] = [];
   const list = statements(text);
   const created = new Set<string>();
@@ -145,7 +164,7 @@ export function lintSql(migration: string, text: string, historic: Record<string
     const index = CREATE_INDEX.exec(s.sql);
     if (!index || index[1]) continue;
     const on = unquote(index[2]!);
-    if (created.has(on) || ALLOW_SMALL.test(s.comments) || migration in historic) continue;
+    if (created.has(on) || ALLOW_SMALL.test(s.comments) || migration in historic || migration in template) continue;
     problems.push({
       migration,
       rule: 'index-not-concurrent',
@@ -158,7 +177,7 @@ export function lintSql(migration: string, text: string, historic: Record<string
 export const checksum = (text: string) => createHash('sha256').update(text).digest('hex');
 
 /** Edited applied migrations, and new ones placed before the newest applied one. `files`: name → SQL, in name order. */
-export function lintChecksums(files: Map<string, string>, recorded: Record<string, string>): Problem[] {
+export function lintChecksums(files: Map<string, string>, recorded: Record<string, string>, template: Record<string, string> = TEMPLATE): Problem[] {
   const problems: Problem[] = [];
   const names = [...files.keys()].sort();
   const newest = Object.keys(recorded).sort().at(-1) ?? '';
@@ -168,7 +187,7 @@ export function lintChecksums(files: Map<string, string>, recorded: Record<strin
     else if (checksum(text) !== sum) problems.push({migration: name, rule: 'applied-edited', message: 'This applied migration was edited: put it back (`git checkout`) and write a NEW migration for the change.'});
   }
   for (const name of names) {
-    if (!(name in recorded) && name < newest) {
+    if (!(name in recorded) && !(name in template) && name < newest) {
       problems.push({migration: name, rule: 'applied-edited', message: `This new migration sorts before the applied ${newest}: give it a later timestamp.`});
     }
   }

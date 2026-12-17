@@ -4,6 +4,49 @@ Template releases. `npm run platform -- check` says when a newer one is out;
 `npm run platform -- upgrade` applies it (see `scripts/platform.mjs`).
 Managed by the template: replaced on upgrade.
 
+## 0.10.36
+Optional upgrade. The AI no longer hides Buy buttons in test mode. `ready` from the catalogue is the only thing
+that shows or hides a Buy or Subscribe button; a live site the owner keeps in test mode still sells, with test
+cards and `<TestModeBadge />`. A site whose code showed buttons only when `mode === 'live'` showed "Coming soon"
+instead, so nobody could try a test purchase. `docs/agent/payments.md` (sandbox, step 1, "Never") and
+`docs/agent/review.md` (a check for `mode` gates). No code changes.
+
+## 0.10.35
+Optional upgrade. The admin of a backend-only app (`site-mode.json`) is about the app, not a website:
+- With `backendOnly` the dashboard leaves out the Jobs screen and its overview tile, setup step and "Post a job"
+  button, and every "View the website" / "Back to the website" link (sidebar, account menu, sign-in prompt). The
+  sign-in pages show no site menu, footer links, feed or sitemap, and their brand goes to `/dashboard`; the error
+  and not-found pages go back to the dashboard, and a deleted account lands on the sign-in page
+  (`src/portal/routes.tsx`, `src/portal/screens/overview.tsx`, `src/portal/screens/account.tsx`,
+  `src/pages/dashboard/[...path].astro`, `src/layouts/Base.astro`, `src/pages/500.astro`,
+  `src/components/NotFound.astro`). Websites are unchanged.
+- The overview no longer greets the owner by the placeholder name "Site owner" ("Welcome back, Site"); it says
+  "Welcome back" until they set their own name.
+- `docs/agent/backend-only.md`: "The admin is about this app", with the steps for a project whose admin still shows them.
+- Steps for an existing site: `docs/agent/upgrade.md`, "Coming from below 0.10.35".
+
+## 0.10.34
+Optional upgrade. A phone app on this backend. Upgrading to it or later needs the `refresh_tokens.device_id_hash` schema line and migration on every site (`upgrade.md`), phone app or not:
+- Sign-in for a phone app (`src/platform/auth/token.ts`, `token-client.ts`, `bearer.ts`): `POST /site-api/auth/token` and
+  its two-step, code, sign-up, refresh and revoke calls answer a short-lived access token and a refresh token bound to the
+  app install (`X-Device-Id`, required with every bearer token). Every guard reads `Authorization: Bearer`; a token
+  never makes the owner. An app whose refresh answer was lost (a timeout, the app closed mid-refresh) gets new tokens
+  by sending the same refresh token again within 2 minutes, instead of being signed out. `POST
+  /site-api/auth/change-password` from an app answers the install's new tokens (cookies only for a browser). New column
+  `refresh_tokens.device_id_hash` (migration `20261130120000_app_device_tokens`).
+- The phone app's own routes, separate from the website's and versioned by the app's API version:
+  `/site-api/mobile/v1/*` in `src/server/mobile/v1/` (an example `status` and `me`), mounted once in
+  `src/server/app.ts`; `src/platform/mobile-api.ts` (new): `mobileVersion`, `mobileVersions` and `c.var.appClient`
+  (`X-App-Version`, `X-App-Platform`). Contract per version: `docs/api-contract-mobile-v1.md`.
+- Backend-only mode (`site-mode.json`, `src/platform/backend-only*.ts`): no public pages, only the API and the admin.
+- `docs/agent/mobile-api.md` (new): the folder, versions, one-way reuse (mobile code imports only the
+  platform's helpers, `src/lib/`, `src/server/services/` and the Prisma client, never the website's routes; the website
+  never imports the app's), who changes what, app sign-in. `docs/agent/backend-only.md` (new). `AGENTS.md`: one line points to them.
+- Tests: `tests/integration/app-token.test.ts`, `tests/workerd-token.test.ts`, `tests/mobile/v1.test.ts`,
+  `tests/mobile-boundary.test.ts` (the website never imports the app's routes, and the app's code
+  never imports what mounts or patches the website's), `tests/backend-only.test.ts`.
+- Steps for an existing site: `docs/agent/upgrade.md`, "Coming from below 0.10.34".
+
 ## 0.10.33
 **Required upgrade.** Packages with known security problems:
 - `package.json`: `"overrides": { "ws": "^8.23.0" }` (was 8.21.0 and 8.22.0: a high-severity memory exhaustion,
