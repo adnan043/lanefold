@@ -471,6 +471,18 @@ const TABLE: Row[] = [
   row('POST /auth/forgot-password', 'platform'),
   row('POST /auth/reset-password', 'platform'),
   row('POST /auth/change-password', 'platform'),
+  // A phone app's sign-in (src/platform/auth/token.ts, tested in app-token.test.ts): no device id, no tokens.
+  row('POST /auth/token', 'platform', {signedOut: [400]}),
+  row('POST /auth/token/two-factor', 'platform', {signedOut: [400]}),
+  row('POST /auth/token/code', 'platform', {note: 'as POST /auth/code: the answer never says whether the address has an account'}),
+  row('POST /auth/token/code/verify', 'platform', {signedOut: [400]}),
+  row('POST /auth/token/register/verify', 'platform', {signedOut: [400]}),
+  row('POST /auth/token/refresh', 'platform', {signedOut: [401]}),
+  row('POST /auth/token/revoke', 'platform', {signedOut: [401]}),
+
+  // ---- /mobile/v1 (src/server/mobile/v1: the phone app's own routes; contract docs/api-contract-mobile-v1.md) ----
+  row('GET /mobile/v1/status', 'public', {path: () => '/mobile/v1/status', note: 'echoes only what the app said about itself in its headers'}),
+  row('GET /mobile/v1/me', 'self'),
 ];
 
 /* ------------------------------------------------------------------------------- meta-test */

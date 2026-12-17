@@ -152,6 +152,35 @@ Start with a clean git tree: commit what's there. Never stash: Publish ships the
    (`cp /tmp/site-template/AGENTS.md AGENTS.md`; this site's own rules at its end go back after it). Nothing in this
    site's own code changes. Code that builds one html per recipient for a list can move to one template send (`email.md`
    "Each person's own values") when the task touches it.
+   **Coming from below 0.10.34** (a phone app: its sign-in and its own routes). The upgrade brings `src/platform/auth/`
+   (managed: `token.ts`, `token-client.ts`, `bearer.ts` and the routes that use them), `src/platform/mobile-api.ts`,
+   `docs/agent/mobile-api.md` and the backend-only mode (`src/platform/backend-only*.ts`, `docs/agent/backend-only.md`,
+   the middleware's first line); these are left to you. The schema line, the migration and `tests/upgrade.test.ts` are
+   REQUIRED on every site, with or without a phone app: the new `src/platform/auth/` reads and writes
+   `deviceIdHash` on every sign-in and refresh, so without them nobody can sign in. The rest is for a phone app. Skip what's already there:
+   - `cp /tmp/site-template/tests/upgrade.test.ts tests/` (a site that added its own checks to it keeps them and adds the
+     `deviceIdHash` one).
+   - `prisma/schema.prisma`, model `RefreshToken`: after the `ipHash` line add
+     `deviceIdHash      String?   @map("device_id_hash") @db.Char(64)`, and after `@@index([familyId])` add `@@index([deviceIdHash])`.
+   - The migration: `mkdir -p prisma/migrations/20261130120000_app_device_tokens && cp /tmp/site-template/prisma/migrations/20261130120000_app_device_tokens/migration.sql prisma/migrations/20261130120000_app_device_tokens/`.
+   - The phone app's routes: no `src/server/mobile/` yet → `cp -R /tmp/site-template/src/server/mobile src/server/ && cp /tmp/site-template/docs/api-contract-mobile-v1.md docs/`.
+     Then in `src/server/app.ts` add `import {mobileRoutes} from './mobile';` and, after the last `.route(…)` line and before
+     `.notFound`, `.route('/mobile', mobileRoutes)`. A site that already serves a phone app from its own routes keeps them
+     working as they are; new app routes go in `src/server/mobile/v1/` (`mobile-api.md`).
+   - `src/middleware.ts` and `astro.config.mjs`, if this site changed them: bring in the template's `backendOnly` lines.
+   - The tests: `cp /tmp/site-template/tests/integration/app-token.test.ts tests/integration/ && cp /tmp/site-template/tests/workerd-token.test.ts /tmp/site-template/tests/mobile-boundary.test.ts /tmp/site-template/tests/backend-only.test.ts tests/ && mkdir -p tests/workerd tests/mobile && cp /tmp/site-template/tests/workerd/token-worker.ts tests/workerd/ && cp -n /tmp/site-template/tests/mobile/v1.test.ts tests/mobile/`.
+   Nothing else changes by itself: browsers keep signing in with cookies, and the website's routes stay as they are.
+   **Coming from below 0.10.35** (the admin of a backend-only app). Only `docs/agent/backend-only.md` is managed. The
+   files that changed are this site's own, so the upgrade leaves them: `src/portal/routes.tsx`,
+   `src/portal/screens/overview.tsx`, `src/portal/screens/account.tsx`, `src/pages/dashboard/[...path].astro`,
+   `src/layouts/Base.astro`, `src/pages/500.astro` and `src/components/NotFound.astro`.
+   - A project WITH `site-mode.json` (backend only): make those changes, as `backend-only.md` "The admin is about this app"
+     lists them, by hand: this site may have changed those files. Compare each with the template's
+     (`diff -u /tmp/site-template/<file> <file>`) and bring in every `backendOnly` part and its words. Then open the
+     dashboard in the Preview: no Jobs, no "website" links.
+   - Every project: in `src/portal/screens/overview.tsx`, greet nobody by the owner's placeholder name: the template's
+     `firstNameOf()` and `OWNER_PLACEHOLDER_NAME`, copied in.
+   - A website (no `site-mode.json`): nothing else. It looks and works as before.
 9. Check it:
    ```bash
    npm install
@@ -211,6 +240,8 @@ shared history merges once with `--allow-unrelated-histories`. No `upstream` and
 
 ## What each version fixed
 A site below a version has its problems, and these rules can't fix them for it:
+- below 0.10.35: a backend-only app's admin shows a Jobs screen and "website" links that answer 404 (`backend-only.md`);
+- below 0.10.34: a phone app can't sign in to it (no tokens) and has no routes of its own (`/site-api/mobile/v1`: `mobile-api.md`);
 - below 0.10.33: it ships packages with known security problems (`ws` and `cross-spawn`, through the build tools), and no
   template emails (one email with each person's own values, filled in and escaped by the platform) and no `previewEmail`;
 - below 0.10.32: no `realtime` check (it can't see whether live updates connect, or send a test event);

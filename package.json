@@ -1,6 +1,6 @@
 {
   "name": "site-app",
-  "version": "0.10.33",
+  "version": "0.10.36",
   "private": true,
   "type": "module",
   "engines": {

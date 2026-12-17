@@ -39,6 +39,7 @@ import {notificationRoutes} from './routes/notifications';
 import {savedFilterRoutes} from './routes/saved-filters';
 import {importExportRoutes} from './routes/import-export';
 import {searchRoutes} from './routes/search';
+import {mobileRoutes} from './mobile';
 import {siteRoutes} from './routes/site';
 import {boardShareRoutes} from './routes/board-share';
 import {boardStaleRoutes} from './routes/board-stale';
@@ -74,6 +75,7 @@ import {notFound} from './workspaces';
  *   GET  /site          the site's brand                        routes/site.ts
  *   *    /checkout/...  start and confirm a payment             routes/checkout.ts
  *   *    /memberships/... the member's memberships               routes/checkout.ts
+ *   *    /mobile/v1/...  the phone app's own API, by version      mobile/ (docs/agent/mobile-api.md)
  *
  * Add a feature as a new `routes/<name>.ts` and one `.route()` line below,
  * CHAINED so `AppType` carries every route to the typed client. Errors are
@@ -295,6 +297,8 @@ export const app = new Hono()
   .route('/', boardAccessRequestRoutes)
   .route('/', flowRoutes)
   .route('/', publicBoardRoutes)
+  // The phone app's own routes, one folder per API version (src/server/mobile/). Keep this line.
+  .route('/mobile', mobileRoutes)
 
   .notFound(noRoute)
   .onError((err, c) => {

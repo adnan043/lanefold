@@ -105,6 +105,10 @@ read of `users` (status must be `active`, `session_version` must match the token
   `src/platform/`, never log it. Rotating it signs everyone out and makes sealed authenticator
   secrets unreadable (those users sign in with a recovery code, or an admin switches it off).
 
+- A phone app signs in with the same accounts through `POST /site-api/auth/token` and sends
+  `Authorization: Bearer` (`mobile-api.md`): the same checks and limits, tokens bound to the app install, no cookies, and
+  never the owner. Every guard reads it; don't add another sign-in for an app.
+
 ## Passwords
 scrypt, N=2^14, r=8, p=5 (one of OWASP's settings), 16-byte salt per user, NFKC-normalized, stored as
 `scrypt$v1$16384$8$5$<salt>$<key>`. Don't change the algorithm or cost by hand: Workers refuse PBKDF2 above

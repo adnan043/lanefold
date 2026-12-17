@@ -55,6 +55,19 @@ const PLAN_TONES: Record<string, Tone> = {free: 'neutral', pro: 'brand', team: '
 const shortDate = (iso: string) =>
   new Intl.DateTimeFormat('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'}).format(new Date(`${iso}T00:00:00Z`));
 
+/**
+ * The name the owner's account gets when "View as admin" first makes it (`src/platform/auth/owner.ts`).
+ * It is a placeholder, not a name: "Good morning, Site" would read as a mistake.
+ */
+const OWNER_PLACEHOLDER_NAME = 'Site owner';
+
+/** A first name to greet, or null: never the owner's placeholder. */
+function firstNameOf(viewer: {name?: string | null; platformOwner?: boolean} | undefined): string | null {
+  const name = viewer?.name?.trim();
+  if (!name || (viewer?.platformOwner && name === OWNER_PLACEHOLDER_NAME)) return null;
+  return name.split(/\s+/)[0] ?? null;
+}
+
 function greeting(hour: number) {
   if (hour < 12) return 'Good morning';
   if (hour < 18) return 'Good afternoon';
@@ -83,7 +96,7 @@ export function Overview() {
   const unread = useQuery(unreadCountQuery);
   // Site owners only: the route answers 403 to everyone else, so nobody else asks.
   const emailSetup = useQuery({...emailSetupQuery, enabled: Boolean(me.data?.abilities.manageMaintenance)});
-  const firstName = viewer?.name?.split(/\s+/)[0];
+  const firstName = firstNameOf(viewer);
 
   const cards = (myDay.data?.items ?? []).filter(c => !c.completed);
   const more = myDay.data?.truncated ? '+' : '';
