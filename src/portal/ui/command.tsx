@@ -67,6 +67,8 @@ export function focusBackTo<T extends Focusable>(opener: T | null, now: unknown,
 export function CommandPalette({open, onClose, items, placeholder = 'Type a command or search…', label = 'Command palette', emptyText = 'No results.', onQueryChange, busy = false}: CommandPaletteProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  // A click closes on the backdrop only when the press also started there (a drag out of the box must not close it).
+  const downOnScrim = useRef(false);
   const [query, setQuery] = useState('');
   const [moved, setMoved] = useState<number | null>(null);
   const id = useId();
@@ -105,6 +107,9 @@ export function CommandPalette({open, onClose, items, placeholder = 'Type a comm
     const el = dialog.current;
     if (!el) return;
     const cancel = (event: Event) => {
+      // Only the dialog's OWN cancel (Esc / platform back) closes it — a bubbled `cancel` from a
+      // descendant (e.g. a file input's dismissed picker) must not, as in overlay.tsx and card-panel.tsx.
+      if (event.target !== el) return;
       event.preventDefault();
       onClose();
     };
@@ -145,8 +150,12 @@ export function CommandPalette({open, onClose, items, placeholder = 'Type a comm
       ref={dialog}
       className="palette"
       aria-label={label}
+      onPointerDown={event => {
+        downOnScrim.current = event.target === event.currentTarget;
+      }}
       onClick={event => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget && downOnScrim.current) onClose();
+        downOnScrim.current = false;
       }}>
       {open && (
         <div className="palette-box">
