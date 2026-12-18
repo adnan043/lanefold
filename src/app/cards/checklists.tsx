@@ -425,6 +425,7 @@ function ItemMeta({item, cardId, canWrite, busy, run, actions}: {item: ItemT; ca
 
 function Item({item, cardId, canWrite, busy, run, actions}: {item: ItemT; cardId: number; canWrite: boolean; busy: string | null; run: Run; actions: CardActions}) {
   const t = useT();
+  const confirm = useConfirm();
   const {blocked} = useWriteCooldown();
   const [editing, setEditing] = useState(usePeekDraft('itemedit', item.id));
   const mine = busy === `item-${item.id}`;
@@ -483,7 +484,13 @@ function Item({item, cardId, canWrite, busy, run, actions}: {item: ItemT; cardId
               label: t('cd.itemDelete'),
               icon: 'trash',
               danger: true,
-              onSelect: () => void run(`item-${item.id}`, () => actions.deleteItem(item.id)),
+              onSelect: () =>
+                void confirm({
+                  title: t('cd.itemDeleteTitle'),
+                  body: t('cd.itemDeleteBody'),
+                  confirmLabel: t('cd.itemDelete'),
+                  action: () => actions.deleteItem(item.id),
+                }),
             },
           ]}
         />

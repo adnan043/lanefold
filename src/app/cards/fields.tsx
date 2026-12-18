@@ -1,7 +1,7 @@
 import {type RefObject, useEffect, useRef, useState} from 'react';
 
 import {useI18n, useT} from '../../i18n';
-import {Button, Checkbox, Field, Icon, type IconName, IconButton, Select} from '../../portal/ui';
+import {Button, Checkbox, Field, Icon, type IconName, IconButton, Select, useConfirm} from '../../portal/ui';
 import {Chip} from '../../portal/ui/chips';
 import {COLOR_PRESETS} from '../../portal/ui/contrast';
 import {DatePicker, Popover} from '../../portal/ui/popover';
@@ -487,6 +487,7 @@ function NewFieldForm({actions, onDone}: {actions: CardActions; onDone: () => vo
 /** One field: its title (saved on Enter or leaving the box), its type, a dropdown's options, and Delete. */
 function EditField({field, actions, onDelete}: {field: FieldT; actions: CardActions; onDelete: () => void}) {
   const t = useT();
+  const confirm = useConfirm();
   const {busy, run} = useAction();
   const [name, setName] = useState(field.name);
   const [error, setError] = useState('');
@@ -534,7 +535,22 @@ function EditField({field, actions, onDelete}: {field: FieldT; actions: CardActi
           {field.options.length > 0 && (
             <div className="cd-chips">
               {field.options.map(o => (
-                <Chip key={o.id} color={o.colorHex} size="sm" removeLabel={t('cd.optionDelete', {name: o.name})} onRemove={busy === null ? () => void run(`opt-${o.id}`, () => actions.deleteOption(field.id, o.id)) : undefined}>
+                <Chip
+                  key={o.id}
+                  color={o.colorHex}
+                  size="sm"
+                  removeLabel={t('cd.optionDelete', {name: o.name})}
+                  onRemove={
+                    busy === null
+                      ? () =>
+                          void confirm({
+                            title: t('cd.optionDeleteTitle'),
+                            body: t('cd.fieldDeleteBody'),
+                            confirmLabel: t('cd.optionDelete', {name: o.name}),
+                            action: () => actions.deleteOption(field.id, o.id),
+                          })
+                      : undefined
+                  }>
                   {o.name}
                 </Chip>
               ))}
