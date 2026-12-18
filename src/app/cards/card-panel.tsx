@@ -394,7 +394,10 @@ function CardPanelFor() {
     el.focus({preventScroll: true});
     document.documentElement.classList.add('cd-locked');
     const cancel = (event: Event) => {
-      // Reached only for a close request no keydown handler claimed (e.g. a platform "back" gesture).
+      // A file input's picker fires a bubbling `cancel` when dismissed; it would reach this listener and
+      // close the card. Only the dialog's OWN cancel (a close request no keydown claimed, e.g. a platform
+      // "back" gesture) should close it — a bubbled cancel from a descendant input is ignored.
+      if (event.target !== el) return;
       event.preventDefault();
       closeRef.current();
     };

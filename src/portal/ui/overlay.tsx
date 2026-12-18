@@ -41,6 +41,10 @@ function useDialog(open: boolean, onClose: () => void, dismissible: boolean) {
     if (!dialog) return;
     // Esc: the browser closes the dialog unless we say no (a save is running).
     const cancel = (event: Event) => {
+      // A file input's picker fires a bubbling `cancel` when dismissed; it reaches this listener too.
+      // Only the dialog's OWN cancel (Esc / platform back) closes it — a bubbled cancel from a
+      // descendant input (e.g. cancelling a file chooser) must not close the dialog.
+      if (event.target !== dialog) return;
       event.preventDefault();
       if (dismissible) onClose();
     };
