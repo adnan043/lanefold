@@ -1,5 +1,9 @@
 # Lanefold: status (checked against code and docs, 2026-11-03)
 
+## Update: Table view (2026-12-22, roadmap item 2). Read with the updates below.
+- Board views: board, **table**, calendar (toolbar), dashboard, workload (sidebar). The Table view is back (decision D1): every open card as a sortable row, List / Due / Priority edited in place, custom field columns, ticks feeding the bulk bar, up to 1,000 cards (spec `features/table-view.md`). The line below that says "Table ... deleted" is history.
+- One new read route, `GET /boards/:id/field-values` (in the authorization matrix; integration test `tests/integration/table-view.test.ts`). No migration.
+
 ## Update: platform email (2026-12-22, roadmap item 1). Read with the updates below.
 - Every email the app sends goes through the platform's own email (`src/server/mail/deliver.ts`; spec `features/platform-email.md`): access approved, notification emails, the morning digest, billing alerts. No mail secret any more; the owner sets email up on the platform dashboard, and the `/dashboard` overview says what is missing.
 - Invites are no longer emailed: the dialog offers "Open in my email app" (the inviter's own mail app) and the link. The Resend sender and webhook, the one-click unsubscribe page and route, the invite email job, "resend email" and the invite email caps are removed; `email_suppressions` and the invite email columns stay, unused.

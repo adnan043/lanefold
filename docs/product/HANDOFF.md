@@ -65,9 +65,9 @@ Read with `docs/product/SPEC.md` and the template's `AGENTS.md`. Where this file
 - Phases 5 to 12 not scheduled yet. Run the team on the MVP for about two weeks before choosing what comes next.
 
 ## 8. Not built / known limitations (re-checked in code 2026-11-30)
-Built since this file was written (so no longer open): Phase 11 invite emails, Phase 12 notification emails (opt-in), Phase 7 Flows (`src/server/flows/`, `src/app/flows/`), custom fields, recurring cards (`recurring-cards` job), calendar, dashboard and workload board views, Trello import and JSON/CSV export, the public read-only board page `/b/<token>/` with share links (`routes/board-share.ts`), board members and guests, a PWA manifest (`public/manifest.webmanifest`, no service worker), row virtualization in the kit's `DataTable` (`virtual-table.tsx`; unused since the table view was removed).
+Built since this file was written (so no longer open): Phase 11 invite emails, Phase 12 notification emails (opt-in), Phase 7 Flows (`src/server/flows/`, `src/app/flows/`), custom fields, recurring cards (`recurring-cards` job), calendar, dashboard and workload board views, Trello import and JSON/CSV export, the public read-only board page `/b/<token>/` with share links (`routes/board-share.ts`), board members and guests, a PWA manifest (`public/manifest.webmanifest`, no service worker), row virtualization in the kit's `DataTable` (`virtual-table.tsx`; used by the Table view).
 Still not built:
-- Table, timeline and swimlane board views: started, never reachable in the app (`view-switcher.tsx` offers board, calendar, dashboard, workload); the dead files were deleted on 2026-11-30.
+- Table, timeline and swimlane board views: started, never reachable in the app; the dead files were deleted on 2026-11-30. The Table view was rebuilt on 2026-12-22 (`features/table-view.md`); timeline and swimlanes are roadmap items.
 - Workspace hard delete (archive and restore exist), real-time sockets (polling), a service worker.
 Known limitations:
 - No browser QA of `/app`, `/b/<token>/` or the dashboard has been done.

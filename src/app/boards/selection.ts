@@ -38,6 +38,21 @@ export function rangeIds(current: ReadonlySet<number>, order: readonly number[],
   return {ids: next, capped};
 }
 
+/** Add every id (the Table's "select all shown"), up to the cap: `capped` when some were left out. */
+export function addIds(current: ReadonlySet<number>, ids: readonly number[]): {ids: ReadonlySet<number>; capped: boolean} {
+  const next = new Set(current);
+  let capped = false;
+  for (const id of ids) {
+    if (next.has(id)) continue;
+    if (next.size >= MAX_SELECTED) {
+      capped = true;
+      break;
+    }
+    next.add(id);
+  }
+  return {ids: next.size === current.size ? current : next, capped};
+}
+
 /** Drop ids whose card is gone (archived, moved away, deleted by another person's sync). Same set when nothing changed. */
 export function pruneIds(current: ReadonlySet<number>, live: ReadonlySet<number>): ReadonlySet<number> {
   let changed = false;
@@ -77,6 +92,12 @@ export function createSelection(order: () => readonly number[]) {
     toggle(id: number, range = false): boolean {
       const result = range ? rangeIds(state.ids, order(), state.anchor, id) : toggleId(state.ids, id);
       set({mode: true, ids: result.ids, anchor: id});
+      return result.capped;
+    },
+    /** Tick all of `ids` (up to the cap, select mode on). Returns true when the cap left some out. */
+    addMany(ids: readonly number[]): boolean {
+      const result = addIds(state.ids, ids);
+      set({mode: true, ids: result.ids, anchor: state.anchor});
       return result.capped;
     },
     clear() {

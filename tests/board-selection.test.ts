@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 
 import {addDays} from '../src/app/boards/bulk-bar';
-import {createSelection, MAX_SELECTED, pruneIds, rangeIds, toggleId} from '../src/app/boards/selection';
+import {addIds, createSelection, MAX_SELECTED, pruneIds, rangeIds, toggleId} from '../src/app/boards/selection';
 
 describe('selection rules', () => {
   it('toggles an id on and off', () => {
@@ -74,5 +74,25 @@ describe('addDays', () => {
     expect(addDays('2026-01-30', 7)).toBe('2026-02-06');
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
     expect(addDays('2028-02-28', 1)).toBe('2028-02-29');
+  });
+});
+
+describe('select all shown (Table view)', () => {
+  it('adds every id up to the cap and says when some were left out', () => {
+    const some = addIds(new Set([1]), [1, 2, 3]);
+    expect([...some.ids].sort()).toEqual([1, 2, 3]);
+    expect(some.capped).toBe(false);
+    const many = addIds(new Set(), Array.from({length: MAX_SELECTED + 5}, (_, i) => i + 1));
+    expect(many.ids.size).toBe(MAX_SELECTED);
+    expect(many.capped).toBe(true);
+    const same = new Set([4]);
+    expect(addIds(same, [4]).ids).toBe(same);
+  });
+
+  it('turns select mode on and keeps the cap through the store', () => {
+    const store = createSelection(() => []);
+    expect(store.addMany([5, 6])).toBe(false);
+    expect(store.get().mode).toBe(true);
+    expect(store.has(6)).toBe(true);
   });
 });

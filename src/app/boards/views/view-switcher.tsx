@@ -4,10 +4,10 @@ import {useT} from '../../../i18n';
 import {Icon, type IconName} from '../../../portal/ui';
 import {type BoardView, isBoardView, viewStorageKey} from './view-logic';
 
-export const VIEW_ICONS: Record<BoardView, IconName> = {board: 'layout-kanban', calendar: 'calendar', dashboard: 'trending-up', workload: 'users'};
+export const VIEW_ICONS: Record<BoardView, IconName> = {board: 'layout-kanban', table: 'list', calendar: 'calendar', dashboard: 'trending-up', workload: 'users'};
 
 /** Shown in the board toolbar; the others (dashboard, workload) live in the app sidebar (shell.tsx). */
-export const TOOLBAR_VIEWS: BoardView[] = ['board', 'calendar'];
+export const TOOLBAR_VIEWS: BoardView[] = ['board', 'table', 'calendar'];
 export const SIDEBAR_VIEWS: BoardView[] = ['dashboard', 'workload'];
 
 // The toolbar and the sidebar each hold the view; a choice in one tells the other through this window event.
