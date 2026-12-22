@@ -11,6 +11,7 @@ import {Avatar, ConfirmProvider, EmptyState, Icon, type IconName, IconButton, in
 import {lazyWithRetry} from './lazy';
 import {SIDEBAR_VIEWS, useBoardView, VIEW_ICONS} from './boards/views/view-switcher';
 import {GraceBanner} from './grace-banner';
+import {OfflineBanner} from './offline-banner';
 import {PlanLimitWatcher} from './plan-limits';
 import {PreferencesSync} from './settings/sync';
 import {ThemeToggle} from './settings/theme-toggle';
@@ -390,6 +391,9 @@ function Shell() {
           </div>
         </header>
         <main className="app-content app-content-wide lf-content" id="main">
+          {/* Inside the main column (not above the shell): a board or chat fills exactly the window, so a strip above
+              the shell pushed the board's toolbar and the chat composer off screen (QA-2026-12-22 bug 2). */}
+          <OfflineBanner />
           <GraceBanner />
           <TitleSetter value={setOverride}>
             <Outlet />

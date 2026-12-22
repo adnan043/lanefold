@@ -6,7 +6,6 @@ import {I18nProvider, useT} from '../i18n';
 import {postJson} from '../lib/form';
 import {siteFetch} from '../platform/browser';
 import {ApiError} from './api';
-import {OfflineBanner} from './offline-banner';
 import {isSessionLost, retryDelay, shouldRetryQuery} from './resilience';
 import {AppErrorBoundary} from './error-boundary';
 import {applyStoredPrefs} from './settings/prefs';
@@ -95,7 +94,6 @@ export default function AppRoot() {
     <QueryClientProvider client={queryClient}>
       <I18nProvider settings={{}}>
         <AppErrorBoundary>
-          <OfflineBanner />
           {signingIn ? <SigningIn /> : <RouterProvider router={router} />}
         </AppErrorBoundary>
       </I18nProvider>

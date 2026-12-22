@@ -168,3 +168,38 @@ admin's `GET /admin/users` contains no `@<domain>` of anyone but themselves.
 **What Lanefold does meanwhile.** Its dashboard Users list reads its own `GET /site-api/user-search`
 (`src/server/routes/user-search.ts`), which uses the stricter mask, so the dashboard no longer shows domains. The
 managed `GET /admin/users` route itself still answers with domains to any caller holding `site:user:read`.
+
+---
+
+## Issue 6: the realtime browser helper cannot get a token through `formCsrf`, so realtime never connects (QA-2026-12-22 bug 1)
+
+Found in the browser check of 2026-12-22 (`docs/product/QA-2026-12-22.md`), template **0.10.36** (the helper and the
+guards are unchanged since 0.10.31).
+
+**What.** The managed browser helper asks for its token with a bodiless POST and no CSRF header. The token route needs
+a CSRF check, because only checkout may sit before `csrf` (`security.md`: "nothing else joins it"). The only managed guard a
+bodiless request could pass is `formCsrf`, and `formCsrf` trusts `Sec-Fetch-Site: same-origin` only for form content
+types. So the helper's request is refused with `403 csrf_failed`, the helper reports realtime as unusable, and the app polls
+in every environment, live sites included.
+
+**Where.** `src/platform/realtime-client.ts:114` (`fetch(this.tokenUrl, {method: 'POST', credentials: 'same-origin',
+headers: {accept: 'application/json'}})`); `src/platform/guards.ts:154` (`const fetchMetadataOk = isForm && …`).
+`docs/agent/realtime.md` "The token route" does not say which guard the route should use.
+
+**Repro.** Signed in, in Chrome on the site: `POST /site-api/realtime/token` from the helper → 403 `{"error":"csrf_failed"}`.
+The same request with `x-csrf-token: <the csrf cookie>` → 200.
+
+**Impact at 20,000 users.** Realtime exists to cut polling (Issue 3). With it broken, every open board keeps polling,
+which is the full statement load Issue 3 describes, and changes made by others show up only at the next poll (about 10 s).
+
+**Suggested fix** (either):
+1. The helper sends the CSRF header it can read from the double-submit cookie, as `siteFetch()` already does. The route can
+   then sit behind the normal `csrf`, and the docs say so.
+2. Or `formCsrf` also accepts `Sec-Fetch-Site: same-origin` on a POST with no body, and `realtime.md` names `formCsrf`
+   for the token route.
+Regression test: the helper's exact request (no CSRF header, no body, same-origin Fetch Metadata) gets a token, and the
+same request with `Sec-Fetch-Site: cross-site` gets 403.
+
+**What Lanefold does meanwhile.** Nothing; the owner chose to wait for the template (2026-12-22). The route keeps
+`formCsrf` (`src/server/routes/realtime.ts`), the app keeps polling `GET /boards/:id/changes`, and
+`tests/integration/live-capacity.test.ts` still posts with a CSRF token (to be changed after the fix).

@@ -214,7 +214,8 @@ export const app = new Hono()
   // One-click unsubscribe (RFC 8058): mail providers post it from their servers with no cookie or CSRF token; its signed token is its authentication.
   .route('/', emailUnsubscribeRoutes)
   // The realtime token (PERF-1): the platform's browser helper posts it with no CSRF header; `formCsrf` on the route
-  // (Fetch Metadata same-origin, or the token) stands in for `csrf`. It writes nothing.
+  // stands in for `csrf`. It writes nothing. Known template defect: `formCsrf` refuses the helper's request (not a form),
+  // so the app polls until the template is fixed (docs/audit/upstream-issues.md Issue 6).
   .route('/', realtimeRoutes)
   .use(csrf)
   // No route here takes a big body; uploads never pass through the Worker.

@@ -1,5 +1,10 @@
 # Lanefold: status (checked against code and docs, 2026-11-03)
 
+## Update: first browser check (2026-12-22). Read with the audit update below.
+- The first browser check of `/app` is done: `QA-2026-12-22.md` (sign-up, board, drag, card panel, chat, automations, calendar, dashboard, workload, members all pass). The older "no browser QA of `/app` ever done" lines below are history.
+- Fixed: the Offline banner pushed the board toolbar and chat composer off screen.
+- Open, waiting for the template: realtime never connects (the token route answers 403 to the platform's helper), so the app polls. `docs/audit/upstream-issues.md` Issue 6.
+
 ## Update: audit fixes (2026-11-30). Read this first; it wins over every older line below.
 - Committed: yes (166 commits on branch history at the audit). Not published: 64 Lanefold migrations wait for the owner's first Publish (`npx prisma migrate status` against live has the exact list).
 - Typecheck: it was RED from at least 2026-11-23 (an unused `@ts-expect-error` in `tests/demo-login.test.ts`) although older lines below say "0 errors". Fixed 2026-11-30, and `npm run check` now runs typecheck, tests and build (`RUNBOOK.md` section 4).

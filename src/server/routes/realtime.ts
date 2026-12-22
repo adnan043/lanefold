@@ -8,8 +8,11 @@ import {realtimeAnswered} from '../live';
 /**
  * PERF-1: the realtime token (docs/agent/realtime.md "The token route"). The browser helper
  * (`src/platform/realtime-client.ts`) posts here with a plain same-origin `fetch` and no CSRF header, so this app is
- * mounted in app.ts AFTER `sameOrigin` and BEFORE `csrf`, with `formCsrf` (the double-submit token, or the browser's
- * own `Sec-Fetch-Site: same-origin`, which a cross-site page cannot forge). It writes nothing.
+ * mounted in app.ts AFTER `sameOrigin` and BEFORE `csrf`, with `formCsrf`. It writes nothing.
+ * KNOWN TEMPLATE DEFECT (QA-2026-12-22 bug 1, docs/audit/upstream-issues.md Issue 6): `formCsrf` accepts
+ * `Sec-Fetch-Site: same-origin` only for FORM posts, and the helper's POST has no body and no CSRF header, so this route
+ * answers 403 `csrf_failed` to it and the app polls instead of going live. The owner chose (2026-12-22) to keep the guard
+ * and wait for the template's fix; do not remove or replace `formCsrf` here without asking.
  *
  *   POST /realtime/token   {token} for the signed-in person; 404 `realtime_off` while the owner has not turned
  *                          Realtime on (Plugins → Realtime): the app then keeps polling
