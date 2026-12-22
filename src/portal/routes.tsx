@@ -268,7 +268,12 @@ function Shell() {
   useEffect(() => setOpen(false), [resolved]);
   useEffect(() => {
     if (!open) return;
-    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && setOpen(false);
+    const onKey = (event: KeyboardEvent) => {
+      // Already handled (a menu, a dialog) or a modal is on screen: that Esc is not ours, so the nav
+      // drawer must not also close on the same keystroke.
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return;
+      setOpen(false);
+    };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [open]);

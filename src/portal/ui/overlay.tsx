@@ -30,6 +30,10 @@ import {portalHost, useOverlayHost} from './portal-host';
 
 function useDialog(open: boolean, onClose: () => void, dismissible: boolean) {
   const ref = useRef<HTMLDialogElement>(null);
+  // Where the last pointer went down: a click that ENDS on the backdrop only closes when it also STARTED
+  // there, so a text selection dragged out of the dialog (or a child removed mid-click, which retargets
+  // the click to the dialog) does not close it and lose unsaved input.
+  const downOnScrim = useRef(false);
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
@@ -41,17 +45,26 @@ function useDialog(open: boolean, onClose: () => void, dismissible: boolean) {
     if (!dialog) return;
     // Esc: the browser closes the dialog unless we say no (a save is running).
     const cancel = (event: Event) => {
+      // A file input's picker fires a bubbling `cancel` when dismissed; it reaches this listener too.
+      // Only the dialog's OWN cancel (Esc / platform back) closes it — a bubbled cancel from a
+      // descendant input (e.g. cancelling a file chooser) must not close the dialog.
+      if (event.target !== dialog) return;
       event.preventDefault();
       if (dismissible) onClose();
     };
     dialog.addEventListener('cancel', cancel);
     return () => dialog.removeEventListener('cancel', cancel);
   }, [onClose, dismissible]);
-  // A click on the backdrop (the dialog box itself, outside its content) closes it.
-  const onClick = (event: React.MouseEvent<HTMLDialogElement>) => {
-    if (dismissible && event.target === event.currentTarget) onClose();
+  const onPointerDown = (event: React.PointerEvent<HTMLDialogElement>) => {
+    downOnScrim.current = event.target === event.currentTarget;
   };
-  return {ref, onClick};
+  // A click on the backdrop (the dialog box itself, outside its content) closes it — but only when the
+  // press also STARTED on the backdrop, so a drag out of the dialog does not close it.
+  const onClick = (event: React.MouseEvent<HTMLDialogElement>) => {
+    if (dismissible && event.target === event.currentTarget && downOnScrim.current) onClose();
+    downOnScrim.current = false;
+  };
+  return {ref, onClick, onPointerDown};
 }
 
 type DialogProps = {
@@ -72,11 +85,11 @@ type DialogProps = {
  * confirm). Long forms and record details belong in a `Drawer`.
  */
 export function Modal({open, onClose, title, description, children, footer, dismissible = true, size = 'md'}: DialogProps) {
-  const {ref, onClick} = useDialog(open, onClose, dismissible);
+  const {ref, onClick, onPointerDown} = useDialog(open, onClose, dismissible);
   const labels = useUiLabels();
   const id = useId();
   return (
-    <dialog ref={ref} className={`modal modal-${size}`} aria-labelledby={`${id}-title`} aria-describedby={description ? `${id}-desc` : undefined} onClick={onClick}>
+    <dialog ref={ref} className={`modal modal-${size}`} aria-labelledby={`${id}-title`} aria-describedby={description ? `${id}-desc` : undefined} onPointerDown={onPointerDown} onClick={onClick}>
       {open && (
         <div className="modal-box">
           <div className="modal-head">
@@ -109,7 +122,7 @@ export function Drawer({
   dismissible = true,
   onSubmit,
 }: DialogProps & {onSubmit?: (event: React.FormEvent<HTMLFormElement>) => void}) {
-  const {ref, onClick} = useDialog(open, onClose, dismissible);
+  const {ref, onClick, onPointerDown} = useDialog(open, onClose, dismissible);
   const labels = useUiLabels();
   const id = useId();
   const content = (
@@ -126,7 +139,7 @@ export function Drawer({
     </>
   );
   return (
-    <dialog ref={ref} className="drawer" aria-labelledby={`${id}-title`} aria-describedby={description ? `${id}-desc` : undefined} onClick={onClick}>
+    <dialog ref={ref} className="drawer" aria-labelledby={`${id}-title`} aria-describedby={description ? `${id}-desc` : undefined} onPointerDown={onPointerDown} onClick={onClick}>
       {open &&
         (onSubmit ? (
           <form className="drawer-box" noValidate onSubmit={onSubmit}>

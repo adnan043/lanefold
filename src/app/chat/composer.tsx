@@ -243,6 +243,7 @@ export function Composer({people, workspaceId, conversationId, onSend, label, pl
     window.requestAnimationFrame(() => area.current?.focus());
   };
   const saveEdit = async () => {
+    if (saving) return; // the textarea stays editable (readOnly, not disabled) while saving: don't PATCH twice on held Enter
     setTried(true);
     const body = text.trim();
     if (!body || over > 0 || !onSaveEdit) return;
