@@ -244,19 +244,26 @@ export function useBoardActions(boardId: number) {
       };
     };
 
-    /** Title, priority, due date, done: shown at once; a failure puts the old values back and offers "Retry". */
-    const updateCard = async (cardId: number, patch: {title?: string; priority?: string; dueDate?: string | null; completed?: boolean}): Promise<void> => {
+    /**
+     * Title, priority, due date, done: shown at once; a failure puts the old values back and offers "Retry".
+     * Settles once the write has: true when it was saved (the Table view's cells show their pending state until then).
+     */
+    const updateCard = (cardId: number, patch: {title?: string; priority?: string; dueDate?: string | null; completed?: boolean}): Promise<boolean> => {
       const data = get();
       const at = data && findCard(data.lanes, cardId);
-      if (!data || !at || isTemp(cardId)) return;
+      if (!data || !at || isTemp(cardId)) return Promise.resolve(false);
       const before = data.lanes.find(l => l.id === at.laneId)!.cards[at.index]!;
       const old: Partial<CardT> = {title: before.title, priority: before.priority, dueDate: before.dueDate, completed: before.completed};
       setLanes(lanes => patchCard(lanes, cardId, patch));
-      tracked(() => call<{card: CardT}>('PATCH', `/cards/${cardId}`, patch))
-        .then(res => setLanes(lanes => patchCard(lanes, cardId, res.card)))
+      return tracked(() => call<{card: CardT}>('PATCH', `/cards/${cardId}`, patch))
+        .then(res => {
+          setLanes(lanes => patchCard(lanes, cardId, res.card));
+          return true;
+        })
         .catch(error => {
           setLanes(lanes => patchCard(lanes, cardId, old));
           rollback(error, undefined, () => void updateCard(cardId, patch));
+          return false;
         });
     };
 

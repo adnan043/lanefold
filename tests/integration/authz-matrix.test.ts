@@ -191,6 +191,7 @@ const TABLE: Row[] = [
   row('PATCH /labels/:id', 'resource', {path: r => `/labels/${r.label}`, body: () => ({name: 'x'}), min: 'member', priv: true}),
   row('DELETE /labels/:id', 'resource', {path: r => `/labels/${r.label}`, min: 'member', priv: true}),
   // ---- card-fields.ts: custom fields and copy ----------------------------------------------
+  row('GET /boards/:id/field-values', 'resource', {path: r => `/boards/${r.board}/field-values`, priv: true}),
   row('POST /boards/:id/fields', 'resource', {path: r => `/boards/${r.board}/fields`, body: () => ({name: 'ZQXF', type: 'text'}), min: 'member', priv: true}),
   row('PUT /boards/:id/fields/order', 'resource', {path: r => `/boards/${r.board}/fields/order`, body: r => ({ids: [Number(r.field)]}), min: 'member', priv: true}),
   row('PATCH /fields/:id', 'resource', {path: r => `/fields/${r.field}`, body: () => ({name: 'ZQXF2'}), min: 'member', priv: true}),

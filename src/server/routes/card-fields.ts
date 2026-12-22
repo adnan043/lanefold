@@ -6,7 +6,8 @@ import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
 import {reserveCardNumbers} from '../card-number';
 import {copyCardParts} from '../card-copy';
 import {getEntitlements, MAX_CARDS_PER_LANE} from '../entitlements';
-import {FIELD_LIMITS, FIELD_TYPES, type FieldType, fieldCols, fieldShape} from '../field-shapes';
+import {accessSelect, resolveAccess} from '../board-access-via';
+import {FIELD_LIMITS, FIELD_ORDER, FIELD_TYPES, type FieldType, type FieldValue, fieldCols, fieldShape, valueCols, valueMap} from '../field-shapes';
 import {boardAccess, notFound, boardReachable} from '../workspaces';
 import {hasUnstorableChars, idOf, invalid, textField, UNSTORABLE_MESSAGE, type FieldError} from '../validation';
 import {atomically, body, bumpRev, cardCtx, dateOnly, eligible, errAt, finish, Gone, hexOf, badHex, noStore, refused, send, type Parsed} from './card-detail';
@@ -19,9 +20,10 @@ import {atomically, body, bumpRev, cardCtx, dateOnly, eligible, errAt, finish, G
  *   POST   /fields/:id/options         PATCH|DELETE /field-options/:id
  *   PUT    /cards/:id/fields/:fieldId  { value } for the field's type; null clears it
  *   POST   /cards/:id/copy             a copy of the card at the end of its lane (labels, people, fields, checklists)
+ *   GET    /boards/:id/field-values    the board's fields and the values of its open cards (the Table view's columns)
  *
- * A card's fields and values are read with the card (`GET /cards/:id/detail`). The board-wide values read of the
- * removed Table view (`GET /boards/:id/field-values`) is gone (CODE-2).
+ * A card's fields and values are read with the card (`GET /cards/:id/detail`); the Table view reads them board-wide
+ * (docs/product/features/table-view.md).
  *
  * Same rules as card-detail.ts: the visitor's workspace membership is IN the first query, every write carries
  * `workspace_id`, runs in ONE transaction that bumps `boards.rev` and writes an `activity` row.
@@ -107,7 +109,63 @@ async function fieldFor(db: PrismaClient, userId: number, fieldId: number | unde
   return {...ctx, field};
 }
 
+/** The Table view shows at most this many cards; the values read is bounded to as many cards' worth of values. */
+export const TABLE_CARDS = 1000;
+
+type ValueRow = Parameters<typeof valueMap>[0][number] & {cardId: number};
+/** `{[cardId]: {[fieldId]: value}}`: a card without values has no key. */
+function byCard(rows: ValueRow[], fields: Parameters<typeof valueMap>[1]) {
+  const grouped = new Map<number, ValueRow[]>();
+  for (const r of rows) {
+    const list = grouped.get(r.cardId);
+    if (list) list.push(r);
+    else grouped.set(r.cardId, [r]);
+  }
+  const values: Record<string, Record<string, FieldValue>> = {};
+  for (const [cardId, list] of grouped) {
+    const map = valueMap(list, fields);
+    if (Object.keys(map).length) values[String(cardId)] = map;
+  }
+  return values;
+}
+
 export const cardFieldRoutes = new Hono()
+  /* ---- the board's fields and its open cards' values (the Table view's columns) ---- */
+  // Read only. The board, boardAccess()'s columns and its fields in ONE query (the visitor's membership or seat is IN
+  // its where: another workspace's board, a private board without a seat, someone else's inbox → 404); then ONE
+  // bounded values query (TABLE_CARDS cards x the board's fields, index card_field_values(field_id, card_id)).
+  // `partial: true` when the bound was hit (the last, possibly cut, card is left out so every card comes whole).
+  .get('/boards/:id/field-values', withViewer, requireAuth, withDb, noStore, async c => {
+    const db = c.var.db;
+    const userId = c.var.viewer.id!;
+    const boardId = idOf(c.req.param('id'));
+    if (!boardId) return notFound(c, 'board');
+    const board = await db.board.findFirst({
+      where: {id: boardId, ...boardReachable(userId)},
+      select: {...accessSelect(userId), customFields: {orderBy: [...FIELD_ORDER], take: FIELD_LIMITS.perBoard, select: {...fieldCols, workspaceId: true}}},
+    });
+    const access = board ? resolveAccess(board, userId) : null;
+    if (!board || !access) return notFound(c, 'board');
+    const {workspaceId} = access;
+    const rev = String(board.rev);
+    const fields = board.customFields.filter(f => f.workspaceId === workspaceId);
+    if (!fields.length) return c.json({fields: [], values: {}, partial: false, rev});
+    const take = TABLE_CARDS * fields.length;
+    const rows = await db.cardFieldValue.findMany({
+      where: {workspaceId, fieldId: {in: fields.map(f => f.id)}, card: {workspaceId, boardId, archivedAt: null}},
+      orderBy: [{cardId: 'asc'}, {fieldId: 'asc'}],
+      take: take + 1,
+      select: {cardId: true, ...valueCols},
+    });
+    let partial = false;
+    if (rows.length > take) {
+      partial = true;
+      const extra = rows.pop()!;
+      while (rows.length && rows[rows.length - 1]!.cardId === extra.cardId) rows.pop();
+    }
+    return c.json({fields: fields.map(fieldShape), values: byCard(rows, fields), partial, rev});
+  })
+
   .post('/boards/:id/fields', fieldBody, withViewer, requireAuth, withDb, noStore, async c => {
     const userId = c.var.viewer.id!;
     const ctx = await boardWrite(c.var.db, userId, idOf(c.req.param('id')));

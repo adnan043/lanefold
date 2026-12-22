@@ -46,6 +46,7 @@ void loadStyles(polishCss, a11yCss, viewsCss, dashboardCss, trelloCss);
 
 const BoardChat = lazy(withStyles(() => import('../chat/board-chat').then(m => ({default: m.BoardChat}))));
 // The other views load when picked (a view stored for this board loads with the screen, behind a skeleton).
+const TableView = lazy(withStyles(() => import('./views/table-view').then(m => ({default: m.TableView}))));
 const CalendarView = lazy(withStyles(() => import('./views/calendar-view').then(m => ({default: m.CalendarView}))));
 const DashboardView = lazy(withStyles(() => import('./views/dashboard').then(m => ({default: m.DashboardView}))));
 const WorkloadView = lazy(withStyles(() => import('./views/workload').then(m => ({default: m.WorkloadView}))));
@@ -118,8 +119,10 @@ export function BoardScreen() {
   const [undo, setUndo] = useState<{label: string; undo: NonNullable<Undoable>} | null>(null);
   const clearUndo = useCallback(() => setUndo(null), []);
   const [moveCard, setMoveCard] = useState<CardT | null>(null);
-  const [view, setView] = useBoardView(useMe().data?.viewer.id ?? null, boardId);
-  const [filter, setFilter] = useBoardFilter(useMe().data?.viewer.id ?? null, boardId);
+  const meId = useMe().data?.viewer.id ?? null;
+  const [view, setView] = useBoardView(meId, boardId);
+  const [filter, setFilter] = useBoardFilter(meId, boardId);
+  const clearFilter = useCallback(() => setFilter({}), [setFilter]);
   const [collapseEmpty, setCollapseEmpty] = useCollapseEmpty(boardId);
   // One shared predicate for the Board, Table and Calendar views. The filter only compares dates, so it is rebuilt when
   // the filter or the day changes, never on a board update: a new predicate re-renders every lane and card.
@@ -127,10 +130,10 @@ export function BoardScreen() {
   const matchFn = useMemo(() => (isActive(filter) ? cardFilter(filter, new Date()) : null), [filter, today]);
   const facets = useMemo(() => collectFacets(query.data?.lanes ?? []), [query.data?.lanes]);
   const counts = useMemo(() => (matchFn ? countMatches(query.data?.lanes ?? [], matchFn) : {shown: 0, total: 0}), [matchFn, query.data?.lanes]);
-  // Only the Calendar and Dashboard read a filtered copy; the Board view passes `matchFn` down instead, so it never
-  // pays for copying every lane on each sync.
+  // Only the Calendar and Dashboard read a filtered copy; the Board and Table views take `matchFn` instead, so they
+  // never pay for copying every lane on each sync (the Table loads pages by the unfiltered lanes).
   const filteredData = useMemo(
-    () => (view !== 'board' && query.data && matchFn ? {...query.data, lanes: query.data.lanes.map(l => ({...l, cards: l.cards.filter(matchFn)}))} : query.data),
+    () => (view !== 'board' && view !== 'table' && query.data && matchFn ? {...query.data, lanes: query.data.lanes.map(l => ({...l, cards: l.cards.filter(matchFn)}))} : query.data),
     [query.data, matchFn, view]
   );
   // A write that failed never leaves an Undo bar behind.
@@ -245,6 +248,8 @@ export function BoardScreen() {
       }),
     [boardId] // eslint-disable-line react-hooks/exhaustive-deps
   );
+  // Another view starts with nothing ticked (the bulk bar lives in the Board and Table views only).
+  useEffect(() => selection.reset(), [view, selection]);
   // A card that left the board (archived, moved, removed by someone else's sync) leaves the selection too.
   useEffect(() => {
     if (data) selection.prune(new Set(data.lanes.flatMap(l => l.cards.map(c => c.id))));
@@ -403,7 +408,7 @@ export function BoardScreen() {
           </Button>
         )}
       </div>
-      {view === 'board' && <BulkBarHost boardId={board.id} lanes={data.lanes} actions={actions} selection={selection} onUndoable={showUndo} />}
+      {(view === 'board' || view === 'table') && <BulkBarHost boardId={board.id} lanes={data.lanes} actions={actions} selection={selection} onUndoable={showUndo} />}
       {board.archived && (
         <Notice
           tone="warning"
@@ -420,7 +425,9 @@ export function BoardScreen() {
       {!board.canWrite && !board.archived && <Notice tone="info">{t('boards.readOnly')}</Notice>}
       <RegionBoundary region="board" key={view}>
       <Suspense fallback={<LoadingBlock rows={6} />}>
-      {view === 'calendar' ? (
+      {view === 'table' ? (
+        <TableView data={data} match={matchFn} userId={meId} actions={actions} onOpenCard={handlers.onEditCard} onUndoable={showUndo} onClearFilter={clearFilter} />
+      ) : view === 'calendar' ? (
         <CalendarView data={filteredData ?? data} actions={actions} onOpenCard={handlers.onEditCard} />
       ) : view === 'dashboard' ? (
         <DashboardView data={filteredData ?? data} actions={actions} />

@@ -29,9 +29,9 @@ describe('i18n catalogs', () => {
     for (const {code} of LOCALES) expect(NEEDS_REVIEW.has(code)).toBe(code !== 'en');
   });
 
-  it('keeps no strings of removed features (CODE-2: Table/Timeline views, swimlanes, setup checklist, the board Export menu)', () => {
-    // Every other catalog has exactly en's keys (below), so en alone is enough.
-    const removed = /^(views\.table|views\.timeline$|views\.tl\.|sw\.|setup\.|importExport\.export\.(menu|label)$)/;
+  it('keeps no strings of removed features (CODE-2: Timeline view, swimlanes, setup checklist, the board Export menu)', () => {
+    // Every other catalog has exactly en's keys (below), so en alone is enough. The Table view came back (roadmap item 2).
+    const removed = /^(views\.timeline$|views\.tl\.|sw\.|setup\.|importExport\.export\.(menu|label)$)/;
     expect(enKeys.filter(k => removed.test(k))).toEqual([]);
   });
 

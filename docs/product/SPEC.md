@@ -216,7 +216,7 @@ Todoist task panel https://mobbin.com/screens/4b5c4312-15b3-46ad-a335-2229893e03
 - **Phase 3 Speed:** filters, search, saved filters, command palette, shortcuts, My Day, Inbox, quick capture, onboarding.
 - **Phase 4 Collaboration:** join links and invites, roles and tests, notifications, member directory.
 - **Phase 4b Chat:** conversations, messages, pulse sync, unread, threads, reactions, #card chips, create card from message, tests for membership, idempotency and unread math.
-- **Phase 5 Views:** calendar, dashboard, workload. (Table, timeline and swimlanes were started and removed on 2026-11-30: HANDOFF §8. Do not rebuild without the owner.)
+- **Phase 5 Views:** table, calendar, dashboard, workload. (Table, timeline and swimlanes were removed on 2026-11-30: HANDOFF §8. The owner brought them back into scope on 2026-12-22, `ROADMAP.md` D1; the Table view is rebuilt: `features/table-view.md`.)
 - **Phase 6 Power:** custom fields, recurring cards, templates. (Dependencies were removed: HANDOFF §9.)
 - **Phase 7 Flows:** builder UI, inline engine, scheduled batch job for reminders and recurring cards (`background.json`, `npm run platform -- jobs`).
 - **Phase 8 Migration and sharing:** Trello export import (dry run, chunks), CSV and JSON export, public `/b/<token>/` page.
