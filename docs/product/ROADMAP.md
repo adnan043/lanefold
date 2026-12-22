@@ -41,7 +41,7 @@ Effort is from the gap report §6 and is a rough guess. "Plan" is the plan gatin
 | # | Item | Gap code | Effort | Plan | Branch | Status |
 |---|---|---|---|---|---|---|
 | 0 | Browser check of the main flows (sign in, board, drag a card, card panel, chat, Flows), findings in `QA-2026-12-22.md`; anything broken is fixed on `fix/qa-…` first | – | 0.5 to 1 d | – | `fix/qa-2026-12-22` | Done: bug 2 fixed; bug 1 (realtime token 403) waits for the template (upstream Issue 6) |
-| 1 | Move invite and notification emails to the platform `sendEmail()` | – | 2 to 3 d | all | `feat/platform-email` | Not started |
+| 1 | Move invite and notification emails to the platform `sendEmail()` | – | 2 to 3 d | all | `feat/platform-email` | Done: spec `features/platform-email.md`; invites now open the inviter's own mail app |
 | 2 | **Table view** | V3 | 2 to 3 d | all | `feat/table-view` | Not started |
 | 3 | Board activity feed | K8 | 1 to 2 d | all | `feat/board-activity` | Not started |
 | 4 | **Swimlanes** | B7 | 1 w | all | `feat/swimlanes` | Not started |

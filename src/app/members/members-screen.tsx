@@ -6,7 +6,7 @@ import {
 import {useNavigate} from '../nav';
 import { useState } from "react";
 
-import { type MessageKey, useI18n, useT } from "../../i18n";
+import { useI18n, useT } from "../../i18n";
 import {
   Badge,
   Button,
@@ -27,7 +27,6 @@ import { call } from "../api";
 import type { MemberT } from "../chat/api";
 import { useWorkspace } from "../workspace";
 import { InviteModal } from "./invite-modal";
-import { ResendEmailModal } from "./resend-email-modal";
 import {
   type InviteT,
   invitesQuery,
@@ -69,7 +68,6 @@ export function Members() {
     enabled: workspaceId > 0 && isAdmin,
   });
   const [inviting, setInviting] = useState(false);
-  const [resendId, setResendId] = useState<number | null>(null);
   // Every row that is mid-action (a Set, so two rows never share one flag).
   const [busySet, setBusySet] = useState<ReadonlySet<string | number>>(
     new Set(),
@@ -297,21 +295,6 @@ export function Members() {
       ) : (
         <StatusBadge tone="warning">{t("members.status.expired")}</StatusBadge>
       )}
-      {i.emailStatus && !i.used && (
-        <StatusBadge
-          tone={
-            i.emailStatus === "sent"
-              ? "success"
-              : i.emailStatus === "queued"
-                ? "info"
-                : i.emailStatus === "failed"
-                  ? "danger"
-                  : "warning"
-          }
-        >
-          {t(`invite.status.${i.emailStatus}` as MessageKey)}
-        </StatusBadge>
-      )}
     </span>
   );
 
@@ -391,16 +374,6 @@ export function Members() {
       actions: true,
       cell: (i) => (
         <>
-          {i.active && i.emailResendable && (
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={isBusy(`invites:${i.id}`)}
-                onClick={() => setResendId(i.id)}
-              >
-                {t("invite.resend")}
-              </Button>
-            )}
         <Button
           size="sm"
           variant="ghost"
@@ -578,13 +551,6 @@ export function Members() {
           workspaceId={workspaceId}
           open={inviting}
           onClose={() => setInviting(false)}
-        />
-      )}
-      {isAdmin && (
-        <ResendEmailModal
-          workspaceId={workspaceId}
-          inviteId={resendId}
-          onClose={() => setResendId(null)}
         />
       )}
     </div>

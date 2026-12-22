@@ -17,7 +17,7 @@ Facts come from `RUNBOOK.md`, `owner-actions.md`, `review-migrations.md`, `revie
 - **The 19 non-English languages are machine translations.** A "machine draft" notice shows. About 183 texts are still in English in every language. Arabic, Persian and Urdu (right-to-left) have not been checked in a browser.
 - **No file uploads yet.** Uploads need the Storage pack, which only you can switch on. Until then the app says "File uploads are not switched on yet". That is correct, not a bug.
 - **No real payments.** Checkout is a sandbox: no real money moves.
-- **Invite emails are optional.** Invites always give a link to share. Emails need two secrets (`RESEND_API_KEY`, `MAIL_FROM`), see `owner-actions.md` "Phase 11".
+- **Invites are never emailed by the app.** Invites give a link to share and an "Open in my email app" button. The app's other emails use the platform's own email: set it up on the dashboard's Plugins → Email page (`owner-actions.md` "Email").
 - Built since the first version of this guide: a public read-only board page (`/b/<token>/`) with share links, calendar, dashboard and workload board views (table, timeline and swimlane views were started but are not in the app; their unused code was deleted on 2026-11-30), notification emails (off for everyone until each person switches it on), a PWA manifest. Custom fields, dependencies, recurring cards, card templates, flows, saved-filter polish and share-link expiry are being added now: see section 4b. Not built: hard delete of a workspace (archive and restore exist), a service worker.
 
 ## 3. Decisions only you can make
@@ -54,7 +54,7 @@ Do these in order. Tick each one.
    Details are in `docs/agent/payments.md`. The names must be exactly `pro-monthly` and `team-monthly`. Until both exist, billing says "Payments are not set up yet" and checkout fails with `e_price_not_found`.
 6. **Know how you open the admin.** You open `/dashboard` with **"View as admin"** on the app's page in the platform dashboard. That is the only way in: there is no owner email, code or password to set. (Older notes mention `SITE_OWNER_EMAILS`: nothing reads it, so setting it does nothing.)
 7. **Pick a quiet time.** Some migrations briefly pause saving on users, cards, messages and the activity log (seconds on a small site). Avoid a sign-up campaign or busy hour.
-8. **Optional now, needed later:** switch on Storage and a pack (uploads). Add `RESEND_API_KEY` and `MAIL_FROM` as owner secrets in the dashboard (names only, never paste the values into a chat or a file): they switch on invite emails, access-approved emails, notification emails and the morning digest email. Without them nothing breaks: invites still give a link and nobody is emailed. When you add them, also set up bounce handling and DMARC (`owner-actions.md` "Bounces, complaints and DMARC"): without the `RESEND_WEBHOOK_SECRET` the app keeps emailing addresses that bounced or marked its mail as spam.
+8. **Optional now, needed later:** switch on Storage and a pack (uploads). Set up email on the platform dashboard (a sending domain on Plugins → Email, then this app's sender on its Plugins tab): it switches on access-approved emails, notification emails, the morning digest and billing alerts. No secret is needed. Without it nothing breaks: nobody is emailed and the `/dashboard` overview says what is missing.
 9. **Check the site address.** `SITE_URL` (the site's own address), `DATABASE_URL`, `JWT_SECRET` and `SITE_KEY` are set by the platform (you cannot and must not add them). Nothing else is required. Full list: `RUNBOOK.md` section 3b.
 10. **Ask the developer for a green `npm run check`** on the commit you publish (typecheck, tests and build; `RUNBOOK.md` section 4). The Publish build alone does not check types.
 11. **Developer note (not for you):** after Publish, new database changes must have 26 lines about foreign keys and the 4 search indexes removed by hand. See `owner-actions.md` item 18.7.
@@ -78,7 +78,7 @@ New features may also bring new plan limits (for example how many flows a plan a
 
 ## 4c. Background jobs you should see after Publish
 
-Open the platform's Jobs tab (or ask the developer to run `npm run platform -- jobs`, which must say "ok"). There are 16 lists; 10 run on a schedule (times UTC):
+Open the platform's Jobs tab (or ask the developer to run `npm run platform -- jobs`, which must say "ok"). There are 15 lists; 10 run on a schedule (times UTC):
 
 | List | When (UTC) | What |
 |---|---|---|
@@ -92,7 +92,6 @@ Open the platform's Jobs tab (or ask the developer to run `npm run platform -- j
 | `grace-sweep` | daily 04:20 | Starts or clears over-limit grace periods |
 | `old-data-cleanup` | hourly | Deletes old invites, join links, old notifications, security-log rows older than 365 days and card board-move rows older than 30 days |
 | `stale-cards` | daily 05:00 | Reminds people of cards that sat too long in one lane |
-| `invite-emails` | no schedule | Sends invite emails when an admin asks |
 | `access-request-emails` | no schedule | Tells someone their board access request was approved |
 | `due-reminder-at` | no schedule | Nothing sends it any more; kept only to finish reminder jobs queued by an older version (`due-reminders` sends these reminders now). It may never appear |
 | `flow-events` | no schedule | Runs Flows after a bulk move of many cards |
@@ -151,7 +150,7 @@ Not a test script, just a first look so you know it opened. Do it in a scratch b
 | Search is slow on big workspaces | The four indexes are missing | See section 6, search indexes. |
 | Deleting a user is refused with an explanation | Intended. The person owns a shared or paid workspace | Transfer ownership first. |
 | Payments are not set up | The sandbox prices are missing | Section 4 step 5. |
-| Nobody receives invite or notification emails | `RESEND_API_KEY` or `MAIL_FROM` is missing, or the sending domain is not verified (mail goes to spam) | Section 4 step 8; in the editor Preview mail is never sent by design. |
+| Nobody receives notification emails | Email is not set up on the platform dashboard, or the domain is not verified: the `/dashboard` overview says which | Section 4 step 8; in the editor Preview mail is never sent by design. |
 | A new feature screen answers "not found" or fails right after Publish | Its database change did not run | Ask the developer for `npx prisma migrate status` against live. Do not Publish again until it is resolved. |
 
 **Rolling back.** Redeploying an earlier version puts the old code back. **The database changes stay applied.** They were written so older code can still run, but **this has never been tried**: nobody has run the old (template) version against a database with Lanefold's changes in it. Treat the first Publish as one-way. Deleted data does not come back this way: only your snapshot from section 4 step 1 can restore it, and restoring it also removes anything people did after Publish. Decide with the developer before restoring.

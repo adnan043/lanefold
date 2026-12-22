@@ -253,8 +253,6 @@ export interface DigestLinks {
   myDay: string;
   /** Settings > Notifications in the app. */
   settings: string;
-  /** The person's one-click unsubscribe page (no sign-in needed), when tokens can be made. */
-  unsubscribe?: string | null;
 }
 
 /** Pure: the digest email for one person in their language (unknown locale: English). Counts only. */
@@ -276,7 +274,7 @@ export function renderLocalizedDigestEmail(
   const noreply = NOTIFICATION_STRINGS[locale].noreply;
   const subject = clean(fill(s.subject, {summary}), 150);
   const intro = fill(s.intro, {summary});
-  const footer = mailFooter(locale, {privacy: privacyUrlFrom(myDay), unsubscribe: links.unsubscribe ? clean(links.unsubscribe, 300) : null});
+  const footer = mailFooter(locale, {privacy: privacyUrlFrom(myDay)});
   const text = [intro, '', `${s.open}: ${myDay}`, '', s.reason, `${s.settings}: ${settings}`, noreply, ...footer.text].join('\n');
   const dir = locale === 'ar' || locale === 'ur' || locale === 'fa' ? 'rtl' : 'ltr';
   const html =

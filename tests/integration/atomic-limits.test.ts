@@ -1,11 +1,7 @@
 import {afterAll, beforeAll, beforeEach, describe, expect, it} from 'vitest';
 
 import {app} from '../../src/server/app';
-import {inviteEmailHash} from '../../src/server/routes/members';
-import {RECIPIENT_MAX_SENDS} from '../../src/server/invite-caps';
 import {Browser, configureEnv, DATABASE_URL, db, resetDatabase, signedIn, userId} from './support/harness';
-
-const VICTIM = 'zqx-burst-target-4410@example.test';
 
 /**
  * Second audit, group 1.3: limits that a parallel burst used to get past (read-then-write). Each cap is now decided under
@@ -27,40 +23,15 @@ describe.skipIf(!DATABASE_URL)('atomic limits under a parallel burst (integratio
     board = (await ann.post(`/site-api/workspaces/${ws}/boards`, {name: 'Roadmap', lanes: ['To do']})).json.board.id as number;
   });
 
-  const rowsTo = async (email: string) => db.workspaceInvite.count({where: {emailHash: await inviteEmailHash(email)}});
   const statuses = (answers: {status: number}[]) => answers.map(a => a.status).sort();
 
-  it('DATA-4: 20 parallel board invites to one address make at most 3 invites; the rest are 429', async () => {
-    const answers = await Promise.all(Array.from({length: 20}, () => ann.post(`/site-api/boards/${board}/invites`, {email: VICTIM, role: 'member'})));
-    expect(statuses(answers).filter(s => s !== 201 && s !== 429)).toEqual([]);
-    const made = answers.filter(a => a.status === 201).length;
-    expect(made).toBe(RECIPIENT_MAX_SENDS);
-    expect(await rowsTo(VICTIM)).toBe(RECIPIENT_MAX_SENDS);
-  });
-
-  it('DATA-4: 6 workspaces inviting one address at once make at most 3 invites', async () => {
-    const admins = await Promise.all(Array.from({length: 6}, (_, i) => signedIn(app, `own${i}@example.test`, undefined, `203.0.113.${100 + i}`)));
-    const spaces = await Promise.all(admins.map(async (b, i) => (await b.post('/site-api/workspaces', {name: `W${i}`})).json.workspace.id as number));
-    const answers = await Promise.all(admins.map((b, i) => b.post(`/site-api/workspaces/${spaces[i]}/invites`, {email: VICTIM, sendEmail: true})));
-    expect(statuses(answers).filter(s => s !== 201 && s !== 429)).toEqual([]);
-    expect(answers.filter(a => a.status === 201).length).toBe(RECIPIENT_MAX_SENDS);
-    expect(await rowsTo(VICTIM)).toBe(RECIPIENT_MAX_SENDS);
-  });
-
-  it('DATA-4: the inviter\'s hourly email cap holds for a burst spread over two workspaces and a board', async () => {
-    const ws2 = (await ann.post('/site-api/workspaces', {name: 'Beta'})).json.workspace.id as number;
+  it('DATA-4: the workspace invite cap (30 an hour) holds under a parallel burst', async () => {
     const answers = await Promise.all(
-      Array.from({length: 18}, (_, i) =>
-        i % 3 === 2
-          ? ann.post(`/site-api/boards/${board}/invites`, {email: `zqx-b${i}@example.test`, role: 'member'})
-          : ann.post(`/site-api/workspaces/${i % 3 ? ws2 : ws}/invites`, {email: `zqx-w${i}@example.test`, sendEmail: true}),
-      ),
+      Array.from({length: 40}, (_, i) => ann.post(`/site-api/workspaces/${ws}/invites`, {email: `zqx-w${i}@example.test`})),
     );
     expect(statuses(answers).filter(s => s !== 201 && s !== 429)).toEqual([]);
-    const emailed = await db.workspaceInvite.count({where: {createdBy: annId, emailQueuedAt: {not: null}}});
-    // EMAIL_PER_HOUR_INVITER (members.ts) is 10, and a new account's daily cap (invite-caps.ts) is 10 as well.
-    expect(emailed).toBe(10);
-    expect(answers.filter(a => a.status === 201).length).toBe(10);
+    expect(answers.filter(a => a.status === 201).length).toBe(30);
+    expect(await db.workspaceInvite.count({where: {workspaceId: ws, createdBy: annId}})).toBe(30);
   });
 
   it('DATA-4: the board invite lookup cap (30 an hour) holds under a parallel burst', async () => {

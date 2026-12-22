@@ -48,8 +48,7 @@ import {boardMemberRoutes} from './routes/board-members';
 import {boardAccessRequestRoutes} from './routes/board-access-requests';
 import {flowRoutes} from './routes/flows';
 import {publicBoardRoutes} from './routes/public-board';
-import {emailUnsubscribeRoutes} from './routes/email-unsubscribe';
-import {emailSetupRoutes, resendWebhookRoutes} from './routes/resend-webhook';
+import {emailSetupRoutes} from './routes/email-setup';
 import {accountExportRoutes} from './routes/account-export';
 import {userSearchRoutes} from './routes/user-search';
 import {realtimeRoutes} from './routes/realtime';
@@ -202,17 +201,12 @@ export const app = new Hono()
   .basePath('/site-api')
   // The editor Preview only: auth cookies carried in headers (its gateway drops cookies).
   .use(previewCookies)
-  // Resend's bounce/complaint webhook (server to server, Svix-signed with an owner secret): BEFORE `sameOrigin` / `csrf`
-  // per docs/agent/security.md "Inbound webhooks"; its signature over the raw body is its authentication.
-  .route('/', resendWebhookRoutes)
   .use(sameOrigin)
   // The Buy button posts here as a plain form too (no JavaScript): BEFORE `csrf`, with its own
   // `formCsrf` (the token, or a same-origin form post). Keep it here (docs/agent/payments.md).
   .route('/checkout', checkoutRoutes)
   // Dev only (no Site Key on this machine): the stand-in for the platform's upload URL; refuses everything otherwise.
   .route('/dev-files', devFileRoutes)
-  // One-click unsubscribe (RFC 8058): mail providers post it from their servers with no cookie or CSRF token; its signed token is its authentication.
-  .route('/', emailUnsubscribeRoutes)
   // The realtime token (PERF-1): the platform's browser helper posts it with no CSRF header; `formCsrf` on the route
   // stands in for `csrf`. It writes nothing. Known template defect: `formCsrf` refuses the helper's request (not a form),
   // so the app polls until the template is fixed (docs/audit/upstream-issues.md Issue 6).

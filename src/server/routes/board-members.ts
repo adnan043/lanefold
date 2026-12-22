@@ -8,15 +8,13 @@ import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
 import {bgImageUrl} from '../bg-image';
 import {canInvite, guestCapReached, seatDemotes, seatRoleFor} from '../board-seats';
 import {getEntitlements} from '../entitlements';
-import {enqueueInviteEmails, sealInviteItem} from '../jobs/invite-email';
-import {mailConfigured} from '../mail/send';
 import {inviteLink, renderInviteEmail} from '../mail/templates';
 import {notify} from '../notifications';
 import {lockNamed, softLimited} from '../soft-limit';
 import {idOf, invalid, likeEscape, objectOf, queryText} from '../validation';
 import {guestRole, isWorkspaceRole, notFound, resolveBoardRole, type BoardAccess, type BoardRole} from '../workspaces';
 import {boardFor, bumpRev, noStore, refused} from './boards';
-import {createdRecently, emailLimited, inviteCapFor, inviteCapProblem, inviteEmailHash, lockInviteCap, lockInviteEmail, newToken} from './members';
+import {createdRecently, inviteEmailHash, lockInviteCap, newToken} from './members';
 import {sha256Hex} from '../../platform/auth/encoding';
 import {linkOrigin} from '../site-origin';
 
@@ -30,9 +28,11 @@ import {linkOrigin} from '../site-origin';
  *   DELETE /boards/:id/members/:userId            remove a seat                            board admins; anyone for their OWN seat (leave)
  *   POST   /boards/:id/join                       a workspace member takes a seat themselves (when the board allows it)
  *   PATCH  /boards/:id/sharing   {memberInvites?, selfJoin?}                                board admins
- *   GET    /boards/:id/invites                    pending email invites (no address: only a hash is kept)
- *   POST   /boards/:id/invites   {email, role}    a workspace member gets a seat at once; anyone else an emailed invite (a guest)
- *   DELETE /boards/:id/invites/:inviteId          revoke a pending email invite
+ *   GET    /boards/:id/invites                    pending invites bound to an address (no address: only a hash is kept)
+ *   POST   /boards/:id/invites   {email, role}    a workspace member gets a seat at once; anyone else an invite link bound
+ *                                                 to that address (a guest), with `message`: the invite text for the
+ *                                                 inviter to send from their own mail app (the app never emails it)
+ *   DELETE /boards/:id/invites/:inviteId          revoke a pending invite
  *   GET    /boards/:id/invite-link                {active, role}
  *   POST   /boards/:id/invite-link  {role}        create or replace the link: {url} ONCE (only its SHA-256 is kept)
  *   DELETE /boards/:id/invite-link                remove the link
@@ -437,14 +437,13 @@ export const boardMemberRoutes = new Hono()
       where: {workspaceId: ctx.access.workspaceId, boardId: ctx.boardId, usedAt: null, expiresAt: {gt: new Date()}},
       orderBy: {id: 'desc'},
       take: MAX_PENDING,
-      select: {id: true, boardRole: true, expiresAt: true, emailStatus: true, createdBy: true},
+      select: {id: true, boardRole: true, expiresAt: true, createdBy: true},
     });
     return c.json({
       items: rows.map(r => ({
         id: r.id,
         role: asSeat(r.boardRole) ?? 'member',
         expiresAt: r.expiresAt,
-        emailStatus: r.emailStatus,
         // A board admin revokes any; a member who invited, their own.
         canRevoke: ctx.access.canAdmin || r.createdBy === me,
       })),
@@ -519,32 +518,19 @@ export const boardMemberRoutes = new Hono()
       }
     }
 
-    // Anyone else becomes a GUEST when they accept: an emailed invite bound to this address (only its keyed hash is kept).
-    // That sends an email from the site's own sender: only from an account whose address is confirmed (phishing, spam).
-    if (!c.var.viewer.emailVerified) {
-      return c.json(problem('email_unverified', 'Confirm your email address before sending invite emails.'), 403);
-    }
+    // Anyone else becomes a GUEST when they accept: an invite bound to this address (only its keyed hash is kept). The
+    // app does not email it (docs/agent/email.md "Who you may email"): the inviter sends `message` from their own mailbox.
     if (await guestCapReached(db, workspaceId)) {
       return c.json(problem('guest_limit_reached', 'This workspace has reached its guest limit. Ask an admin to upgrade the plan.'), 409);
     }
     const token = newToken('iv');
-    const configured = mailConfigured();
     const boardRole = guestRole(role);
     const [tokenHash, emailHash] = await Promise.all([sha256Hex(token), inviteEmailHash(email)]);
-    // DATA-4: the caps are counted and the invite inserted in ONE transaction, under the workspace's invite lock, then the
-    // address's and the inviter's (members.ts lockInviteEmail): a parallel burst, on one board or spread over many
-    // workspaces, takes turns and each request sees the rows the ones before it wrote. The counts go down together.
+    // DATA-4: the cap is counted and the invite inserted in ONE transaction, under the workspace's invite lock: a
+    // parallel burst takes turns and each request sees the rows the ones before it wrote.
     const made = await db.$transaction(async tx => {
       await lockInviteCap(tx, workspaceId);
-      await lockInviteEmail(tx, emailHash, me);
-      const [recent, mailed, inviteCap] = await Promise.all([
-        createdRecently(tx, workspaceId),
-        emailLimited(tx, workspaceId, me),
-        inviteCapFor(tx, email, me), // PRIV-3: per recipient (every workspace) and per inviter per day
-      ]);
-      if (recent) return problem('rate_limited', 'Too many invites. Try again in an hour.');
-      if (mailed) return problem('rate_limited', 'Too many invite emails. Try again in an hour, or share the link yourself.');
-      if (inviteCap) return inviteCapProblem(inviteCap);
+      if (await createdRecently(tx, workspaceId)) return problem('rate_limited', 'Too many invites. Try again in an hour.');
       return tx.workspaceInvite.create({
         data: {
           workspaceId,
@@ -555,8 +541,6 @@ export const boardMemberRoutes = new Hono()
           emailHash,
           expiresAt: new Date(Date.now() + INVITE_DAYS * 86_400_000),
           createdBy: me,
-          emailStatus: 'queued',
-          emailQueuedAt: new Date(),
         },
         select: {id: true, expiresAt: true},
       });
@@ -564,18 +548,10 @@ export const boardMemberRoutes = new Hono()
     if (!('id' in made)) return c.json(made, 429);
     const row = made;
     await audit(db, {actorUserId: me, action: 'board.invite.created', target: ['board', ctx.boardId], meta: {inviteId: row.id, role: boardRole}});
-    let emailStatus = configured ? 'queued' : 'not_configured';
-    const item = await sealInviteItem(me, row.id, email, token);
-    const queued = item !== null && (await enqueueInviteEmails(c.req.url, workspaceId, me, [item], `invite-email-${row.id}-0`));
-    if (!queued) {
-      emailStatus = 'failed';
-      await db.workspaceInvite.updateMany({where: {id: row.id, workspaceId}, data: {emailStatus: 'failed'}});
-    }
     // `?b=1` only tells the join page to speak of a board; the token alone decides what the link does.
     const link = `${linkUrl(c.req.url, token)}?b=1`;
-    // Local test mode (email not set up, or the editor Preview): the inviter sees what would be sent. Never stored or logged.
-    let emailPreview: {subject: string; text: string; configured: boolean} | null = null;
-    if (!configured || config.preview) {
+    // The invite text for the inviter's own mail app, in the workspace's language. Shown once, never stored or logged.
+    {
       const [board, ws] = await Promise.all([
         db.board.findFirst({where: {id: ctx.boardId, workspaceId}, select: {name: true}}),
         db.workspace.findUnique({where: {id: workspaceId}, select: {name: true, defaultLocale: true}}),
@@ -589,9 +565,8 @@ export const boardMemberRoutes = new Hono()
         expiresAt: row.expiresAt,
         link,
       });
-      emailPreview = {subject: mail.subject, text: mail.text, configured};
+      return c.json({result: 'invited', inviteId: row.id, link, message: {subject: mail.subject, text: mail.text}}, 201);
     }
-    return c.json({result: 'invited', inviteId: row.id, emailStatus, link, ...(emailPreview ? {emailPreview} : {})}, 201);
   })
 
   .delete('/boards/:id/invites/:inviteId', withViewer, requireAuth, withDb, noStore, async c => {

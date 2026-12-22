@@ -293,13 +293,13 @@ function pick(forms: Forms, count: number, locale: MailLocale): string {
 
 /**
  * Pure: the notification email for one person in their language (unknown locale: English). Counts only.
- * `unsubscribe` is the person's one-click page link (src/server/mail/unsubscribe.ts): it works without signing in.
+ * Turning these emails off is the settings link in the body (the platform's email takes no unsubscribe headers, and an
+ * own unsubscribe link is not allowed: docs/agent/email.md "Never").
  */
 export function renderLocalizedNotificationEmail(
   counts: {mentions: number; assigned: number},
   link: string,
   localeInput?: string | null,
-  unsubscribe?: string | null,
 ): {subject: string; text: string; html: string} {
   const locale: MailLocale = isMailLocale(localeInput) ? localeInput : 'en';
   const s = NOTIFICATION_STRINGS[locale];
@@ -313,7 +313,7 @@ export function renderLocalizedNotificationEmail(
   const settings = `${safeLink.replace(/\/+$/, '')}/settings/notifications`;
   const subject = clean(fill(s.subject, {summary}), 150);
   const intro = fill(s.intro, {summary});
-  const footer = mailFooter(locale, {privacy: privacyUrlFrom(safeLink), unsubscribe: unsubscribe ? clean(unsubscribe, 300) : null});
+  const footer = mailFooter(locale, {privacy: privacyUrlFrom(safeLink)});
   const text = [intro, '', `${s.open} ${safeLink}`, '', `${s.reason} ${s.stop} ${settings}`, s.noreply, ...footer.text].join('\n');
   const dir = locale === 'ar' || locale === 'ur' || locale === 'fa' ? 'rtl' : 'ltr';
   const html =

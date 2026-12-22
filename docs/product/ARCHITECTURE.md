@@ -79,7 +79,7 @@ Every route has a row in the authz matrix (section 11).
 
 ## 7. Background jobs (`background.json`, handlers `src/server/jobs/`, wiring `src/server/background.ts`)
 
-16 lists, 10 scheduled (corrected 2026-12-03; the full table with times is `RUNBOOK.md` section 8). Every handler in `background.ts` is keyed by its LITERAL list name, because `npm run platform -- jobs` (and Publish) find handlers by name in that file; `tests/background-handlers.test.ts` checks handlers, `background.json` and the `*_LIST` constants agree. Scheduled lists have `concurrency: 1` and are claim-based and safe to repeat; each run is bounded (keyset pages, and a time budget well inside the platform's 60 s).
+15 lists, 10 scheduled (corrected 2026-12-22; the full table with times is `RUNBOOK.md` section 8). Every handler in `background.ts` is keyed by its LITERAL list name, because `npm run platform -- jobs` (and Publish) find handlers by name in that file; `tests/background-handlers.test.ts` checks handlers, `background.json` and the `*_LIST` constants agree. Scheduled lists have `concurrency: 1` and are claim-based and safe to repeat; each run is bounded (keyset pages, and a time budget well inside the platform's 60 s).
 
 | Job | At (UTC) | What |
 | --- | --- | --- |
@@ -92,7 +92,7 @@ Every route has a row in the authz matrix (section 11).
 | `morning-digest` | every 15 min | The morning digest of people who turned it on, at their hour. |
 | `due-reminders` | every 5 min | Cards and checklist items due soon. |
 | `notification-emails` | every 5 min | Opt-in mention and assignment emails. |
-| `invite-emails`, `access-request-emails` | on demand | Sent by routes (invites, approved access requests). |
+| `access-request-emails` | on demand | Sent by the route that approves a board access request. |
 | `due-reminder-at` | on demand | Nothing sends it any more; kept to finish timed-reminder jobs queued before `due-reminders` took them over. |
 | `notify-retry` | on demand | A notification an `afterResponse` step failed to make, sent again by the platform (`src/server/after-response.ts`). |
 | `flow-events` | on demand | `flowsAfterResponse` (`src/server/after-response.ts`): a bulk move of more than 20 cards on a board with a matching Flow runs its Flows here instead of after the answer (live site only; locally they run inline). |
@@ -101,12 +101,10 @@ Work after the answer (`afterResponse`, `waitUntil`) never fails the request; a 
 
 Check with `npm run platform -- jobs`.
 
-## 7b. Invite emails (Phase 11, `src/server/mail/`, `jobs/invite-email.ts`)
+## 7b. Email (the platform's own, `src/server/mail/deliver.ts`)
 
-- Flow: the invite route creates the `workspace_invites` row with `email_status = 'queued'`, seals `{address, raw token}` with the site secret (`sealInviteItem`, AES-GCM via `platform/auth/two-factor.ts`, bound to the inviter), and sends ONE job (at most `MAX_BATCH` = 5 invites) to `invite-emails` with a key `invite-email-<id>-<n>`. The payload shown in the Jobs tab holds nothing readable. The address is never stored in our tables (the row keeps only a keyed HMAC `email_hash` to bind the invite) and never logged.
-- Handler: skips rows already `sent`, used, expired or in an archived workspace; skips a stale job whose token was rotated by a resend; sends through `sendMail` (`mail/send.ts`: fixed Resend-compatible endpoint, 8 s timeout, `Idempotency-Key`, header-injection checks, never throws). Results: `sent`; `retry` (5xx, 429, timeout) throws so the platform retries; `failed` (4xx) marks the row at once; missing owner secrets `RESEND_API_KEY` or `MAIL_FROM` mark `not_configured`. A run stops after 40 s and leaves the rest to a retry.
-- Row state (migration `20261103160000_invite_email_status`): `email_status` (`queued`, `sent`, `failed`, `not_configured`, NULL), `email_queued_at`, `email_sent_at`, `email_attempts`, plus indexes on `(workspace_id, email_queued_at)` and `(created_by, email_queued_at)` that serve the hourly limits.
-- Without the secrets, or in the editor Preview, the create and resend responses carry an `emailPreview` (subject and body) for the inviter only. Client: `members/invite-modal.tsx`, `members/resend-email-modal.tsx`. Templates in 20 languages: `mail/templates.ts` (the 19 non-English ones are drafts).
+- Every email the app sends goes through the platform's `sendEmail()` from a background job (transactional; keys from our own ids). `deliver()` turns the platform's answer into what the job does next (`sent`, `retry`, `stop`, `skip`, `failed`); `EmailHealth` saves the owner's notice on `app_settings.email_problem` once per run. Spec: `docs/product/features/platform-email.md`.
+- Invites are not emailed: the invite routes answer the invite text once (`message`), and the dialog opens the inviter's own mail app with it. The Resend sender, its webhook, the one-click unsubscribe route and page, the invite email job and "resend email" were removed on 2026-12-22; the `workspace_invites.email_*` columns and `email_suppressions` stay, unused.
 
 ## 8. Client (`src/app/`)
 

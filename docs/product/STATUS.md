@@ -1,5 +1,10 @@
 # Lanefold: status (checked against code and docs, 2026-11-03)
 
+## Update: platform email (2026-12-22, roadmap item 1). Read with the updates below.
+- Every email the app sends goes through the platform's own email (`src/server/mail/deliver.ts`; spec `features/platform-email.md`): access approved, notification emails, the morning digest, billing alerts. No mail secret any more; the owner sets email up on the platform dashboard, and the `/dashboard` overview says what is missing.
+- Invites are no longer emailed: the dialog offers "Open in my email app" (the inviter's own mail app) and the link. The Resend sender and webhook, the one-click unsubscribe page and route, the invite email job, "resend email" and the invite email caps are removed; `email_suppressions` and the invite email columns stay, unused.
+- Background jobs: 15 lists, 10 schedules.
+
 ## Update: first browser check (2026-12-22). Read with the audit update below.
 - The first browser check of `/app` is done: `QA-2026-12-22.md` (sign-up, board, drag, card panel, chat, automations, calendar, dashboard, workload, members all pass). The older "no browser QA of `/app` ever done" lines below are history.
 - Fixed: the Offline banner pushed the board toolbar and chat composer off screen.
@@ -13,7 +18,7 @@
 - Flows, custom fields, recurring cards, card templates and share links are built (lines below that list them as missing are history). Card dependencies and time tracking were built and then removed by the owner (`HANDOFF.md` section 9).
 - Masked emails: every admin who is not the owner sees `m•••@•••.com` (domain hidden) in the workspace member list AND in the dashboard's Users list (`routes/user-search.ts`, since 2026-11-30). The template's own `/admin/users` (managed code) still shows the domain; reported upstream.
 - Plans: Trello-like limits since 2026-11-22 (`HANDOFF.md` section 2).
-- Background jobs: 16 lists, 10 schedules (`RUNBOOK.md` section 8; `notify-retry` added since); `npm run platform -- jobs` says ok.
+- Background jobs: 15 lists, 10 schedules (`RUNBOOK.md` section 8; `notify-retry` added since); `npm run platform -- jobs` says ok.
 
 Evidence level: code reading plus the review docs listed in `RUNBOOK.md` section 12. No browser check of `/app` is recorded anywhere (`QA-CHECKLIST.md` is the owner's script). The unit and integration suites (`tests/integration/` runs only with `TEST_DATABASE_URL` set, against the local `lanefold_test` database) and `npm run build` were run locally on 2026-11-03 and passed (1675 tests on the final run; a few in-flight fixes may still be pending, see the lead's final run for exact numbers). `npm run typecheck` reported 0 errors on 2026-11-03 (a typed `Link`/`useNavigate` wrapper in `src/app/nav.tsx`; the integration harness json is typed `any`); see the 2026-11-03 final update below.
 

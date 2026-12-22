@@ -19,11 +19,6 @@ import {
 import { config } from "../../platform/config";
 import { PERMISSIONS } from "../permissions";
 import { forgetEntitlements, getEntitlements } from "../entitlements";
-import {
-  enqueueInviteEmails,
-  sealInviteItem,
-} from "../jobs/invite-email";
-import { mailConfigured } from "../mail/send";
 import { acceptSeat, boardForLink, inviterMayInviteToBoard, type SeatResult } from "../board-seats";
 import { inviteLink, renderInviteEmail } from "../mail/templates";
 import { idOf, intField, invalid, objectOf } from "../validation";
@@ -36,8 +31,6 @@ import {
   type WorkspaceRole,
 } from "../workspaces";
 import { linkOrigin } from "../site-origin";
-import { INVITE_CAP_MESSAGE, inviteEmailCapped, type InviteCap } from "../invite-caps";
-import { lockNamed } from "../soft-limit";
 
 /**
  * Phase 4: members, join links, invites, roles (docs/product/SPEC.md §7, HANDOFF.md §4: links only, no emails).
@@ -54,14 +47,16 @@ import { lockNamed } from "../soft-limit";
  *   POST   /workspaces/:id/join-links                 {role, expiresInDays, maxUses}  -> {token} shown ONCE
  *   DELETE /workspaces/:id/join-links/:linkId         revoke
  *   GET    /workspaces/:id/invites?before=            single-use invites
- *   POST   /workspaces/:id/invites                    {role, expiresInDays, email?, sendEmail?}   -> {token} shown ONCE (+ emailStatus, emailPreview in test mode)
+ *   POST   /workspaces/:id/invites                    {role, expiresInDays, email?}   -> {token, message} shown ONCE
  *   DELETE /workspaces/:id/invites/:inviteId          revoke
- *   POST   /workspaces/:id/invites/:inviteId/email    {email} send the invite email again (Phase 11; rotates the token)
  * Anyone signed in:
  *   POST   /invites/accept                            {token} join with a link or an invite (a link is NOT a sign-in)
  *
  * Tokens: 32 random bytes, `lj_` (join link) or `iv_` (invite) + base64url; stored as SHA-256 only. An invite may be
  * bound to an email (stored only as a SHA-256 of the lower-cased address); it then works for that account only.
+ * The app never emails an invite (the platform's email may only go to an address its owner gave the app:
+ * docs/agent/email.md, docs/product/features/platform-email.md). `message` is the invite text for the inviter to send
+ * from their own mail app (the dialog's "Open in my email app"); shown once, never stored or logged.
  * Every "not valid" case (unknown, expired, used up, revoked, bound to another email) answers the same 404.
  * The seat is taken with ONE conditional update (`member_count < limit`) inside the same transaction that
  * consumes the link and adds the member, so a full workspace never ends with a consumed link.
@@ -184,10 +179,6 @@ const refusal = (
 };
 
 const FORBIDDEN_BODY = problem("forbidden", "You do not have access to this.");
-const UNVERIFIED_BODY = problem(
-  "email_unverified",
-  "Confirm your email address before sending invite emails. You can still share the invite link yourself.",
-);
 
 /** Workspace row locked for the rest of the transaction: serializes joins, leaves and removals. */
 const lockWorkspace = (tx: Prisma.TransactionClient, workspaceId: number) =>
@@ -252,21 +243,13 @@ const INVITE_CAP_LOCK = 7201;
 const TOKEN_TRY_LOCK = 7202;
 
 /**
- * Takes the workspace's invite lock for the rest of the transaction. createdRecently / emailLimited are then decided
+ * Takes the workspace's invite lock for the rest of the transaction. createdRecently is then decided
  * under it, in the SAME transaction as the insert or update they guard: a parallel burst queues here and each request
  * sees the rows the earlier ones wrote, so a cap holds exactly (MAP-12 / API-3), counted on our own tables.
  */
 export const lockInviteCap = (tx: Prisma.TransactionClient, workspaceId: number) =>
   tx.$executeRaw`SELECT pg_advisory_xact_lock(${INVITE_CAP_LOCK}::int, ${workspaceId}::int)`;
 
-/**
- * DATA-4: the locks for the caps that reach BEYOND one workspace, taken right after lockInviteCap in the same transaction:
- * the target address (its keyed hash: the per-recipient cap, counted across every workspace and board) and the inviter
- * (emailLimited's per-inviter hour and inviteCapFor's per-inviter day, across all their workspaces). Without them a burst
- * spread over several workspaces or boards passed every count at once. Order: workspace, address, inviter (soft-limit.ts).
- */
-export const lockInviteEmail = (tx: Prisma.TransactionClient, emailHash: string | null, inviterId: number) =>
-  lockNamed(tx, [...(emailHash ? [`invite-addr|${emailHash}`] : []), `invite-by|${inviterId}`]);
 
 /** True when the workspace already made CREATE_PER_HOUR links + invites in the last hour (call under lockInviteCap). */
 export async function createdRecently(
@@ -401,117 +384,20 @@ const inviteBody = validator("json", (value, c) => {
         message: "Enter a valid email address, or leave it empty.",
       };
   }
-  // Phase 11: `sendEmail` only makes sense with an address.
-  let sendEmail = false;
-  if (body.sendEmail !== undefined && body.sendEmail !== null) {
-    if (typeof body.sendEmail !== "boolean")
-      errors.sendEmail = { code: "invalid", message: "Send email must be true or false." };
-    else if (body.sendEmail && !email && !errors.email)
-      errors.sendEmail = {
-        code: "email_required",
-        message: "Enter an email address to send the invite by email.",
-      };
-    else sendEmail = body.sendEmail;
-  }
   if (Object.keys(errors).length) return invalid(c, errors);
   return {
     role: role!,
     expiresInDays: (days as { value: number }).value,
     email,
-    sendEmail,
   };
 });
 
-const resendBody = validator("json", (value, c) => {
-  const email = normalizeEmail(objectOf(value)?.email);
-  if (!email)
-    return invalid(c, {
-      email: { code: "invalid", message: "Enter the invited email address." },
-    });
-  return { email };
-});
-
 /**
- * Invite emails one workspace / one inviter may queue per hour (counted on the invite rows; no address is stored).
- * The inviter's count spans EVERY workspace: otherwise one account with many workspaces multiplies it.
+ * The invite text for the inviter to send from their own mail app (the dialog's "Open in my email app"), in the
+ * workspace's language: shown ONCE to the inviter who just made the invite, never stored, never logged. The link is
+ * built from the request's own origin when the site address is unknown.
  */
-const EMAIL_PER_HOUR_WORKSPACE = 30;
-const EMAIL_PER_HOUR_INVITER = 10;
-/** Sends per invite (the first one and every Resend), so one row cannot be used to flood an address. */
-const EMAIL_ATTEMPTS_MAX = 5;
-/**
- * An email still 'queued' this long after it was queued is taken as lost (its job was dropped or gave up without
- * settling the row) and may be sent again. Safe even if a slow job does run later: a resend rotates the token, and
- * the job skips a row whose token it does not carry.
- */
-const QUEUED_STALE_MS = 30 * 60_000;
-type EmailState = { emailStatus: string | null; emailQueuedAt: Date | null };
-/** Whether an invite email may be sent again: it failed, mail was not set up, or it has been queued too long. */
-const emailResendable = (r: EmailState, now = Date.now()) =>
-  r.emailStatus === "failed" ||
-  r.emailStatus === "not_configured" ||
-  (r.emailStatus === "queued" && r.emailQueuedAt !== null && now - r.emailQueuedAt.getTime() > QUEUED_STALE_MS);
-/** The same rule, as a `where` (the conditional update that claims the resend). */
-const resendableWhere = (now = Date.now()): Prisma.WorkspaceInviteWhereInput => ({
-  OR: [
-    { emailStatus: { in: ["failed", "not_configured"] } },
-    { emailStatus: "queued", emailQueuedAt: { lt: new Date(now - QUEUED_STALE_MS) } },
-  ],
-});
-
-/**
- * PRIV-3: the per-recipient (3 in 7 days, every workspace and board) and per-inviter daily caps on invite EMAILS,
- * after `emailLimited`. Matches both the keyed hash and the legacy plain one. Never says whether the address has an account.
- */
-export async function inviteCapFor(
-  db: Pick<PrismaClient, "workspaceInvite" | "user">,
-  email: string,
-  inviterId: number,
-): Promise<InviteCap | null> {
-  const [keyed, legacy, inviter] = await Promise.all([
-    inviteEmailHash(email),
-    sha256Hex(email),
-    db.user.findUnique({ where: { id: inviterId }, select: { createdAt: true } }),
-  ]);
-  return inviteEmailCapped(db, {
-    emailHashes: [keyed, legacy],
-    inviterId,
-    inviterCreatedAt: inviter?.createdAt ?? null,
-  });
-}
-
-/** The 429 body for a reached invite-email cap. */
-export const inviteCapProblem = (cap: InviteCap) => problem("rate_limited", INVITE_CAP_MESSAGE[cap]);
-
-export async function emailLimited(
-  db: Pick<PrismaClient, "workspaceInvite">,
-  workspaceId: number,
-  userId: number,
-): Promise<boolean> {
-  const since = new Date(Date.now() - 3600_000);
-  const [ws, mine] = await Promise.all([
-    db.workspaceInvite.findMany({
-      where: { workspaceId, emailQueuedAt: { gt: since } },
-      select: { id: true },
-      take: EMAIL_PER_HOUR_WORKSPACE,
-    }),
-    db.workspaceInvite.findMany({
-      where: { createdBy: userId, emailQueuedAt: { gt: since } }, // @@index([createdBy, emailQueuedAt])
-      select: { id: true },
-      take: EMAIL_PER_HOUR_INVITER,
-    }),
-  ]);
-  return (
-    ws.length >= EMAIL_PER_HOUR_WORKSPACE || mine.length >= EMAIL_PER_HOUR_INVITER
-  );
-}
-
-/**
- * The email as it would be sent, shown ONLY to the inviter who just made the invite and only when email is not set up
- * (or in the Preview): never stored, never logged. The link is built from the request's own origin when the site address
- * is unknown.
- */
-async function previewFor(
+async function inviteMessage(
   c: { req: { url: string } },
   db: PrismaClient,
   workspaceId: number,
@@ -940,9 +826,6 @@ export const memberRoutes = new Hono()
           usedAt: true,
           createdBy: true,
           createdAt: true,
-          emailStatus: true,
-          emailSentAt: true,
-          emailQueuedAt: true,
         },
       });
       const now = Date.now();
@@ -953,11 +836,6 @@ export const memberRoutes = new Hono()
           role: r.role,
           // Whether it is tied to an address; the address itself is never stored or shown.
           boundToEmail: r.emailHash !== null,
-          // Phase 11: queued | sent | failed | not_configured, or null when no email was requested.
-          emailStatus: r.emailStatus,
-          emailSentAt: r.emailSentAt,
-          // Whether "Resend" applies (failed, mail not set up, or stuck queued): the screen shows the button on it.
-          emailResendable: r.emailHash !== null && emailResendable(r, now),
           expiresAt: r.expiresAt,
           used: r.usedAt !== null,
           active: r.usedAt === null && r.expiresAt.getTime() > now,
@@ -978,10 +856,8 @@ export const memberRoutes = new Hono()
     requireWorkspaceRole("admin"),
     async (c) => {
       const { db, workspaceId, member, viewer } = c.var;
-      const { role, expiresInDays, email, sendEmail } = c.req.valid("json");
+      const { role, expiresInDays, email } = c.req.valid("json");
       if (!canGrant(member.role, role)) return c.json(FORBIDDEN_BODY, 403);
-      // The site's own sender must not carry text from an account nobody has proven they own (phishing, spam).
-      if (sendEmail && !viewer.emailVerified) return c.json(UNVERIFIED_BODY, 403);
       const ent = await getEntitlements(db, workspaceId);
       if (!ent) return notFound(c);
       if (ent.readOnly)
@@ -1001,22 +877,14 @@ export const memberRoutes = new Hono()
           409,
         );
       const token = newToken("iv");
-      const configured = mailConfigured();
       const [tokenHash, emailHash] = await Promise.all([
         sha256Hex(token),
         email ? inviteEmailHash(email) : Promise.resolve(null),
       ]);
-      // Every cap is decided under the workspace's invite lock (and, for an email, the address's and the inviter's:
-      // DATA-4), in the same transaction as the insert.
+      // The cap is decided under the workspace's invite lock, in the same transaction as the insert.
       const made = await db.$transaction(async (tx) => {
         await lockInviteCap(tx, workspaceId);
-        if (sendEmail) await lockInviteEmail(tx, emailHash, viewer.id!);
-        if (await createdRecently(tx, workspaceId)) return "invites" as const;
-        if (sendEmail && (await emailLimited(tx, workspaceId, viewer.id!))) return "emails" as const;
-        if (sendEmail && email) {
-          const cap = await inviteCapFor(tx, email, viewer.id!);
-          if (cap) return { cap };
-        }
+        if (await createdRecently(tx, workspaceId)) return null;
         return tx.workspaceInvite.create({
           data: {
             workspaceId,
@@ -1025,67 +893,29 @@ export const memberRoutes = new Hono()
             role,
             expiresAt: expiry(expiresInDays),
             createdBy: viewer.id!,
-            ...(sendEmail
-              ? { emailStatus: "queued", emailQueuedAt: new Date() }
-              : {}),
           },
           select: { id: true, role: true, expiresAt: true },
         });
       });
-      if (made === "invites")
+      if (!made)
         return c.json(
           problem("rate_limited", "Too many invites. Try again in an hour."),
           429,
         );
-      if (made === "emails")
-        return c.json(
-          problem(
-            "rate_limited",
-            "Too many invite emails. Try again in an hour, or share the link yourself.",
-          ),
-          429,
-        );
-      if ("cap" in made) return c.json(inviteCapProblem(made.cap), 429);
       const row = made;
       await audit(db, {
         actorUserId: viewer.id,
         action: "workspace.invite.created",
         target: ["workspace", workspaceId],
-        meta: { inviteId: row.id, role, bound: email !== null, emailed: sendEmail },
+        meta: { inviteId: row.id, role, bound: email !== null },
       });
-      let emailStatus: string | null = null;
-      if (sendEmail && email) {
-        emailStatus = configured ? "queued" : "not_configured";
-        const item = await sealInviteItem(viewer.id!, row.id, email, token);
-        const queued =
-          item !== null &&
-          (await enqueueInviteEmails(
-            c.req.url,
-            workspaceId,
-            viewer.id!,
-            [item],
-            `invite-email-${row.id}-0`,
-          ));
-        if (!queued) {
-          emailStatus = "failed";
-          await db.workspaceInvite.updateMany({
-            where: { id: row.id, workspaceId },
-            data: { emailStatus: "failed" },
-          });
-        }
-      }
-      // Local test mode: email is not set up, or this is the editor Preview. The inviter sees what would be sent.
-      const emailPreview =
-        sendEmail && (!configured || config.preview)
-          ? await previewFor(c, db, workspaceId, viewer.name, role, row.expiresAt, token)
-          : null;
+      const message = await inviteMessage(c, db, workspaceId, viewer.name, role, row.expiresAt, token);
       return c.json(
         {
           ...row,
           boundToEmail: email !== null,
           token,
-          emailStatus,
-          ...(emailPreview ? { emailPreview: { ...emailPreview, configured } } : {}),
+          ...(message ? { message } : {}),
         },
         201,
       );
@@ -1120,152 +950,6 @@ export const memberRoutes = new Hono()
         meta: { inviteId },
       });
       return c.json({ revoked: true });
-    },
-  )
-
-  // Phase 11: send the invite email again (a failed or not-configured one). The token is stored only as a hash, so
-  // a resend ROTATES it (the old link stops working) and the admin types the address again; it is checked against the
-  // invite's keyed hash and travels only in the sealed job payload.
-  .post(
-    "/workspaces/:id/invites/:inviteId/email",
-    resendBody,
-    withViewer,
-    requireAuth,
-    withDb,
-    requireWorkspaceRole("admin"),
-    async (c) => {
-      const { db, workspaceId, viewer, member } = c.var;
-      const { email } = c.req.valid("json");
-      const inviteId = idOf(c.req.param("inviteId"));
-      if (!inviteId) return notFound(c, "invite");
-      const invite = await db.workspaceInvite.findFirst({
-        where: {
-          id: inviteId,
-          workspaceId,
-          boardId: null, // MAP-6: board invites are never resent from the workspace's list
-          usedAt: null,
-          expiresAt: { gt: new Date() },
-          ...(await notOwnerMade(db, workspaceId, member.role)),
-        },
-        select: { id: true, role: true, emailHash: true, emailStatus: true, emailQueuedAt: true, emailAttempts: true, expiresAt: true, createdBy: true },
-      });
-      if (!invite) return notFound(c, "invite");
-      if (!viewer.emailVerified) return c.json(UNVERIFIED_BODY, 403);
-      const matches =
-        invite.emailHash !== null &&
-        (invite.emailHash === (await inviteEmailHash(email)) ||
-          invite.emailHash === (await sha256Hex(email)));
-      const resendable = emailResendable(invite);
-      // Only the inviter (who knows the address) hears about a mismatch or a not-resendable invite; anyone else
-      // gets the same 404 as an unknown invite unless the address matches AND it can be resent, so a guessed
-      // address cannot be tested against it (a 409 would otherwise confirm the guess).
-      if (invite.createdBy !== viewer.id && (!matches || !resendable)) return notFound(c, "invite");
-      if (!matches)
-        return invalid(c, {
-          email: {
-            code: "mismatch",
-            message: "That is not the address this invite was made for.",
-          },
-        });
-      if (!resendable)
-        return c.json(
-          problem("not_resendable", "Only a failed invite email can be sent again."),
-          409,
-        );
-      if (invite.emailAttempts >= EMAIL_ATTEMPTS_MAX)
-        return c.json(
-          problem("rate_limited", "This invite was already emailed several times. Share its link yourself."),
-          429,
-        );
-      const ent = await getEntitlements(db, workspaceId);
-      if (!ent) return notFound(c);
-      if (ent.readOnly)
-        return c.json(
-          problem(
-            "workspace_read_only",
-            "This workspace is read-only until its plan limits are fixed.",
-          ),
-          409,
-        );
-      const token = newToken("iv");
-      const tokenHash = await sha256Hex(token);
-      const configured = mailConfigured();
-      const addrHash = await inviteEmailHash(email);
-      // The email caps and the claim of the resend in one transaction, under the workspace's, the address's and the
-      // inviter's locks (DATA-4).
-      const rotated = await db.$transaction(async (tx) => {
-        await lockInviteCap(tx, workspaceId);
-        await lockInviteEmail(tx, addrHash, viewer.id!);
-        if (await emailLimited(tx, workspaceId, viewer.id!)) return null;
-        const cap = await inviteCapFor(tx, email, viewer.id!);
-        if (cap) return { cap };
-        return tx.workspaceInvite.updateMany({
-          where: {
-            id: invite.id,
-            workspaceId,
-            boardId: null,
-            usedAt: null,
-            ...resendableWhere(),
-          },
-          data: {
-            tokenHash,
-            emailStatus: "queued",
-            emailQueuedAt: new Date(),
-          },
-        });
-      });
-      if (!rotated)
-        return c.json(
-          problem(
-            "rate_limited",
-            "Too many invite emails. Try again in an hour, or share the link yourself.",
-          ),
-          429,
-        );
-      if ("cap" in rotated) return c.json(inviteCapProblem(rotated.cap), 429);
-      if (rotated.count === 0)
-        return c.json(
-          problem("not_resendable", "Only a failed invite email can be sent again."),
-          409,
-        );
-      await audit(db, {
-        actorUserId: viewer.id,
-        action: "workspace.invite.email_resent",
-        target: ["workspace", workspaceId],
-        meta: { inviteId: invite.id },
-      });
-      let emailStatus = configured ? "queued" : "not_configured";
-      const item = await sealInviteItem(viewer.id!, invite.id, email, token);
-      const queued =
-        item !== null &&
-        (await enqueueInviteEmails(
-          c.req.url,
-          workspaceId,
-          viewer.id!,
-          [item],
-          // Unique per resend: every resend rotates the token. A counter is not (the job does not count a run that
-          // found mail not configured or the inviter's role gone), and the platform drops a key it saw in 24 h,
-          // which left the invite 'queued' for good.
-          `invite-email-${invite.id}-${tokenHash.slice(0, 16)}`,
-        ));
-      if (!queued) {
-        emailStatus = "failed";
-        await db.workspaceInvite.updateMany({
-          where: { id: invite.id, workspaceId },
-          data: { emailStatus: "failed" },
-        });
-      }
-      const emailPreview =
-        !configured || config.preview
-          ? await previewFor(c, db, workspaceId, viewer.name, invite.role, invite.expiresAt, token)
-          : null;
-      return c.json({
-        id: invite.id,
-        emailStatus,
-        // The old link no longer works: the new one is shown to the admin who asked.
-        token,
-        ...(emailPreview ? { emailPreview: { ...emailPreview, configured } } : {}),
-      });
     },
   )
 

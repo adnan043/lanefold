@@ -6,8 +6,10 @@ import {rules} from '../../lib/rules';
 import {
   Badge,
   Button,
+  buttonClass,
   ErrorNote,
   Field,
+  Icon,
   LoadingBlock,
   Menu,
   Notice,
@@ -21,6 +23,7 @@ import {
 } from '../../portal/ui';
 import {useMe} from '../../portal/shared';
 import {type ApiError, type BoardT, call} from '../api';
+import {type InviteMessage, mailtoHref} from '../members/invite-text';
 import {boardMembersQuery} from './share-board-header';
 import {useNavigate} from '../nav';
 import {useDebounced} from '../chat/api';
@@ -47,8 +50,8 @@ export type Members = {
   accessRequests?: number;
 };
 type Candidate = {id: number; name: string; workspaceRole: string};
-type Pending = {id: number; role: Role; expiresAt: string; emailStatus: string | null; canRevoke: boolean};
-type Invited = {result: 'added' | 'already' | 'invited'; link?: string; emailStatus?: string; emailPreview?: {subject: string; text: string; configured: boolean}};
+type Pending = {id: number; role: Role; expiresAt: string; canRevoke: boolean};
+type Invited = {result: 'added' | 'already' | 'invited'; link?: string; message?: InviteMessage};
 
 const candidatesQuery = (boardId: number, q: string) =>
   queryOptions({
@@ -265,7 +268,8 @@ function InviteByEmail({boardId, roleChoices, onDone}: {boardId: number; roleCho
   const [role, setRole] = useState<Role>('member');
   const [pending, setPending] = useState(false);
   const [status, setStatus] = useState('');
-  const [sent, setSent] = useState<Invited | null>(null);
+  /** The invite just made, with the address it was typed for (kept only in this browser, for "Open in my email app"). */
+  const [sent, setSent] = useState<(Invited & {email: string}) | null>(null);
   const linkField = useRef<HTMLInputElement>(null);
   const form = useForm({email: ''}, {email: [rules.required(t('boards.share.emailInvalid')), rules.email(t('boards.share.emailInvalid')), rules.maxLength(254)]});
 
@@ -274,11 +278,12 @@ function InviteByEmail({boardId, roleChoices, onDone}: {boardId: number; roleCho
     setStatus('');
     setSent(null);
     try {
-      const res = await call<Invited>('POST', `/boards/${boardId}/invites`, {email: values.email.trim(), role});
+      const email = values.email.trim();
+      const res = await call<Invited>('POST', `/boards/${boardId}/invites`, {email, role});
       form.reset();
       if (res.result === 'invited') {
-        setSent(res);
-        toast.success(res.emailStatus === 'queued' ? t('boards.share.inviteSent') : t('boards.share.inviteMade'));
+        setSent({...res, email});
+        toast.success(t('boards.share.inviteMade'));
         await queryClient.invalidateQueries({queryKey: ['board-members', boardId, 'invites']});
       } else {
         toast.success(res.result === 'added' ? t('boards.share.addedByEmail') : t('boards.share.alreadyOnBoard'));
@@ -322,7 +327,6 @@ function InviteByEmail({boardId, roleChoices, onDone}: {boardId: number; roleCho
       )}
       {sent?.link && (
         <div className="lf-share-sent">
-          {sent.emailStatus !== 'queued' && <Notice tone="warning">{t('boards.share.emailNotSent')}</Notice>}
           <Field id="lf-share-invite-link" label={t('boards.share.inviteLinkOnce')}>
             <input ref={linkField} readOnly value={sent.link} dir="ltr" onFocus={event => event.currentTarget.select()} />
           </Field>
@@ -333,7 +337,13 @@ function InviteByEmail({boardId, roleChoices, onDone}: {boardId: number; roleCho
               onClick={() => void copyText(sent.link!, linkField.current).then(ok => ok && toast.success(t('boards.share.copied')))}>
               {t('boards.share.copy')}
             </Button>
+            {sent.message && (
+              <a className={buttonClass({variant: 'secondary'})} href={mailtoHref(sent.email, sent.message)}>
+                <Icon name="mail" size={16} /> {t('invite.openEmail')}
+              </a>
+            )}
           </div>
+          <p className="lf-share-hint">{t('invite.messageHint')}</p>
         </div>
       )}
     </section>

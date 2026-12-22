@@ -39,7 +39,7 @@ A kanban app with built-in chat, on ONE Astro + Cloudflare Worker project (Hono 
 
 ## 3. Run locally
 - Postgres runs in Docker (container `lanefold-pg`, port 5480, databases `lanefold` and `lanefold_test`); `docker start lanefold-pg` if it is stopped (it listens on `localhost:5480`). Both databases need `npx prisma migrate deploy` after every new migration folder (the newest is listed by `ls prisma/migrations`; `npx prisma migrate status` names what is pending); run it once per database by pointing `DATABASE_URL` at it for that one command. Never run integration tests against `lanefold`: they empty the tables.
-- `.env` (git-ignored, never commit, never print) holds: `SITE_URL`, `DATABASE_URL`, `JWT_SECRET`, optional `SITE_KEY`, `SITE_PREVIEW`. Invite email also needs two owner secrets added in the dashboard (not in `.env`): `RESEND_API_KEY` and `MAIL_FROM` (section 8b). Template: `.env.example`.
+- `.env` (git-ignored, never commit, never print) holds: `SITE_URL`, `DATABASE_URL`, `JWT_SECRET`, optional `SITE_KEY`, `SITE_PREVIEW`. Email needs no secret: it is the platform's own (section 8b). Template: `.env.example`.
 - Nobody becomes owner locally. Sign up at `/account/register/` (the code prints in the dev server output), then `npm run dev-admin -- <that address>` makes that account an admin of the LOCAL database. On the live site the owner comes ONLY from "View as admin" in the platform dashboard (`AGENTS.md`). `SITE_OWNER_EMAILS` is read by nothing in `src/` or `scripts/` (checked 2026-11-30): setting it does nothing.
 - Apply the schema: `npx prisma migrate deploy` (against the `DATABASE_URL` database).
 - Start: `npm run dev` (runs `prisma generate` then `astro dev`). In the editor the Preview already runs this: do not start a second dev server. Build: `npm run build`.
@@ -51,15 +51,13 @@ Read only through `config` (`src/platform/config.ts`) and `config.ownerSecret('N
 |---|---|---|---|
 | `SITE_URL` | platform (plain var) | the site's own address, canonical URLs, links in emails | the platform's own `/site-api` calls fail |
 | `DATABASE_URL` | platform (secret) | the Site Database | every route answers 503 `site_database_disabled` |
-| `JWT_SECRET` | platform (secret) | sign-in tokens; sealed invite payloads; the keyed IP hashes of rate limits and the public board page; read-only fallback for unsubscribe links and suppression hashes made before the email key (`src/server/email-key.ts`: new ones use a random key kept in `app_secrets`, so a rotation no longer breaks them) | auth answers 503 `auth_not_configured` |
-| `SITE_KEY` | platform (secret) | relayed account emails | account emails do not go out |
+| `JWT_SECRET` | platform (secret) | sign-in tokens; the keyed IP hashes of rate limits and the public board page; read-only fallback for unsubscribe links and suppression hashes made before the email key (`src/server/email-key.ts`: new ones use a random key kept in `app_secrets`, so a rotation no longer breaks them) | auth answers 503 `auth_not_configured` |
+| `SITE_KEY` | platform (secret) | relayed account emails, and the app's own emails through the platform (`sendEmail`) | no email goes out |
 | `SITE_PREVIEW` | platform, editor Preview only (`1`) | Preview behaviour (no mail, no `X-Frame-Options`) | n/a |
-| owner secret `RESEND_API_KEY` | owner, dashboard | invite emails, access-approved emails, notification emails, the morning digest email (no Flow action sends email) | mail is skipped: invites show "Email not set up"; notification emails send nothing; no error to users |
-| owner secret `MAIL_FROM` | owner, dashboard | same as above (verified sender, for example `Lanefold <no-reply@your-domain>`) | same |
-| owner secret `RESEND_WEBHOOK_SECRET` | owner, dashboard, after creating the webhook in Resend (`owner-actions.md`) | bounce and complaint handling: `POST /site-api/email/resend-webhook` puts addresses that bounced for good or marked mail as spam on `email_suppressions` | the route answers 404; bounced and complaining addresses keep getting invites, notification emails and digests |
+| email set up on the platform | owner, platform dashboard (Plugins → Email: a sending domain; the app's Plugins tab: its sender) | access-approved emails, notification emails, the morning digest email, billing alert emails | nothing is emailed; the `/dashboard` overview tells the owner why (`app_settings.email_problem`) |
 | Storage and a pack | owner, platform Storage tab | file uploads | uploads answer `E_STORAGE_NEEDS_PACK` |
 | sandbox prices `pro-monthly`, `team-monthly` | owner, `npm run platform -- prices add ...` | plan checkout | billing says "Payments are not set up yet" |
-`ownerSecret` is read only in `src/server/mail/send.ts` (`RESEND_API_KEY`, `MAIL_FROM`) and `src/server/routes/resend-webhook.ts` (`RESEND_WEBHOOK_SECRET`). Never put a value in `.env`, a doc, a log or git.
+The server reads no owner secret (`config.ownerSecret`) any more: email is the platform's own (since roadmap item 1, 2026-12-22). Never put a secret's value in `.env`, a doc, a log or git.
 
 ## 3c. Migrations: order, repeat-safety, destructive ones (checked 2026-11-04)
 Order: every folder sorts after the previous one by name (lexicographic = chronological); verified for all folders present. `prisma migrate status` on local `lanefold_test` (read only) listed all but the newest as applied; the live database has only the 7 template migrations.
@@ -132,7 +130,7 @@ opts an address out, restores the rows as a backup would, replays the ledger and
 - Owner steps: (1) create sandbox prices `npm run platform -- prices add --key pro-monthly ...` and `--key team-monthly ...` (see `docs/agent/payments.md`); until both exist, billing shows "Payments are not set up yet" and checkout answers 404 `e_price_not_found`. (2) Turn on Storage and a Storage pack (uploads answer `E_STORAGE_NEEDS_PACK` before). (3) The owner opens the admin with "View as admin" in the platform dashboard (nothing to set). (4) Move the owner's own test workspace to Team via the sandbox checkout. Show `TestModeBadge` wherever checkout appears. Going live later = connect a gateway.
 
 ## 8. Background jobs (`background.json`; wired in `src/server/background.ts`, handlers in `src/server/jobs/`)
-16 lists, 10 of them scheduled (checked 2026-12-03 against `background.json`; `npm run platform -- jobs` prints "ok (16 list(s), 10 schedule(s))"; `tests/background-handlers.test.ts` checks this table names every list).
+15 lists, 10 of them scheduled (checked 2026-12-22 against `background.json`; `npm run platform -- jobs` prints "ok (15 list(s), 10 schedule(s))"; `tests/background-handlers.test.ts` checks this table names every list).
 | Job | Schedule (UTC) | What |
 |---|---|---|
 | `notification-emails` | every 5 min | Email mentions and assignments to people who switched it on. |
@@ -145,7 +143,6 @@ opts an address out, restores the rows as a backup would, replays the ledger and
 | `grace-sweep` | daily 04:20 | Start or clear over-limit grace periods. |
 | `old-data-cleanup` | hourly, data `{inviteDays: 30, notificationDays: 90, auditDays: 365, boardExitDays: 30}` | Delete old invites, join links, read notifications (unread after 180 days), expired sign-in rows, security-log rows older than 365 days and card board-move rows older than 30 days, in batches within a time budget. Card activity is kept for the life of its board. |
 | `stale-cards` | daily 05:00 | Remind people of cards that sat too long in one lane. |
-| `invite-emails` | not scheduled; sent by the invite routes | Email workspace invites (at most 5 per job; retries 4, concurrency 2). |
 | `access-request-emails` | not scheduled; sent when a board access request is approved | Email the person who asked. |
 | `due-reminder-at` | not scheduled; nothing sends it any more | Kept only to finish timed-reminder jobs queued before `due-reminders` took them over (`jobs/due-reminders.ts`). |
 | `flow-events` | not scheduled; sent after a bulk move of more than 20 cards on a board that has a Flow for it (`src/server/after-response.ts`) | Run those Flows on the job runner (60 s, retried, visible in the Jobs tab) instead of after the answer. |
@@ -153,12 +150,11 @@ opts an address out, restores the rows as a backup would, replays the ledger and
 | `billing-alert-emails` | not scheduled; sent when a billing alert is recorded (`src/server/billing-alerts.ts`) | Email the alert (ids only) to the address saved on the dashboard's Billing screen; a problem is shown on the alert (`src/server/jobs/billing-alert-email.ts`). |
 Handlers are idempotent and bounded (keyset pages and a time budget inside the 60 s run). Check with `npm run platform -- jobs`. Work a route does after its answer (`afterResponse`) logs a failure as `E_AFTER_RESPONSE_FAILED <label>`; search the Worker log for that code.
 
-## 8b. Invite emails (Phase 11; optional, links always work)
-- Creating an invite (`POST /workspaces/:id/invites`) may carry `email` and `sendEmail`. The invite row is marked `queued`, a sealed job payload (address and token encrypted with the site secret, bound to the inviter; nothing readable in the Jobs tab) is sent to the `invite-emails` list, and the handler sends through `src/server/mail/send.ts`. The address is never stored in our tables (only a keyed hash on the row binds the invite to it) and never logged.
-- Status on the invite row: `queued`, `sent`, `failed`, `not_configured`, or NULL when no email was asked for. 5xx, 429 and timeouts retry; a 4xx marks `failed` at once; missing secrets mark `not_configured` and stop. The provider gets an `Idempotency-Key`.
-- Resend: `POST /workspaces/:id/invites/:inviteId/email` (only for a failed or not-set-up invite; the admin types the address again; the token rotates so the old link stops working; at most 5 sends per invite).
-- Limits per hour: 30 invite emails per workspace, 10 per inviter (counted on the invite rows).
-- Needs the owner secrets `RESEND_API_KEY` and `MAIL_FROM` (`config.ownerSecret`). Without them, or in the editor Preview, the inviter sees an email preview (not sent) in the invite dialog.
+## 8b. Email (the platform's own; roadmap item 1, 2026-12-22)
+- Every email the app sends goes through the platform's `sendEmail()` via `src/server/mail/deliver.ts`, transactional, from a background job: access approved (`access-request-emails`), notification emails (`notification-emails`), the morning digest (`morning-digest`) and billing alerts (`billing-alert-emails`). Keys come from our own ids; no address in a key, tag, metadata or log line. Bounces and complaints are the platform's to skip. The editor Preview and local development send nothing (test answers).
+- A problem the owner must fix (`not_set_up`, `no_emails`, `domain_not_verified`, `paused`, `trial_recipient`) is saved on `app_settings.email_problem` and shown on the `/dashboard` overview (`GET /site-api/email/setup`, `site:maintenance:manage`); it clears after a run in which an email went. Busy answers retry with the same key; email not set up or today's limit stops the run and leaves the rest for the next one.
+- Invites are NOT emailed (the platform's email may only go to an address its owner gave the app). `POST /workspaces/:id/invites` and `POST /boards/:id/invites` answer `message: {subject, text}` once; the dialog's "Open in my email app" opens the inviter's own mail app with it (`src/app/members/invite-text.ts`). The `workspace_invites.email_*` columns and the `email_suppressions` table stay, unused.
+- Turning notification emails or the digest off is Settings → Notifications; every such email links there (no unsubscribe link of our own: `docs/agent/email.md`).
 
 ## 9. Polling (no WebSockets) and its cost
 | What | Interval | Route |
@@ -172,11 +168,11 @@ Review estimate (review-performance.md): a user with a board and chat open costs
 The OWNER publishes from the editor (agents cannot). Prepare, Build (`npm ci`, `npm run build`), Migrate (pending migrations on the live Site Database; a failure keeps the old version live; destructive SQL waits for approval), Deploy, Live. Rollback = redeploy an earlier deployment (migrations stay applied, so keep them backward-compatible). **Rollback across the first Lanefold Publish has never been tried**: no one has run the template build on a database with the Lanefold migrations applied. Treat the first Publish as one-way; the database snapshot taken before it is the only real undo. Before saying done: `npm run build`, `npm test` (with `TEST_DATABASE_URL`), Preview check, `review.md`. Never edit `wrangler` config, never commit `.env`.
 
 ## 11. Known gaps and open decisions
-The review docs (section 12) hold the findings; the owner's decision list (12 items with recommended answers) is in `owner-actions.md`. Re-checked in code: SEC1 (private board creator) and SEC2 (chat in read-only workspace) are fixed. Now done: `pg_trgm` trigram indexes (guarded migration), workspace archive/restore (owner only, no hard delete), account deletion cleanup (foreign keys, triggers, `file_deletions` outbox, blocked codes `last_workspace_owner`, `paid_workspace`, `workspace_needs_action`), `/jobs` removed. Also done: the account-deletion preflight (`GET /site-api/account/delete-preflight`, screen at `/app/settings/account`), Trello import and JSON/CSV board export (`routes/import-export.ts`, `/app/settings/import-export`), invite emails (section 8b). Still open: browser QA never done, polling has no ETag, Plus Jakarta Sans not adopted (Inter is used).
+The review docs (section 12) hold the findings; the owner's decision list (12 items with recommended answers) is in `owner-actions.md`. Re-checked in code: SEC1 (private board creator) and SEC2 (chat in read-only workspace) are fixed. Now done: `pg_trgm` trigram indexes (guarded migration), workspace archive/restore (owner only, no hard delete), account deletion cleanup (foreign keys, triggers, `file_deletions` outbox, blocked codes `last_workspace_owner`, `paid_workspace`, `workspace_needs_action`), `/jobs` removed. Also done: the account-deletion preflight (`GET /site-api/account/delete-preflight`, screen at `/app/settings/account`), Trello import and JSON/CSV board export (`routes/import-export.ts`, `/app/settings/import-export`), invite messages (section 8b). Still open: browser QA never done, polling has no ETag, Plus Jakarta Sans not adopted (Inter is used).
 
 ## 11b. Added 2026-11-04 (checked in code)
 - Public board `GET /site-api/public/boards/:token` (`routes/public-board.ts`) and page `/b/<token>/`; owner-side link routes are not built yet (`routes/board-share.ts` missing).
-- Notification emails: list `notification-emails`, schedule every 15 minutes, `GET/PATCH /site-api/notification-email`, settings screen `settings/notifications.tsx`; needs `RESEND_API_KEY` and `MAIL_FROM`; off per person by default.
+- Notification emails: list `notification-emails`, schedule every 15 minutes, `GET/PATCH /site-api/notification-email`, settings screen `settings/notifications.tsx`; sent through the platform's email (section 8b); off per person by default.
 - Board sync polls at 5 s, then 10 s after about 12 unchanged polls and 15 s after about 40 (`idleBaseMs`).
 
 ## 12. Docs index (`docs/product/`)

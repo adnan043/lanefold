@@ -20,6 +20,6 @@ describe('notification email wiring', () => {
   it('has its schedule, list and English strings', () => {
     expect(bg.lists['notification-emails']).toBeDefined();
     expect(bg.schedules['notification-emails']).toBeDefined();
-    for (const k of ['title', 'description', 'label', 'hint', 'off', 'digest', 'immediate', 'saving', 'unavailable']) expect(en[`notifEmail.${k}`]).toBeTruthy();
+    for (const k of ['title', 'description', 'label', 'hint', 'off', 'digest', 'immediate', 'saving']) expect(en[`notifEmail.${k}`]).toBeTruthy();
   });
 });

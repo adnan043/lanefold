@@ -1,6 +1,5 @@
 {
   "lists": {
-    "invite-emails": {"retries": 4, "concurrency": 2},
     "access-request-emails": {"retries": 4, "concurrency": 2},
     "billing-alert-emails": {"retries": 4, "concurrency": 1},
     "notification-emails": {"retries": 3, "concurrency": 1},

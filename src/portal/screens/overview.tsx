@@ -2,6 +2,7 @@ import {useQuery} from '@tanstack/react-query';
 import {Link} from '@tanstack/react-router';
 
 import {
+  type EmailProblem,
   emailSetupQuery,
   healthQuery,
   type OverviewCard,
@@ -51,6 +52,33 @@ const DUE: Record<OverviewCard['group'], {label: string; tone: Tone}> = {
 };
 
 const PLAN_TONES: Record<string, Tone> = {free: 'neutral', pro: 'brand', team: 'success'};
+
+/**
+ * What the owner reads when the platform's email refused one of the app's emails (notification emails, the morning
+ * digest, "access approved"). Plain words and where to fix it; never the platform's codes (docs/agent/email.md).
+ */
+const EMAIL_PROBLEMS: Record<EmailProblem, {title: string; body: string}> = {
+  not_set_up: {
+    title: "Email isn't set up",
+    body: "Lanefold can't send notification emails, morning digests or access emails yet. In the platform dashboard, add a sending domain on the Plugins → Email page, then the address this app sends as on the app's Plugins tab.",
+  },
+  no_emails: {
+    title: 'No emails left this month',
+    body: "Lanefold's emails are waiting. Add emails on the Plugins page of the platform dashboard; what waited goes out after that.",
+  },
+  domain_not_verified: {
+    title: "Your sending domain isn't verified",
+    body: "Lanefold's emails can't go until it is. Finish verifying the domain on the Plugins → Email page of the platform dashboard.",
+  },
+  paused: {
+    title: 'Email sending is paused',
+    body: "The platform paused sending for your account, so Lanefold's emails are waiting. The Plugins → Email page of the platform dashboard says why.",
+  },
+  trial_recipient: {
+    title: 'Emails go only to your own team during the trial',
+    body: 'Once your plan is active, Lanefold emails everyone who turned emails on. Until then, people outside your team get their notifications in the app only.',
+  },
+};
 
 const shortDate = (iso: string) =>
   new Intl.DateTimeFormat('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'}).format(new Date(`${iso}T00:00:00Z`));
@@ -144,13 +172,9 @@ export function Overview() {
           This copy has no Site Key, so sign-in codes and password resets are not emailed. The live site has one.
         </Notice>
       )}
-      {emailSetup.data && !emailSetup.data.bounceHandling && (
-        <Notice tone="warning" title="Bounce handling is not set up">
-          The app cannot tell when an email bounces or is marked as spam, so it keeps emailing those addresses, which hurts delivery for
-          everyone. In Resend, add a webhook to <code>/site-api/email/resend-webhook</code> on your site address for the events{' '}
-          <code>email.bounced</code> and <code>email.complained</code>. Then copy its signing secret and, in the platform dashboard, add it to your site&apos;s secrets as{' '}
-          <code>RESEND_WEBHOOK_SECRET</code>. The steps are under &quot;Bounces, complaints and DMARC&quot; in the owner checklist
-          (docs/product/owner-actions.md).
+      {emailSetup.data?.problem && (
+        <Notice tone={emailSetup.data.problem === 'trial_recipient' ? 'info' : 'warning'} title={EMAIL_PROBLEMS[emailSetup.data.problem].title}>
+          {EMAIL_PROBLEMS[emailSetup.data.problem].body}
         </Notice>
       )}
 

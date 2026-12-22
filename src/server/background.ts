@@ -10,7 +10,6 @@ import {runDueReminders, runTimedReminder} from './jobs/due-reminders';
 import {runDailyFlows} from './jobs/flows';
 import {runMorningDigest} from './jobs/morning-digest';
 import {runStaleCards} from './jobs/stale-cards';
-import {runInviteEmails} from './jobs/invite-email';
 import {runAccessApprovedEmail} from './jobs/access-request-email';
 import {runBillingAlertEmail} from './jobs/billing-alert-email';
 import {runRecurringCards} from './jobs/recurring-cards';
@@ -35,11 +34,6 @@ const live = <T>(work: () => Promise<T>) => withLiveEvents(config.siteUrl, work)
 
 export const background = defineBackground({
   // 'booking-reminders': async ({bookingId}, job) => { ... },
-  'invite-emails': async (data, job) => {
-    const db = getDb();
-    if (!db) throw new Error('The Site Database is off; trying again later.');
-    await runInviteEmails(db, data, job);
-  },
   'access-request-emails': async data => {
     const db = getDb();
     if (!db) throw new Error('The Site Database is off; trying again later.');
