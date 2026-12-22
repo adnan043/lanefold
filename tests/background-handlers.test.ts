@@ -8,7 +8,6 @@ import {ACCESS_REQUEST_EMAIL_LIST} from '../src/server/jobs/access-request-email
 import {BILLING_ALERT_EMAIL_LIST} from '../src/server/jobs/billing-alert-email';
 import {DUE_REMINDERS_LIST, TIMED_REMINDER_LIST} from '../src/server/jobs/due-reminders';
 import {FLOWS_LIST} from '../src/server/jobs/flows';
-import {INVITE_EMAIL_LIST} from '../src/server/jobs/invite-email';
 import {MORNING_DIGEST_LIST} from '../src/server/jobs/morning-digest';
 import {NOTIFICATION_EMAIL_LIST} from '../src/server/jobs/notification-email';
 import {NOTIFY_RETRY_LIST} from '../src/server/notifications';
@@ -32,7 +31,6 @@ describe('background handlers match background.json (OPS-7)', () => {
 
   it('keeps the list constants that routes send to in step with the handler names', () => {
     const constants = [
-      INVITE_EMAIL_LIST,
       ACCESS_REQUEST_EMAIL_LIST,
       BILLING_ALERT_EMAIL_LIST,
       NOTIFICATION_EMAIL_LIST,
@@ -69,13 +67,13 @@ describe('background handlers match background.json (OPS-7)', () => {
     const dir = new URL('../src/server/', import.meta.url);
     const files = readdirSync(dir, {recursive: true, encoding: 'utf8'}).filter(f => f.endsWith('.ts'));
     const names = new Set(files.flatMap(f => [...readFileSync(new URL(f, dir), 'utf8').matchAll(/ownerSecret\('([A-Z0-9_]+)'\)/g)].map(m => m[1]!)));
-    expect(names.has('RESEND_WEBHOOK_SECRET')).toBe(true);
+    // Email is the platform's own (src/server/mail/deliver.ts): no mail provider's secret is read any more.
+    expect([...names].filter(n => /RESEND|MAIL_FROM/.test(n))).toEqual([]);
     const ownerActions = readFileSync(new URL('../docs/product/owner-actions.md', import.meta.url), 'utf8');
     const runbook = readFileSync(new URL('../docs/product/RUNBOOK.md', import.meta.url), 'utf8');
     for (const name of names) {
       expect(ownerActions, `owner-actions.md names ${name}`).toContain(`\`${name}\``);
       expect(runbook, `RUNBOOK §3b names ${name}`).toContain(`owner secret \`${name}\``);
     }
-    expect(ownerActions).toMatch(/DMARC/);
   });
 });

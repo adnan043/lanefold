@@ -336,7 +336,6 @@ const TABLE: Row[] = [
   row('GET /workspaces/:id/invites', 'resource', {path: r => `/workspaces/${r.ws}/invites`, min: 'admin'}),
   row('POST /workspaces/:id/invites', 'resource', {path: r => `/workspaces/${r.ws}/invites`, body: () => ({}), min: 'admin'}),
   row('DELETE /workspaces/:id/invites/:inviteId', 'resource', {path: r => `/workspaces/${r.ws}/invites/${r.invite}`, min: 'admin'}),
-  row('POST /workspaces/:id/invites/:inviteId/email', 'resource', {path: r => `/workspaces/${r.ws}/invites/${r.invite}/email`, body: () => ({email: 'zqx-nobody@example.test'}), min: 'admin'}),
   row('POST /invites/accept', 'self', {path: () => '/invites/accept', body: () => ({token: `iv_${'A'.repeat(43)}`}), lenient: true}),
 
   // ---- workspace-audit.ts ------------------------------------------------------------------
@@ -418,10 +417,7 @@ const TABLE: Row[] = [
   // ---- audit fixes 2026-11-30 --------------------------------------------------------------
   row('GET /account/export', 'self'),
   row('GET /account/export/more', 'self', {path: () => '/account/export/more?list=comments&before=2147483647', note: 'PRIV-1: the next page of one of your own lists'}),
-  row('GET /email/unsubscribe', 'public', {path: () => '/email/unsubscribe?t=x_not_a_token', note: 'the signed token is the capability; a bad one answers 404'}),
-  row('POST /email/unsubscribe', 'public', {path: () => '/email/unsubscribe?t=x_not_a_token', note: 'one-click (RFC 8058), no sign-in; a bad token answers 404'}),
-  row('GET /email/setup', 'perm', {path: () => '/email/setup', note: 'site owners: whether the bounce webhook secret is added, a boolean only'}),
-  row('POST /email/resend-webhook', 'public', {path: () => '/email/resend-webhook', note: 'server to server, Svix-signed with an owner secret; 404 without the secret, 401 for a bad signature'}),
+  row('GET /email/setup', 'perm', {path: () => '/email/setup', note: "site owners: the last email problem the owner must fix (a word and a time), never an address"}),
   row('POST /workspaces/:id/billing/end-now', 'resource', {path: r => `/workspaces/${r.ws}/billing/end-now`, body: () => ({}), min: 'owner'}),
 
   // ---- /admin (src/platform/auth/admin.ts, site permissions) -------------------------------

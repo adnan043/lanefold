@@ -1,9 +1,7 @@
 import type {PrismaClient} from '../../generated/prisma/client';
 import {config} from '../../platform/config';
 import {renderLocalizedNotificationEmail} from '../mail/notification-templates';
-import {mailCredentials, sendMail, type MailResult} from '../mail/send';
-import {suppressedAddresses} from '../email-suppression';
-import {unsubscribeFor} from '../mail/unsubscribe';
+import {deliver, EmailHealth, type Send} from '../mail/deliver';
 import {MAIL_CONCURRENCY, runPool} from '../mail/pool';
 
 /**
@@ -18,6 +16,10 @@ import {MAIL_CONCURRENCY, runPool} from '../mail/pool';
  * Safe to repeat: the cursor is CLAIMED (compare and set) before the send, so a second run cannot mail the same rows; a
  * failed send that is worth retrying gives the claim back. Turning it off (or deleting the account) is honoured because
  * the candidate query reads the mode at run time.
+ *
+ * Sent through the platform's email (src/server/mail/deliver.ts), transactional, with a settings link to turn them
+ * off. Email not set up, no emails left, today's limit: the run stops, gives the claims back and does not throw, so the
+ * next scheduled run tries again (one refused call per run, never a retry storm); the owner sees why on /dashboard.
  */
 export const NOTIFICATION_EMAIL_LIST = 'notification-emails';
 export const EMAIL_KINDS = ['mentioned', 'message_mention', 'assigned'] as const;
@@ -25,9 +27,8 @@ export const EMAIL_MODES = ['off', 'digest', 'immediate'] as const;
 export type EmailMode = (typeof EMAIL_MODES)[number];
 export const MIN_GAP_MS: Record<'digest' | 'immediate', number> = {immediate: 3600_000, digest: 23 * 3600_000};
 /**
- * People one run reads and mails (OPS-4: it was 50 every 15 minutes, about 200 people an hour site-wide). At most 500:
- * the suppression check reads 500 addresses a call (email-suppression.ts MAX_CHECK). Mailed MAIL_CONCURRENCY at a
- * time inside RUN_BUDGET_MS, every 5 minutes (background.json): up to 6,000 people an hour.
+ * People one run reads and mails (OPS-4: it was 50 every 15 minutes, about 200 people an hour site-wide). Mailed
+ * MAIL_CONCURRENCY at a time inside RUN_BUDGET_MS, every 5 minutes (background.json): up to 6,000 people an hour.
  */
 export const MAX_PER_RUN = 500;
 const RUN_BUDGET_MS = 40_000;
@@ -36,13 +37,13 @@ type Candidate = {user_id: number; mode: string; cursor: bigint; notified_at: Da
 type Tally = {user_id: number; kind: string; c: number; m: bigint};
 
 export interface NotificationEmailDeps {
-  send?: typeof sendMail;
+  send?: Send;
   now?: () => Date;
 }
 
 /** Pure: the email for one person, from counts per kind, in their language. No names, no card titles, no address. */
-export function renderNotificationEmail(counts: {mentions: number; assigned: number}, link: string, locale?: string | null, unsubscribe?: string | null) {
-  return renderLocalizedNotificationEmail(counts, link, locale, unsubscribe);
+export function renderNotificationEmail(counts: {mentions: number; assigned: number}, link: string, locale?: string | null) {
+  return renderLocalizedNotificationEmail(counts, link, locale);
 }
 
 /** Pure: has this person's hourly/daily gap passed? */
@@ -53,11 +54,9 @@ export function gapPassed(mode: string, lastAt: Date | null, now: Date): boolean
 
 /** The handler for the `notification-emails` schedule. */
 export async function runNotificationEmails(db: PrismaClient, job: {attempt: number; maxAttempts: number}, deps: NotificationEmailDeps = {}): Promise<void> {
-  const send = deps.send ?? sendMail;
   const now = (deps.now ?? (() => new Date()))();
-  const creds = mailCredentials();
   const origin = config.siteUrl;
-  if (!creds || !origin) return; // email is not set up: nothing to do, and nothing to retry
+  if (!origin) return;
   const started = Date.now();
   const lastTry = job.attempt >= job.maxAttempts;
   const immediateCut = new Date(now.getTime() - MIN_GAP_MS.immediate);
@@ -87,9 +86,7 @@ export async function runNotificationEmails(db: PrismaClient, job: {attempt: num
       GROUP BY n.user_id, n.kind`,
     db.user.findMany({where: {id: {in: ids}, status: 'active', emailVerifiedAt: {not: null}}, select: {id: true, email: true}, take: MAX_PER_RUN}),
   ]);
-  // PRIV-3: addresses that chose "Don't email me again" are skipped (their rows are claimed, never mailed).
-  const blocked = await suppressedAddresses(db, users.map(u => u.email));
-  const emails = new Map(users.filter(u => !blocked.has(u.email)).map(u => [u.id, u.email]));
+  const emails = new Map(users.map(u => [u.id, u.email]));
   const byUser = new Map<number, {mentions: number; assigned: number; max: bigint}>();
   for (const t of tallies) {
     const e = byUser.get(t.user_id) ?? {mentions: 0, assigned: 0, max: 0n};
@@ -101,40 +98,50 @@ export async function runNotificationEmails(db: PrismaClient, job: {attempt: num
 
   // OPS-4: up to MAIL_CONCURRENCY people at a time (it was one at a time, 50 people a run). Each person is still
   // claimed alone right before their send, so an overlapping or retried run never mails the same rows twice, and the
-  // provider's idempotency key (`notif-<user>-<last id>`) covers a send that timed out after it was accepted.
+  // platform's idempotency key (`notif-<user>-<last id>`) covers a send that timed out after it was accepted.
   let retryLeft = false;
-  let slowDown = false;
+  let stopped = false;
+  const health = new EmailHealth();
   const work = due.filter(d => byUser.has(d.user_id));
-  const {skipped} = await runPool(work, MAIL_CONCURRENCY, () => !slowDown && Date.now() - started <= RUN_BUDGET_MS, async d => {
-    const sum = byUser.get(d.user_id)!;
-    const to = emails.get(d.user_id);
-    // Claim the rows (compare and set on the old cursor and mode): a repeated run, or someone who just switched it off, gets 0.
-    const claim = await db.userProfile.updateMany({
-      where: {userId: d.user_id, emailNotifyMode: d.mode, emailNotifyCursor: d.cursor},
-      data: {emailNotifyCursor: sum.max, emailNotifiedAt: now},
+  const giveBack = (d: Candidate, max: bigint) =>
+    db.userProfile.updateMany({where: {userId: d.user_id, emailNotifyCursor: max}, data: {emailNotifyCursor: d.cursor, emailNotifiedAt: d.notified_at ?? null}});
+  try {
+    const {skipped} = await runPool(work, MAIL_CONCURRENCY, () => !stopped && Date.now() - started <= RUN_BUDGET_MS, async d => {
+      const sum = byUser.get(d.user_id)!;
+      const to = emails.get(d.user_id);
+      // Claim the rows (compare and set on the old cursor and mode): a repeated run, or someone who just switched it off, gets 0.
+      const claim = await db.userProfile.updateMany({
+        where: {userId: d.user_id, emailNotifyMode: d.mode, emailNotifyCursor: d.cursor},
+        data: {emailNotifyCursor: sum.max, emailNotifiedAt: now},
+      });
+      if (claim.count === 0) return;
+      if (!to) return; // suspended or unverified: the rows are skipped, never mailed
+      const mail = renderNotificationEmail(sum, `${origin.replace(/\/+$/, '')}/app/`, d.locale);
+      const result = await deliver({to, ...mail, idempotencyKey: `notif-${d.user_id}-${sum.max}`, tag: 'notification'}, deps.send);
+      health.see(result);
+      if (result.outcome === 'sent' || result.outcome === 'skip') return;
+      if (result.outcome === 'stop') {
+        // Nobody can be emailed now (not set up, no emails left, today's limit): stop, give the claim back, and let the
+        // next scheduled run try again. No throw: a retry within minutes would only be refused again.
+        stopped = true;
+        await giveBack(d, sum.max);
+        return;
+      }
+      if (result.outcome === 'retry' && !lastTry) {
+        // Busy: start no more sends this run, give the claim back so the retry mails them again.
+        stopped = true;
+        await giveBack(d, sum.max);
+        retryLeft = true;
+        return;
+      }
+      // Refused for good (or busy on the last try): settled, never mailed. The user id and problem only, never the address.
+      console.warn('[notification-email] not delivered', d.user_id, result.problem ?? result.outcome);
     });
-    if (claim.count === 0) return;
-    if (!to) return; // suspended, unverified or suppressed: the rows are skipped, never mailed
-    // One-click unsubscribe (RFC 8058): the same signed link in the body and in the List-Unsubscribe header.
-    const unsub = await unsubscribeFor(origin, d.user_id, 'notifications');
-    const mail = renderNotificationEmail(sum, `${origin.replace(/\/+$/, '')}/app/`, d.locale, unsub?.page);
-    const result: MailResult = await send(
-      {to, subject: mail.subject, text: mail.text, html: mail.html, idempotencyKey: `notif-${d.user_id}-${sum.max}`, ...(unsub ? {headers: unsub.headers} : {})},
-      creds,
-    );
-    if (result.kind === 'sent') return;
-    if (result.kind === 'retry' && !lastTry) {
-      // The provider's rate limit: start no more sends this run (the rest stay unclaimed for the retry).
-      if (result.status === 429) slowDown = true;
-      // Give the claim back so the next run mails them again.
-      await db.userProfile.updateMany({where: {userId: d.user_id, emailNotifyCursor: sum.max}, data: {emailNotifyCursor: d.cursor, emailNotifiedAt: d.notified_at ?? null}});
-      retryLeft = true;
-    } else {
-      console.warn('[notification-email] not delivered', d.user_id, result.kind);
-    }
-  });
-  // People not reached (time budget, or the provider asked to slow down) were never claimed: the retry mails them.
-  if (skipped > 0) retryLeft = true;
+    // People not reached (time budget) were never claimed: the retry mails them. After a stop the next run does.
+    if (skipped > 0 && !stopped) retryLeft = true;
+  } finally {
+    await health.flush(db);
+  }
   if (retryLeft) throw new Error('Some notification emails were not accepted yet; trying again later.');
 }
 

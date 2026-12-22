@@ -2,12 +2,10 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {LOCALES} from '../src/server/validation';
 import {clean, inviteLink, renderInviteEmail} from '../src/server/mail/templates';
-import {sendMail} from '../src/server/mail/send';
 
 const LINK = inviteLink('https://lanefold.example', `iv_${'A'.repeat(43)}`);
 const base = {role: 'member', expiresAt: new Date('2026-12-01T10:00:00Z'), link: LINK, locale: 'en'};
 const PRIVACY = 'https://lanefold.example/privacy/';
-const CREDS = {apiKey: 're_secret_key_12345', from: 'Lanefold <no-reply@example.com>'};
 
 const HOSTILE: Array<[string, string]> = [
   ['script tag', '<script>alert(1)</script>'],
@@ -150,34 +148,5 @@ describe('name isolation', () => {
     expect(mail.text).toContain('\u2068x\u2069');
     expect(mail.text.match(/\u2068/g)).toHaveLength(2);
     expect(mail.text.match(/\u2069/g)).toHaveLength(2);
-  });
-});
-
-describe('mail sending with hostile input', () => {
-  it('never sends a subject or address with line breaks, and never leaks the body to logs', async () => {
-    const fetchFn = vi.fn(async () => new Response('{}', {status: 200}));
-    vi.stubGlobal('fetch', fetchFn);
-    const logs = [vi.spyOn(console, 'log'), vi.spyOn(console, 'warn'), vi.spyOn(console, 'error')];
-    expect((await sendMail({to: 'a@b.co', subject: 'x\r\nBcc: e@e.co', text: 't'}, CREDS)).kind).toBe('failed');
-    expect((await sendMail({to: 'a@b.co\r\nBcc: e@e.co', subject: 'x', text: 't'}, CREDS)).kind).toBe('failed');
-    expect((await sendMail({to: 'a@b.co,e@e.co', subject: 'x', text: 't'}, CREDS)).kind).toBe('failed');
-    expect(fetchFn).not.toHaveBeenCalled();
-    const mail = renderInviteEmail({...base, inviterName: 'Ana', workspaceName: 'Team'});
-    fetchFn.mockRejectedValueOnce(new Error(`boom ${mail.text}`));
-    expect((await sendMail({to: 'ana@example.org', subject: mail.subject, text: mail.text}, CREDS)).kind).toBe('retry');
-    for (const spy of logs) expect(JSON.stringify(spy.mock.calls)).not.toMatch(/ana@example\.org|iv_A/);
-  });
-
-  it('sends the idempotency key, a timeout signal, JSON-encoded hostile strings and manual redirects', async () => {
-    const fetchFn = vi.fn(async (_u: string, _i: RequestInit) => new Response('{"id":"m1"}', {status: 200}));
-    vi.stubGlobal('fetch', fetchFn);
-    const mail = renderInviteEmail({...base, inviterName: '"><img onerror=1>', workspaceName: 'W'});
-    const r = await sendMail({to: 'ana@example.org', subject: mail.subject, text: mail.text, html: mail.html, idempotencyKey: 'invite-1-abc'}, CREDS);
-    expect(r).toEqual({kind: 'sent', id: 'm1'});
-    const init = fetchFn.mock.calls[0][1];
-    expect((init.headers as Record<string, string>)['Idempotency-Key']).toBe('invite-1-abc');
-    expect(init.signal).toBeInstanceOf(AbortSignal);
-    expect(init.redirect).toBe('manual');
-    expect(JSON.parse(init.body as string).html).not.toMatch(/<img/);
   });
 });

@@ -6,12 +6,10 @@ import {type ApiError, call} from '../api';
 import {SettingsNav} from './nav';
 
 type Mode = 'off' | 'digest' | 'immediate';
-/** PRIV-2: why this person's own address gets no email from the site (null: it does). */
-type Suppressed = 'unsubscribed' | 'bounced' | 'complained' | null;
-type State = {mode: Mode; available: boolean; suppressed?: Suppressed};
+type State = {mode: Mode};
 const key = ['notification-email'];
 
-type Digest = {hour: number | null; timezone: string | null; mailConfigured: boolean; emailOn: boolean};
+type Digest = {hour: number | null; timezone: string | null; emailOn: boolean};
 const digestKey = ['morning-digest'];
 /** The local hours a morning digest can be made at (the server's CHECK is the same range). */
 const DIGEST_HOURS = [5, 6, 7, 8, 9, 10, 11, 12];
@@ -34,7 +32,6 @@ function DigestCard() {
     mutationFn: (hour: number | null) => call<Digest>('PATCH', '/morning-digest', {hour, timezone: browserZone()}),
     onSuccess: saved => {
       queryClient.setQueryData(digestKey, saved);
-      void queryClient.invalidateQueries({queryKey: key}); // the suppression notice above may have changed (PRIV-2)
       toast.success(t('settings.saved'));
     },
     onError: () => undefined, // shown next to the field below
@@ -63,7 +60,6 @@ function DigestCard() {
             />
           </Field>
           {value !== null && !data.emailOn && <p className="muted">{t('digest.emailOff')}</p>}
-          {value !== null && data.emailOn && !data.mailConfigured && <Notice tone="warning">{t('notifEmail.unavailable')}</Notice>}
           {save.isPending && (
             <p className="muted" role="status">
               {t('notifEmail.saving')}
@@ -90,7 +86,7 @@ export function NotificationSettings() {
     mutationFn: (mode: Mode) => call<State>('PATCH', '/notification-email', {mode}),
     onSuccess: saved => {
       queryClient.setQueryData(key, saved);
-      void queryClient.invalidateQueries({queryKey: digestKey}); // its `emailOn` (and the suppression notice) follow this choice
+      void queryClient.invalidateQueries({queryKey: digestKey}); // its `emailOn` follows this choice
       toast.success(t('settings.saved'));
     },
     onError: () => undefined, // shown next to the field below
@@ -107,10 +103,6 @@ export function NotificationSettings() {
           <Notice tone="danger">{query.error ? (query.error as ApiError).message : t('errors.unknown')}</Notice>
         ) : (
           <div className="lf-form">
-            {!data.available && <Notice tone="warning">{t('notifEmail.unavailable')}</Notice>}
-            {data.suppressed === 'unsubscribed' && <Notice>{t('notifEmail.suppressedUnsubscribed')}</Notice>}
-            {data.suppressed === 'bounced' && <Notice tone="warning">{t('notifEmail.suppressedBounced')}</Notice>}
-            {data.suppressed === 'complained' && <Notice tone="warning">{t('notifEmail.suppressedComplained')}</Notice>}
             <Field id="f-notif-email" label={t('notifEmail.label')} hint={t('notifEmail.hint')}>
               <Select
                 id="f-notif-email"

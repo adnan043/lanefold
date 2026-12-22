@@ -367,7 +367,7 @@ describe('page titles and descriptions', () => {
     expect(text).toMatch(new RegExp(`Notifications: ${DEFAULT_RETENTION.notificationDays} days after you read them, ${DEFAULT_RETENTION.unreadNotificationDays} days if you never do`));
     expect(text).toMatch(new RegExp(`without an account: ${DEFAULT_RETENTION.inviteDays} days`));
     expect(text).not.toMatch(/no automatic deletion/i);
-    expect(text, 'the suppression list is disclosed').toMatch(/keyed hash of that address/);
+    expect(text, 'email delivery and the old opt-outs are disclosed').toMatch(/hosting platform's email service[\s\S]*keyed hash of the address/);
     expect(text, 'access-approval emails carry names').toMatch(/approver's and board's names/);
   });
 });

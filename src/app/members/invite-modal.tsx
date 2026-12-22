@@ -3,13 +3,13 @@ import {useEffect, useRef, useState} from 'react';
 
 import {useI18n, useT} from '../../i18n';
 import {rules} from '../../lib/rules';
-import {Button, Checkbox, Field, Icon, Modal, Notice, SegmentedControl, Select, useForm} from '../../portal/ui';
+import {Button, buttonClass, Field, Icon, Modal, Notice, SegmentedControl, Select, useForm} from '../../portal/ui';
 import {call} from '../api';
-import {type EmailPreview, type EmailStatus} from './invite-text';
+import {type InviteMessage, mailtoHref} from './invite-text';
 
 type Kind = 'link' | 'invite';
-type Created = {kind: Kind; url: string; role: string; emailStatus: EmailStatus | null; preview: EmailPreview | null};
-type CreateResponse = {token: string; emailStatus?: EmailStatus | null; emailPreview?: EmailPreview};
+type Created = {kind: Kind; url: string; role: string; email: string; message: InviteMessage | null};
+type CreateResponse = {token: string; message?: InviteMessage};
 
 const DAYS = [1, 7, 14, 30];
 const ROLES = ['viewer', 'member', 'admin'] as const;
@@ -29,6 +29,7 @@ async function copyText(text: string, field: HTMLInputElement | null): Promise<b
 /**
  * Join link (many people, a use limit) or single-use invite (optionally for one address). The token comes back ONCE:
  * it is shown here with a copy button and is gone when the dialog closes (the server keeps only its hash).
+ * The app never emails an invite: "Open in my email app" hands the server's invite text to the inviter's own mail app.
  */
 export function InviteModal({workspaceId, open, onClose}: {workspaceId: number; open: boolean; onClose: () => void}) {
   const t = useT();
@@ -40,16 +41,11 @@ export function InviteModal({workspaceId, open, onClose}: {workspaceId: number; 
   const [status, setStatus] = useState('');
   const [created, setCreated] = useState<Created | null>(null);
   const [copied, setCopied] = useState(false);
-  // null = follow the default (on once an address is typed); true / false = the admin chose.
-  const [emailChoice, setEmailChoice] = useState<boolean | null>(null);
   const urlField = useRef<HTMLInputElement>(null);
   const form = useForm({maxUses: '10', email: ''}, {
     maxUses: kind === 'link' ? [rules.required(t('members.maxUsesRequired')), rules.wholeNumber(t('members.maxUsesRange')), v => (Number(v) >= 1 && Number(v) <= 100 ? null : t('members.maxUsesRange'))] : [],
     email: kind === 'invite' ? [rules.email(t('members.emailInvalid'))] : [],
   });
-
-  const hasEmail = kind === 'invite' && form.values.email.trim() !== '';
-  const sendEmail = hasEmail && (emailChoice ?? true);
 
   useEffect(() => {
     if (!copied) return;
@@ -59,12 +55,12 @@ export function InviteModal({workspaceId, open, onClose}: {workspaceId: number; 
 
   const create = useMutation({
     mutationFn: async () => {
-      const body = kind === 'link' ? {role, expiresInDays: Number(days), maxUses: Number(form.values.maxUses)} : {role, expiresInDays: Number(days), ...(form.values.email.trim() ? {email: form.values.email.trim(), sendEmail} : {})};
+      const body = kind === 'link' ? {role, expiresInDays: Number(days), maxUses: Number(form.values.maxUses)} : {role, expiresInDays: Number(days), ...(form.values.email.trim() ? {email: form.values.email.trim()} : {})};
       const res = await call<CreateResponse>('POST', `/workspaces/${workspaceId}/${kind === 'link' ? 'join-links' : 'invites'}`, body);
       return res;
     },
     onSuccess: res => {
-      setCreated({kind, role, url: `${window.location.origin}/app/join/${res.token}`, emailStatus: res.emailStatus ?? null, preview: res.emailPreview ?? null});
+      setCreated({kind, role, url: `${window.location.origin}/app/join/${res.token}`, email: kind === 'invite' ? form.values.email.trim() : '', message: res.message ?? null});
       void queryClient.invalidateQueries({queryKey: [kind === 'link' ? 'join-links' : 'invites', workspaceId]});
     },
     onError: error => {
@@ -78,7 +74,6 @@ export function InviteModal({workspaceId, open, onClose}: {workspaceId: number; 
     if (create.isPending) return;
     form.reset();
     setCreated(null);
-    setEmailChoice(null);
     setStatus('');
     setCopied(false);
     onClose();
@@ -123,17 +118,20 @@ export function InviteModal({workspaceId, open, onClose}: {workspaceId: number; 
               {copied ? t('members.copied') : t('members.copy')}
             </Button>
           </div>
-          {created.emailStatus === 'queued' && <Notice tone="success">{t('invite.emailQueued')}</Notice>}
-          {created.emailStatus === 'failed' && <Notice tone="danger">{t('invite.emailFailed')}</Notice>}
-          {created.emailStatus === 'not_configured' && <Notice tone="warning">{t('invite.emailNotSetUp')}</Notice>}
-          {created.preview && (
-            <section aria-labelledby="invite-email-preview" className="lf-form">
-              <h3 id="invite-email-preview">{created.preview.configured ? t('invite.emailPreviewTitleTest') : t('invite.emailPreviewTitle')}</h3>
-              <Field id="invite-preview-subject" label={t('invite.emailPreviewSubject')}>
-                <input id="invite-preview-subject" readOnly value={created.preview.subject} />
+          {created.message && (
+            <section aria-labelledby="invite-message" className="lf-form">
+              <h3 id="invite-message">{t('invite.messageTitle')}</h3>
+              <p className="muted">{t('invite.messageHint')}</p>
+              <div className="lf-form-actions">
+                <a className={buttonClass({variant: 'secondary'})} href={mailtoHref(created.email, created.message)}>
+                  <Icon name="mail" size={16} /> {t('invite.openEmail')}
+                </a>
+              </div>
+              <Field id="invite-message-subject" label={t('invite.emailPreviewSubject')}>
+                <input id="invite-message-subject" readOnly value={created.message.subject} />
               </Field>
-              <Field id="invite-preview-body" label={t('invite.emailPreviewBody')}>
-                <textarea id="invite-preview-body" readOnly rows={10} value={created.preview.text} />
+              <Field id="invite-message-body" label={t('invite.emailPreviewBody')}>
+                <textarea id="invite-message-body" readOnly rows={8} value={created.message.text} />
               </Field>
             </section>
           )}
@@ -174,12 +172,9 @@ export function InviteModal({workspaceId, open, onClose}: {workspaceId: number; 
               <input inputMode="numeric" autoComplete="off" placeholder="10" {...form.field('maxUses')} />
             </Field>
           ) : (
-            <>
-              <Field id="f-email" label={t('members.inviteEmail')} hint={t('members.inviteEmailHint')} error={form.error('email')}>
-                <input type="email" autoComplete="off" placeholder={t('members.emailPlaceholder')} {...form.field('email')} />
-              </Field>
-              {hasEmail && <Checkbox label={t('invite.emailAlso')} description={t('invite.emailAlsoHint')} checked={sendEmail} onChange={setEmailChoice} disabled={create.isPending} />}
-            </>
+            <Field id="f-email" label={t('members.inviteEmail')} hint={t('members.inviteEmailHint')} error={form.error('email')}>
+              <input type="email" autoComplete="off" placeholder={t('members.emailPlaceholder')} {...form.field('email')} />
+            </Field>
           )}
           {status && (
             <p className="field-error" role="alert">

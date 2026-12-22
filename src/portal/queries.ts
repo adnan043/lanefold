@@ -40,9 +40,11 @@ export const healthQuery = queryOptions({
 });
 
 /** Site owners only (`manageMaintenance`): whether Resend's bounce webhook secret is added. A boolean, never the secret. */
+/** The owner's email notice: the last problem the platform's email answered for one of the app's emails, or none. */
+export type EmailProblem = 'not_set_up' | 'no_emails' | 'domain_not_verified' | 'paused' | 'trial_recipient';
 export const emailSetupQuery = queryOptions({
   queryKey: ['email-setup'],
-  queryFn: () => read<{bounceHandling: boolean}>(api.email.setup.$get()),
+  queryFn: () => read<{problem: EmailProblem | null; at: string | null}>(api.email.setup.$get()),
 });
 
 export type UsersPage = {users: AdminUser[]; nextBefore: number | null};

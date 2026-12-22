@@ -1434,6 +1434,10 @@ model AppSettings {
   brandColor         String?  @map("brand_color") @db.VarChar(7)
   /// REQ-8: where billing alerts are emailed (saved on /dashboard Billing, `site:billing:manage`). Never cached or logged.
   alertEmail         String?  @map("alert_email") @db.VarChar(254)
+  /// Platform email: the last problem the platform answered for one of the app's emails (`not_set_up`, `no_emails`,
+  /// `domain_not_verified`, `paused`, `trial_recipient`), shown to the owner on /dashboard; null once one goes again.
+  emailProblem       String?   @map("email_problem") @db.VarChar(32)
+  emailProblemAt     DateTime? @map("email_problem_at") @db.Timestamptz(3)
   updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("app_settings")
