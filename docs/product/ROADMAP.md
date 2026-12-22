@@ -1,0 +1,78 @@
+# Lanefold roadmap: closing the gaps with Trello and Jira
+
+Agreed 2026-12-22. Source of the gaps: [`feature-gap-vs-trello-jira.md`](feature-gap-vs-trello-jira.md) (item codes such as `V3` or `I4` refer to its matrix).
+This file is the master plan: one row per item, worked through **in order, one at a time**. Update the Status column as each item moves.
+
+## Decisions (settled before any build)
+
+| # | Decision |
+|---|---|
+| D1 | Table, timeline and swimlanes are back in scope (this reverses the "do not rebuild without the owner" note in `SPEC.md` §15 and `HANDOFF.md` §8). Time tracking, blocking dependencies and the personal Inbox stay removed (`HANDOFF.md` §9, §9b). |
+| D2 | Lanefold stays Trello-like. No agile layer: no sprints, epics, story points, burndown, velocity or releases. |
+| D3 | Step 0 is a browser check of the main flows. Every feature branch starts from the latest `main`. |
+| D4 | Moving invite and notification emails to the platform `sendEmail()` (`src/platform/email.ts`) is its own item, done before the Flows expansion. |
+| D5 | No public REST API until the platform offers a token mechanism (AGENTS.md: never write token code). Outgoing webhooks come instead. |
+| D6 | Plans: everything is on every plan, Free included, except: outgoing webhooks and flow metrics (Pro and Team), workspace export (Team). New Flow triggers and actions count against the existing Flow-run limits (`plan_limits`). |
+| D7 | Out of this plan, to revisit later: native mobile apps, Slack/GitHub/Google Calendar add-ons, offline mode, custom workspace roles. |
+| D8 | Deleted table, timeline and swimlane code (removed in commit `1ff35c1`) is a reference only. Each view is rebuilt to the current rules and UI kit. |
+| D9 | One feature per PR. The only pair is colour covers + card ageing (item 6). |
+| D10 | The unused tables (`time_entries`, `time_timers`, `card_dependencies`, the `cards.blocked_by_count` / `blocking_count` columns) are left alone. Whether item 9 reuses `card_links` is decided in that item's grilling session. |
+| D11 | Each feature adds sample rows to `prisma/seed.sql` where it has something to show, and every new write route refuses the read-only demo admin, with a test (`STORE-LISTING.md` §6, `docs/agent/store-apps.md`). |
+| D12 | The agent creates `feat/<name>` (or `fix/<name>`) from the latest `main`, commits there and writes the PR title and description. The developer pushes, opens and merges the PR. The next item starts from the new `main`. |
+
+## How every item is built (definition of done)
+
+1. **Grill**: a short grilling session settles the item's open design questions.
+2. **Spec**: one page in `docs/product/features/<name>.md`: what, what not, data, routes, UI, plan gating, edge cases.
+3. **Branch**: `feat/<name>` from the latest `main`.
+4. **Build test-first** for the logic (pure functions, route guards, the "another user gets 404" integration test).
+5. **Rules**: read the matching topic docs in `docs/agent/` first (`ui.md` for any screen, `database.md` for a migration, `site-api.md` for a route, `background-jobs.md`, `realtime.md`, `cache.md` as they apply).
+6. **Languages**: text in all 20 catalogs, non-English marked `needsReview`.
+7. **Store**: sample data in `prisma/seed.sql` where useful; the demo admin is refused on every new write (D11).
+8. **Check**: `npm run check` (typecheck, tests, build), integration tests with `TEST_DATABASE_URL`, and the page in the browser.
+9. **Review**: the `docs/agent/review.md` security (authorization first) and performance review, with its short report in the PR.
+10. **Docs**: update `STATUS.md` and this file's Status column.
+11. **PR**: the agent writes the PR text; the developer pushes and merges (D12).
+
+## The plan
+
+Effort is from the gap report §6 and is a rough guess. "Plan" is the plan gating per D6.
+
+| # | Item | Gap code | Effort | Plan | Branch | Status |
+|---|---|---|---|---|---|---|
+| 0 | Browser check of the main flows (sign in, board, drag a card, card panel, chat, Flows), findings in `QA-2026-12-22.md`; anything broken is fixed on `fix/qa-…` first | – | 0.5 to 1 d | – | `fix/qa-…` if needed | Next |
+| 1 | Move invite and notification emails to the platform `sendEmail()` | – | 2 to 3 d | all | `feat/platform-email` | Not started |
+| 2 | **Table view** | V3 | 2 to 3 d | all | `feat/table-view` | Not started |
+| 3 | Board activity feed | K8 | 1 to 2 d | all | `feat/board-activity` | Not started |
+| 4 | **Swimlanes** | B7 | 1 w | all | `feat/swimlanes` | Not started |
+| 5 | **Timeline view** | V4 | 1 to 2 w | all | `feat/timeline-view` | Not started |
+| 6 | Colour covers + card ageing (one PR) | C9, C18 | 1.5 d | all | `feat/card-covers-ageing` | Not started |
+| 7 | **Advanced search**: operators, comments and checklists | S1, S4 | 1 to 2 w | all | `feat/advanced-search` | Not started |
+| 8 | Card-level keyboard shortcuts | X1 | 1 to 2 d | all | `feat/card-shortcuts` | Not started |
+| 9 | **Card links and mirror cards** (non-blocking only) | C11, C16 | 1 w | all | `feat/card-links` | Not started |
+| 10 | Sub-cards (parent / child) | C12 | 1 to 2 w | all | `feat/sub-cards` | Not started |
+| 11 | **Flows expansion**: card and board buttons, more triggers, conditions and actions, email action, run log | A1 to A7 | 2 to 3 w | all (run limits apply) | `feat/flows-expansion` | Not started (after item 1) |
+| 12 | **Outgoing webhooks** | I4 | 1 to 2 w | Pro, Team | `feat/webhooks` | Not started |
+| 13 | **iCal feed** | I8 | 2 d | all | `feat/ical-feed` | Not started |
+| 14 | More custom field types: multi-select, URL, person | C10 | 1 to 2 d | all | `feat/custom-field-types` | Not started |
+| 15 | Board watch | K4 | 1 d | all | `feat/board-watch` | Not started |
+| 16 | Voting | C19 | 1 d | all | `feat/card-voting` | Not started |
+| 17 | **Flow metrics**: cumulative flow, cycle and lead time | R2, R3 | 1 to 2 w | Pro, Team | `feat/flow-metrics` | Not started |
+| 18 | **CSV and Jira import, workspace export** | I1, I2 | 1 to 2 w | import: all; workspace export: Team | `feat/import-export` | Not started |
+| 19 | Board templates with content | T1, T3 | 1 w | all | `feat/board-templates` | Not started |
+
+## Open questions left to each item's grilling session
+
+- Item 4: does dragging a card to another swimlane change the grouped field (assignee, label, priority)? The deleted prototype did not.
+- Item 5: what the timeline shows for cards with only a due date, or no dates.
+- Item 7: the operator grammar, and whether search spans every workspace the user belongs to.
+- Item 9: reuse `card_links` or a new table; how a link to a card on a private board shows to someone without access.
+- Item 11: which triggers and actions ship first; whether HTTP actions are allowed (outbound calls from a job only); run-log retention.
+- Item 12: board-level or workspace-level webhooks; retry and auto-disable rules; signing secret storage.
+- Item 13: the feed link is a capability link (like board share links, stored hashed); confirm it fits the "no token code" rule in review before building.
+- Item 17: first check that bulk and Flow moves also write `card.moved` activity (unverified in the gap report).
+- Item 18: which Jira export format (CSV only, or the XML/JSON backup).
+
+## Constraints that apply to every item
+
+From `AGENTS.md` and the gap report §6.1: one Worker (128 MB, short CPU, about 5 database round trips per request, keyset paging, no `count()` per request); live updates only through the platform realtime (reuse the board's existing event, no new socket); later and scheduled work only through platform background jobs, batched with a cursor; email only through the platform `sendEmail()`; files only through platform storage; outbound calls only from a job, with a timeout, keys from `config.ownerSecret`; no inbound email, no SSO.
