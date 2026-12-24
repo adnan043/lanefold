@@ -183,14 +183,14 @@ function useNavigationFocus(title: string, siteName: string | undefined) {
 type Theme = 'system' | 'light' | 'dark';
 const THEME_KEY = 'site:theme';
 
-/** Light, dark or the device's: `data-theme` on <html> (global.css), remembered in this browser. */
+/** Light, dark or the device's: `data-theme` on <html> (global.css), remembered in this browser. Nothing chosen: light. */
 function useTheme() {
   const [theme, setTheme] = useState<Theme>(() => {
     try {
       const saved = localStorage.getItem(THEME_KEY);
-      return saved === 'light' || saved === 'dark' ? saved : 'system';
+      return saved === 'dark' || saved === 'system' ? saved : 'light';
     } catch {
-      return 'system';
+      return 'light';
     }
   });
   useEffect(() => {
@@ -198,8 +198,7 @@ function useTheme() {
     if (theme === 'system') delete root.dataset.theme;
     else root.dataset.theme = theme;
     try {
-      if (theme === 'system') localStorage.removeItem(THEME_KEY);
-      else localStorage.setItem(THEME_KEY, theme);
+      localStorage.setItem(THEME_KEY, theme);
     } catch {
       // Storage blocked: the choice lasts until the tab closes.
     }

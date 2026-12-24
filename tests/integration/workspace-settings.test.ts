@@ -68,7 +68,7 @@ describe.skipIf(!DATABASE_URL)('workspace settings (integration, real Postgres)'
   });
 
   it('preferences: defaults, validated save, per user', async () => {
-    expect((await ann.get('/site-api/preferences')).json.preferences).toMatchObject({locale: 'en', themeMode: 'system', density: 'comfortable'});
+    expect((await ann.get('/site-api/preferences')).json.preferences).toMatchObject({locale: 'en', themeMode: 'light', density: 'comfortable'});
     expect((await ann.request('PATCH', '/site-api/preferences', {locale: 'xx'})).status).toBe(422);
     expect((await ann.request('PATCH', '/site-api/preferences', {})).status).toBe(422);
     expect((await ann.request('PATCH', '/site-api/preferences', {locale: 'bn', themeMode: 'dark', density: 'compact'})).status).toBe(200);

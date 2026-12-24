@@ -56,6 +56,10 @@ describe.skipIf(!DATABASE_URL)('server wave-2 fixes (integration, real Postgres)
     const row = () => db.digest.findFirstOrThrow({where: {userId: catId}, select: {emailedAt: true, cardIds: true}});
     expect((await row()).emailedAt).toBeNull();
     expect((await row()).cardIds).toEqual([card]); // DATA-9: JSON, values kept
+    // The digest's notification row is stamped with the database's real clock, but this test runs the job on a fixed
+    // clock (09:00 UTC today): put the row on the test's clock too, or the retry window (RETRY_HOURS back from the
+    // job's `now`) misses it whenever the suite runs before about 04:00 UTC.
+    await db.$executeRaw`UPDATE notifications SET created_at = ${now} WHERE user_id = ${catId} AND kind = 'digest'`;
     // The next hourly run: nothing new to make, the unsent email goes out.
     const {send: up, sent} = fakeSend();
     const second = await runMorningDigest(db, new Date(now.getTime() + 3600_000), {send: up, sleep: async () => {}});

@@ -53,7 +53,7 @@ const locale = resolveLocale({
         <>
           <link rel="manifest" href="/manifest.webmanifest" />
           <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-          <meta name="theme-color" content="#0d1110" media="(prefers-color-scheme: dark)" />
+          <meta name="theme-color" content="#18191b" media="(prefers-color-scheme: dark)" />
           <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
         </>
       )
@@ -65,13 +65,16 @@ const locale = resolveLocale({
     <script>
       import {refreshSession} from '../platform/browser';
 
-      // The theme picked in the dashboard's top bar (src/portal/routes.tsx `useTheme`), before the app draws.
+      // The theme picked in Settings or the dashboard's top bar (src/portal/routes.tsx `useTheme`), before the app draws.
+      // Nothing chosen: light, for everyone; 'system' follows the device.
+      let theme: string | null = null;
       try {
-        const theme = localStorage.getItem('site:theme');
-        if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+        theme = localStorage.getItem('site:theme');
       } catch {
-        // Storage blocked: the device's theme.
+        // Storage blocked: light.
       }
+      if (theme === 'dark') document.documentElement.dataset.theme = 'dark';
+      else if (theme !== 'system') document.documentElement.dataset.theme = 'light';
 
       // Same as the website layout: the server saw an expired access token but
       // a refresh cookie. Refresh ONCE in the browser, then re-render signed in.

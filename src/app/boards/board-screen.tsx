@@ -17,6 +17,7 @@ import type {Undoable} from './actions';
 import {useBoardActions} from './actions';
 import {backgroundStyle} from './background';
 import {BoardCanvas} from './canvas';
+import {BoardName} from './board-name';
 import {BoardSkeleton, FailureBar} from './polish';
 import polishCss from './polish.css?url';
 import a11yCss from './a11y.css?url';
@@ -368,46 +369,56 @@ export function BoardScreen() {
 
   return (
     <SelectionContext.Provider value={selection}>
-    <div className="lf-board" ref={canvasRef} role="region" aria-label={t('boards.canvas', {name: board.name})}>
-      <div className="lf-board-top">
-        <FilterBar boardId={board.id} filter={filter} onChange={setFilter} labels={facets.labels} members={facets.members} canSave={!board.archived} collapseEmpty={collapseEmpty} onCollapseEmpty={setCollapseEmpty} shown={counts.shown} total={counts.total} lanes={data.lanes} />
-        <div className="lf-board-members">
-          <BoardPeople boardId={board.id} />
-          <JoinBoardButton board={board} />
-          <AccessRequestsButton board={board} />
-          {!board.archived && <ShareBoardButton board={board} />}
+    <div className="lf-board" ref={canvasRef} role="region" aria-label={t('boards.canvas', {name: board.name})} data-card-numbers={board.cardNumbers ? '' : undefined}>
+      {/* ONE header across the board's top (Trello): name, star, privacy and views on the start side; filter, people,
+          select, chat, share and settings on the end side. A see-through dark band, so it reads on any background. */}
+      <header className="lf-bh">
+        <div className="lf-bh-start">
+          <BoardName name={board.name} canRename={board.canAdmin && !board.archived} onRename={name => actions.updateBoard({name})} />
+          <IconButton
+            icon="star"
+            size="sm"
+            label={board.starred ? t('boards.starRemove') : t('boards.starAdd')}
+            aria-pressed={board.starred}
+            className={board.starred ? 'lf-star is-on' : 'lf-star'}
+            onClick={() => actions.toggleStar(!board.starred)}
+          />
+          {board.visibility === 'private' && (
+            <span className="lf-board-private" title={t('boards.visibility.privateHint')}>
+              <Icon name="lock" size={14} />
+              <span className="lf-head-label">{t('boards.visibility.private')}</span>
+            </span>
+          )}
+          <ViewSwitcher view={view} onChange={setView} />
         </div>
-      </div>
-      <div className="lf-board-head">
-        <IconButton
-          icon="star"
-          size="sm"
-          label={board.starred ? t('boards.starRemove') : t('boards.starAdd')}
-          aria-pressed={board.starred}
-          className={board.starred ? 'lf-star is-on' : 'lf-star'}
-          onClick={() => actions.toggleStar(!board.starred)}
-        />
-        {board.visibility === 'private' && (
-          <span className="lf-board-private" title={t('boards.visibility.privateHint')}>
-            <Icon name="lock" size={14} />
-            {t('boards.visibility.private')}
-          </span>
-        )}
-        <ViewSwitcher view={view} onChange={setView} />
-        {view === 'board' && board.canWrite && !board.archived && <SelectToggle selection={selection} />}
-        <span className="lf-board-head-spacer" />
-        {/* Board chat belongs to the workspace: a guest sees the board only. */}
-        {!board.guest && (
-          <Button variant="secondary" size="sm" icon="message" aria-pressed={chatOpen} onClick={() => setChatOpen(open => !open)}>
-            <span className="lf-head-label">{t('chat.boardChatTab')}</span>
-          </Button>
-        )}
-        {board.canAdmin && !board.archived && (
-          <Button variant="secondary" size="sm" icon="settings" aria-haspopup="dialog" aria-expanded={settings} onClick={() => setSettings(true)}>
-            <span className="lf-head-label">{t('boards.settings')}</span>
-          </Button>
-        )}
-      </div>
+        <div className="lf-bh-end">
+          <FilterBar boardId={board.id} filter={filter} onChange={setFilter} labels={facets.labels} members={facets.members} canSave={!board.archived} collapseEmpty={collapseEmpty} onCollapseEmpty={setCollapseEmpty} shown={counts.shown} total={counts.total} lanes={data.lanes} />
+          {view === 'board' && board.canWrite && !board.archived && <SelectToggle selection={selection} />}
+          <div className="lf-board-members">
+            <BoardPeople boardId={board.id} />
+            <JoinBoardButton board={board} />
+            <AccessRequestsButton board={board} />
+          </div>
+          {/* Board chat belongs to the workspace: a guest sees the board only. */}
+          {!board.guest && (
+            <Button variant="secondary" size="sm" icon="message" aria-pressed={chatOpen} onClick={() => setChatOpen(open => !open)}>
+              <span className="lf-head-label">{t('chat.boardChatTab')}</span>
+            </Button>
+          )}
+          {!board.archived && <ShareBoardButton board={board} />}
+          {board.canAdmin && !board.archived && (
+            <IconButton icon="settings" size="sm" label={t('boards.settings')} aria-haspopup="dialog" aria-expanded={settings} onClick={() => setSettings(true)} />
+          )}
+        </div>
+      </header>
+      {matchFn && (
+        <div className="lf-filter-banner" role="status">
+          <span>{t('filters.banner')}</span>
+          <button type="button" className="lf-filter-banner-clear" onClick={clearFilter}>
+            {t('filters.bannerClear')}
+          </button>
+        </div>
+      )}
       {(view === 'board' || view === 'table') && <BulkBarHost boardId={board.id} lanes={data.lanes} actions={actions} selection={selection} onUndoable={showUndo} />}
       {board.archived && (
         <Notice

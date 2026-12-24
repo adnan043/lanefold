@@ -23,17 +23,17 @@
   --muted: #4a5360;
   --subtle: #5b6573;
   --control-h: 40px; /* ONE height for every input, select and picker; 44px under a coarse pointer (a11y.css) */
-  --control-border: color-mix(in oklab, var(--accent) 78%, white); /* light mode: an accent tint, never grey or black; 78% keeps it 3:1 on every surface for every accent (tests/contrast.test.ts) */
+  --control-border: color-mix(in oklab, var(--accent) 82%, white); /* light mode: an accent tint, never grey or black; 82% keeps it 3:1 on every surface for every accent (tests/contrast.test.ts) */
   --control-border-hover: var(--accent); /* hover: the full accent colour, every field */
   --line: #e4e7ec;
   --line-strong: #d0d5dd;
   --hover: #eff1f5;
 
-  --accent: #0f6b4f;
-  --accent-hover: #0b5640;
+  --accent: #1868db; /* the brand blue (Trello-like, 2026-12-23) */
+  --accent-hover: #1558bc;
   --accent-ink: #ffffff;
-  --accent-soft: #d6ebdd;
-  --accent-text: #0b5640;
+  --accent-soft: #e9f2fe;
+  --accent-text: #1558bc;
 
   --success: #1d7449; /* 4.8:1 on --success-soft (the success badge; #1f7a4d was 4.46: FE-13) */
   --success-soft: #dcf0e3;
@@ -47,9 +47,9 @@
   --info: #1d5fa8;
   --info-soft: #dfeafa;
 
-  --shadow-sm: 0 1px 2px rgb(16 24 20 / 0.06), 0 1px 3px rgb(16 24 20 / 0.08);
-  --shadow-md: 0 4px 8px -2px rgb(16 24 20 / 0.08), 0 2px 4px -2px rgb(16 24 20 / 0.06);
-  --shadow-lg: 0 12px 24px -6px rgb(16 24 20 / 0.14), 0 4px 8px -4px rgb(16 24 20 / 0.08);
+  --shadow-sm: 0 1px 2px rgb(9 30 66 / 0.06), 0 1px 3px rgb(9 30 66 / 0.08);
+  --shadow-md: 0 4px 8px -2px rgb(9 30 66 / 0.08), 0 2px 4px -2px rgb(9 30 66 / 0.06);
+  --shadow-lg: 0 12px 24px -6px rgb(9 30 66 / 0.14), 0 4px 8px -4px rgb(9 30 66 / 0.08);
   --overlay: rgb(10 14 12 / 0.5);
 
   --radius-sm: 8px;
@@ -69,23 +69,23 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --bg: #0d1110;
-  --surface: #111614;
-  --card: #171d1b;
-  --ink: #eceeed;
-  --muted: #a3ada8;
-  --subtle: #939d98;
-  --control-border: #6c7973;
+  --bg: #18191b;
+  --surface: #1f1f21;
+  --card: #242528;
+  --ink: #e6e7ea;
+  --muted: #a9abaf;
+  --subtle: #9a9da2;
+  --control-border: #7a7c82;
   --control-border-hover: var(--accent); /* hover: the full accent colour, every field */
-  --line: #27302d;
-  --line-strong: #3a4541;
-  --hover: #1e2623;
+  --line: #333438;
+  --line-strong: #46474c;
+  --hover: #27282b;
 
-  --accent: #4cc08f;
-  --accent-hover: #6bd0a5;
-  --accent-ink: #04140d;
-  --accent-soft: #163a2c;
-  --accent-text: #7fd1ae;
+  --accent: #669df1;
+  --accent-hover: #8fb8f6;
+  --accent-ink: #1f1f21;
+  --accent-soft: #1c2b42;
+  --accent-text: #8fb8f6;
 
   --success: #5ccf92;
   --success-soft: #15342a;
@@ -109,23 +109,23 @@
   :root:not([data-theme='light']) {
     color-scheme: dark;
 
-    --bg: #0d1110;
-    --surface: #111614;
-    --card: #171d1b;
-    --ink: #eceeed;
-    --muted: #a3ada8;
-    --subtle: #939d98;
-    --control-border: #6c7973;
+    --bg: #18191b;
+    --surface: #1f1f21;
+    --card: #242528;
+    --ink: #e6e7ea;
+    --muted: #a9abaf;
+    --subtle: #9a9da2;
+    --control-border: #7a7c82;
     --control-border-hover: var(--accent); /* hover: the full accent colour, every field */
-    --line: #27302d;
-    --line-strong: #3a4541;
-    --hover: #1e2623;
+    --line: #333438;
+    --line-strong: #46474c;
+    --hover: #27282b;
 
-    --accent: #4cc08f;
-    --accent-hover: #6bd0a5;
-    --accent-ink: #04140d;
-    --accent-soft: #163a2c;
-    --accent-text: #7fd1ae;
+    --accent: #669df1;
+    --accent-hover: #8fb8f6;
+    --accent-ink: #1f1f21;
+    --accent-soft: #1c2b42;
+    --accent-text: #8fb8f6;
 
     --success: #5ccf92;
     --success-soft: #15342a;

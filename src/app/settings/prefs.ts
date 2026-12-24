@@ -65,7 +65,8 @@ export function isDensity(value: unknown): value is Density {
 
 export function storedTheme(): ThemeMode {
   const value = read(THEME_KEY) ?? read(SITE_THEME_KEY);
-  return isThemeMode(value) ? value : 'system';
+  // Nothing chosen yet: light, for everyone (2026-12-23). 'system' (follow the device) is an explicit choice.
+  return isThemeMode(value) ? value : 'light';
 }
 
 export function storedDensity(): Density {
@@ -143,8 +144,9 @@ export function applyTheme(theme: ThemeMode) {
   const root = document.documentElement;
   if (theme === 'system') delete root.dataset.theme;
   else root.dataset.theme = theme;
-  write(THEME_KEY, theme === 'system' ? null : theme);
-  write(SITE_THEME_KEY, theme === 'light' || theme === 'dark' ? theme : null);
+  write(THEME_KEY, theme);
+  // The pre-paint script (layouts/App.astro) and the dashboard read this one: 'system' is kept so it is not taken for "never chose" (light).
+  write(SITE_THEME_KEY, theme === 'contrast' ? 'light' : theme);
 }
 
 export function applyDensity(density: Density) {

@@ -10,6 +10,7 @@ import {dueLabel, isOverdue} from '../due';
 import {useDragStyle} from './dnd-style';
 import {useEnter} from '../motion';
 import {isTemp} from './actions';
+import {toggleLabelMode} from './label-mode';
 import {type QuickTarget, setQuickAction} from './quick-action';
 import {MAX_SELECTED, useIsSelected, useSelection, useSelectMode} from './selection';
 
@@ -91,9 +92,21 @@ export const CardFace = memo(function CardFace({card, canWrite, handlers}: {card
         <ul className="lf-card-labels" aria-label={t('card.labelsList', {names: labels.map(l => l.name).join(', ')})}>
           {labels.map(l => (
             <li key={l.id} title={t('card.labelTooltip', {name: l.name})}>
-              <Chip size="sm" color={l.colorHex}>
-                {l.name}
-              </Chip>
+              {/* A click shrinks every label on the board to a bar or shows the names again (label-mode.ts). Out of the Tab
+                  order: the card's labels are read from the list's name, and the card opens from its title. */}
+              <button
+                type="button"
+                className="lf-card-label"
+                tabIndex={-1}
+                onPointerDown={event => event.stopPropagation()}
+                onClick={event => {
+                  event.stopPropagation();
+                  toggleLabelMode();
+                }}>
+                <Chip size="sm" color={l.colorHex}>
+                  {l.name}
+                </Chip>
+              </button>
             </li>
           ))}
           {moreLabels > 0 && <li className="lf-meta">+{moreLabels}</li>}

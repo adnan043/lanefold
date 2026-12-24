@@ -14,9 +14,9 @@ export type BrandPalette = {color: string; light: AccentTokens; dark: AccentToke
 
 /** The surfaces of global.css (bg, surface, card, hover); tests/brand.test.ts keeps them in step. */
 export const LIGHT_SURFACES = ['#ffffff', '#f6f7f9', '#ffffff', '#eff1f5'] as const;
-export const DARK_SURFACES = ['#0d1110', '#111614', '#171d1b', '#1e2623'] as const;
-/** global.css's own green: what the site uses while no brand colour is set. */
-export const DEFAULT_BRAND = '#0f6b4f';
+export const DARK_SURFACES = ['#18191b', '#1f1f21', '#242528', '#27282b'] as const;
+/** global.css's own blue: what the site uses while no brand colour is set. */
+export const DEFAULT_BRAND = '#1868db';
 const DARK_INK = '#07100c';
 const MIN = 4.5;
 

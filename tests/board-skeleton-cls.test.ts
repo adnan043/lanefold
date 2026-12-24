@@ -8,16 +8,17 @@ describe('board skeleton keeps the lanes where the board puts them (PERF-2)', ()
   const screen = readFileSync('src/app/boards/board-screen.tsx', 'utf8');
   const design = readFileSync('src/app/design.css', 'utf8');
 
-  it('the skeleton draws the filter row before its lanes, like the board', () => {
+  // The Trello-like board (2026-12-23): the filter row is now part of ONE board header (`.lf-bh`) above the lists.
+  it('the skeleton draws the board header before its lanes, like the board', () => {
     const body = skeleton.slice(skeleton.indexOf('export function BoardSkeleton'), skeleton.indexOf('export function FailureBar'));
-    expect(body.indexOf('className="lf-board-top"')).toBeGreaterThan(0);
-    expect(body.indexOf('className="lf-board-top"')).toBeLessThan(body.indexOf('lf-skel-lanes'));
-    expect(screen.indexOf('className="lf-board-top"')).toBeLessThan(screen.indexOf('<BoardCanvas'));
+    expect(body.indexOf('className="lf-bh"')).toBeGreaterThan(0);
+    expect(body.indexOf('className="lf-bh"')).toBeLessThan(body.indexOf('lf-skel-lanes'));
+    expect(screen.indexOf('className="lf-bh"')).toBeLessThan(screen.indexOf('<BoardCanvas'));
   });
 
-  it('the filter row has a fixed minimum height in the host CSS (loaded before the board chunk)', () => {
-    const at = design.indexOf('.app-shell .lf-board-top {');
+  it('the board header has a fixed minimum height in the host CSS (loaded before the board chunk)', () => {
+    const at = design.indexOf('.app-shell .lf-bh {');
     expect(at).toBeGreaterThanOrEqual(0);
-    expect(design.slice(at, design.indexOf('}', at))).toMatch(/min-block-size: calc\(var\(--control-h\) \+ 1rem \+ 2px\)/);
+    expect(design.slice(at, design.indexOf('}', at))).toMatch(/min-block-size: 56px/);
   });
 });

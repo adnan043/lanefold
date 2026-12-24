@@ -59,7 +59,7 @@ describe('stored prefs parsing', () => {
     vi.stubGlobal('document', {documentElement: {dataset: attrs}});
   });
   it('defaults when nothing stored', () => {
-    expect(prefs.storedTheme()).toBe('system');
+    expect(prefs.storedTheme()).toBe('light');
     expect(prefs.storedDensity()).toBe('comfortable');
     expect(prefs.storedAccent()).toBe('brand');
     expect(prefs.storedFontScale()).toBe('100');
@@ -71,7 +71,7 @@ describe('stored prefs parsing', () => {
     data.set('lf:accent', '__proto__');
     data.set('lf:font', '999');
     data.set('lf:motion', 'true');
-    expect(prefs.storedTheme()).toBe('system');
+    expect(prefs.storedTheme()).toBe('light');
     expect(prefs.storedDensity()).toBe('comfortable');
     expect(prefs.storedAccent()).toBe('brand');
     expect(prefs.storedFontScale()).toBe('100');
@@ -83,10 +83,10 @@ describe('stored prefs parsing', () => {
     data.set('lf:theme', 'contrast');
     expect(prefs.storedTheme()).toBe('contrast');
   });
-  it('an invalid lf:theme hides a valid site:theme (falls to system)', () => {
+  it('an invalid lf:theme hides a valid site:theme (falls to light, the default)', () => {
     data.set('lf:theme', 'bogus');
     data.set('site:theme', 'dark');
-    expect(prefs.storedTheme()).toBe('system');
+    expect(prefs.storedTheme()).toBe('light');
   });
   it('storage that throws is survived', () => {
     vi.stubGlobal('localStorage', {
@@ -94,7 +94,7 @@ describe('stored prefs parsing', () => {
       setItem: () => { throw new Error('blocked'); },
       removeItem: () => { throw new Error('blocked'); },
     });
-    expect(prefs.storedTheme()).toBe('system');
+    expect(prefs.storedTheme()).toBe('light');
     expect(() => prefs.applyTheme('dark')).not.toThrow();
     expect(attrs.theme).toBe('dark');
     expect(() => prefs.applyStoredPrefs()).not.toThrow();
@@ -104,10 +104,14 @@ describe('stored prefs parsing', () => {
     expect(data.get('lf:theme')).toBe('dark');
     expect(data.get('site:theme')).toBe('dark');
     prefs.applyTheme('contrast');
-    expect(data.has('site:theme')).toBe(false);
+    expect(data.get('site:theme')).toBe('light'); // the pre-paint script draws light until the app sets contrast
     prefs.applyTheme('system');
     expect(attrs.theme).toBeUndefined();
-    expect(data.has('lf:theme')).toBe(false);
+    // 'system' is kept, so it is not taken for "never chose" (which is light).
+    expect(data.get('lf:theme')).toBe('system');
+    expect(data.get('site:theme')).toBe('system');
+    data.clear();
+    expect(prefs.storedTheme()).toBe('light');
     prefs.applyAccent('rose');
     prefs.applyFontScale('125');
     prefs.applyReduceMotion(true);

@@ -395,7 +395,7 @@ export function useBoardActions(boardId: number) {
       }
     };
 
-    const updateBoard = async (patch: {name?: string; visibility?: string; bgKind?: string; bgColor1?: string; bgColor2?: string; bgAngle?: number; archived?: boolean}) => {
+    const updateBoard = async (patch: {name?: string; visibility?: string; bgKind?: string; bgColor1?: string; bgColor2?: string; bgAngle?: number; cardNumbers?: boolean; archived?: boolean}) => {
       await tracked(() => call('PATCH', `/boards/${boardId}`, patch));
       const {archived, ...rest} = patch;
       set(data => ({...data, board: {...data.board, ...(rest as Partial<BoardT>), ...(archived === undefined ? {} : {archived})}}));

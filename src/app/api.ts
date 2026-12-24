@@ -164,6 +164,8 @@ export type BoardT = {
   bgPattern: string;
   /** The uploaded background photo's address, or null. Shown when `bgKind` is `image`. */
   bgImage?: string | null;
+  /** Card numbers (#n) show on card faces (a board setting, off by default). */
+  cardNumbers?: boolean;
   archived: boolean;
   rev: string;
   starred: boolean;
@@ -175,7 +177,7 @@ export type BoardT = {
 };
 export type BoardData = {board: BoardT; lanes: LaneT[]};
 /** The board fields a delta carries (name, visibility, background, and the caller's own role). */
-export type BoardDelta = Pick<BoardT, 'name' | 'visibility' | 'bgKind' | 'bgColor1' | 'bgColor2' | 'bgAngle' | 'bgPattern' | 'bgImage' | 'role' | 'canWrite' | 'canAdmin'>;
+export type BoardDelta = Pick<BoardT, 'name' | 'visibility' | 'bgKind' | 'bgColor1' | 'bgColor2' | 'bgAngle' | 'bgPattern' | 'bgImage' | 'cardNumbers' | 'role' | 'canWrite' | 'canAdmin'>;
 /** `removed`: ids of cards that left this board for another one in the range (they are not in `cards`). */
 export type Delta = {rev: string; archived: boolean; truncated: boolean; board?: BoardDelta; lanes: Omit<LaneT, 'cards' | 'loaded' | 'hasMore'>[]; cards: CardT[]; removed?: number[]};
 

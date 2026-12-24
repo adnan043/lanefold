@@ -99,6 +99,7 @@ export function ShareBoardButton({board}: {board: BoardT}) {
         variant="secondary"
         size="sm"
         icon="user-plus"
+        className="lf-share-btn"
         aria-haspopup="dialog"
         aria-expanded={open}
         onPointerEnter={preloadSharePanel}

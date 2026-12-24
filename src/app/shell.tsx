@@ -33,6 +33,9 @@ const loadShortcutsDialog = shortcutsWidget.preload;
 // The board's archived cards: off the first load, fetched on hover/focus of its link or first open, then kept mounted.
 const archivedWidget = lazyWithRetry(() => import('./boards/archive-panel').then(m => m.ArchivedCardsDrawer));
 const ArchivedCardsDrawer = archivedWidget.Component;
+// The top bar's "Create" (a new board): the boards list's own dialog, fetched on hover/focus or first press.
+const newBoardWidget = lazyWithRetry(() => import('./boards/board-list').then(m => m.NewBoardModal));
+const NewBoardModal = newBoardWidget.Component;
 
 type NavItem = {to: string; label: MessageKey; dock: MessageKey; icon: IconName; sidebarOnly?: boolean};
 
@@ -215,9 +218,15 @@ function Shell() {
   const [archiveOpen, setArchiveOpen] = useState(false);
   const archiveOpened = useRef(false);
   if (archiveOpen) archiveOpened.current = true;
+  const [creating, setCreating] = useState(false);
+  const createOpened = useRef(false);
+  if (creating) createOpened.current = true;
+  const canCreate = current !== null && current !== undefined && current.role !== 'viewer';
   const routeMatches = useMatches();
   const boardParam = (routeMatches.find(m => (m.routeId as string) === '/b/$boardId')?.params as {boardId?: string} | undefined)?.boardId;
   const currentBoardId = boardParam ? Number(boardParam) : null;
+  // On a board the sidebar is out of the way (Trello): the menu button opens it as a drawer, at every width.
+  const onBoard = currentBoardId !== null && Number.isInteger(currentBoardId);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const paletteMounted = useRef(false);
@@ -254,7 +263,7 @@ function Shell() {
   useEffect(() => {
     if (!open) return;
     // The drawer is a modal-like layer on phones: move focus into it, and give it back to the menu button on Esc.
-    const phone = window.matchMedia('(max-width: 960px)').matches;
+    const phone = onBoard || window.matchMedia('(max-width: 960px)').matches;
     if (phone) document.querySelector<HTMLElement>('.app-sidebar .app-nav-link')?.focus({preventScroll: true});
     const onKey = (event: KeyboardEvent) => {
       // Already handled (a menu, a dialog) or a modal is on screen: that Esc is not ours.
@@ -264,7 +273,7 @@ function Shell() {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [open]);
+  }, [open, onBoard]);
   // No workspace yet: the only thing to do is make one; unless the person is a guest on someone's board (they open
   // those from the board list), or is on a board or invite page right now.
   const noWorkspace = !pending && !!workspaces && workspaces.length === 0;
@@ -301,15 +310,15 @@ function Shell() {
   ];
 
   return (
-    <div className="app-shell" data-nav-open={open ? '' : undefined} data-rail={pinned ? 'pinned' : 'collapsed'} data-rail-lock={locked && !pinned ? '' : undefined} data-locale={locale} dir={dir}>
+    <div className="app-shell" data-nav-open={open ? '' : undefined} data-rail={pinned || onBoard ? 'pinned' : 'collapsed'} data-rail-lock={locked && !pinned ? '' : undefined} data-on-board={onBoard ? '' : undefined} data-locale={locale} dir={dir}>
       <aside className="app-sidebar" data-locked={locked && !pinned ? '' : undefined} onMouseLeave={() => setLocked(false)} aria-label={t('shell.rail')}>
         <a className="app-brand" href="/" title={name}>
           <span className="app-brand-mark">{logo ? <img src={logo} alt="" /> : <img className="app-brand-default" src="/logo.svg" alt="" />}</span>
           <span className="app-brand-name">{name}</span>
         </a>
-        <button type="button" className="app-rail-toggle" aria-pressed={pinned} aria-label={pinned ? t('nav.collapseSidebar') : t('nav.expandSidebar')} title={pinned ? t('nav.collapseSidebar') : t('nav.expandSidebar')} onClick={togglePinned}>
+        {!onBoard && <button type="button" className="app-rail-toggle" aria-pressed={pinned} aria-label={pinned ? t('nav.collapseSidebar') : t('nav.expandSidebar')} title={pinned ? t('nav.collapseSidebar') : t('nav.expandSidebar')} onClick={togglePinned}>
           <Icon name={pinned ? 'chevrons-left' : 'chevrons-right'} size={16} />
-        </button>
+        </button>}
         <WorkspaceSwitcher />
         <nav
           className="app-nav"
@@ -364,14 +373,36 @@ function Shell() {
             aria-expanded={open}
             onClick={() => setOpen(value => !value)}
           />
+          <a className="app-topbar-brand" href="/" title={name}>
+            {logo ? <img src={logo} alt="" /> : <img src="/logo.svg" alt="" />}
+            <span>{name}</span>
+          </a>
           <h1 className="app-title" ref={heading} tabIndex={-1}>
             {title}
           </h1>
+          {/* Search (the palette) in the middle of the bar, and "Create" beside it, as in Trello. */}
+          <div className="app-topbar-center">
+            <button
+              type="button"
+              className="app-search"
+              aria-keyshortcuts="Control+K Meta+K"
+              onPointerEnter={() => void loadPalette()}
+              onFocus={() => void loadPalette()}
+              onClick={() => setPaletteOpen(true)}>
+              {paletteLoading ? <span className="spinner" aria-hidden="true" /> : <Icon name="search" size={16} />}
+              <span className="app-search-text">{t('shell.search')}</span>
+              <kbd className="app-search-hint">{t('shell.searchHint')}</kbd>
+            </button>
+            {canCreate && (
+              <button type="button" className="app-create" onPointerEnter={newBoardWidget.preload} onFocus={newBoardWidget.preload} onClick={() => setCreating(true)}>
+                <Icon name="plus" size={16} />
+                <span className="app-create-text">{t('shell.create')}</span>
+              </button>
+            )}
+          </div>
           <div className="app-topbar-actions">
             <ThemeToggle />
             {viewer && <NotificationBell />}
-            {paletteLoading && <span className="spinner" aria-hidden="true" />}
-            <IconButton icon="search" label={`${t('shell.search')} (${t('shell.searchHint')})`} onPointerEnter={() => void loadPalette()} onFocus={() => void loadPalette()} onClick={() => setPaletteOpen(true)} />
             {viewer && (
               <Menu
                 label={t('account.menu', {name: viewer.name ?? t('account.you')})}
@@ -428,6 +459,18 @@ function Shell() {
           active={paletteOpen}
           onLoadError={() => {
             setPaletteOpen(false);
+            toast.danger(t('shell.loadFailed'));
+          }}
+        />
+      )}
+      {createOpened.current && current && (
+        <NewBoardModal
+          workspaceId={current.id}
+          open={creating}
+          onClose={() => setCreating(false)}
+          active={creating}
+          onLoadError={() => {
+            setCreating(false);
             toast.danger(t('shell.loadFailed'));
           }}
         />

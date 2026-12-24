@@ -20,7 +20,8 @@ void loadStyles(settingsCss, shareBoardCss);
 
 type Page = {items: BoardSummary[]; nextBefore: number | null};
 
-function NewBoardModal({workspaceId, open, onClose}: {workspaceId: number; open: boolean; onClose: () => void}) {
+/** The "New board" dialog: the boards list and the top bar's Create button (shell.tsx) both open it. */
+export function NewBoardModal({workspaceId, open, onClose}: {workspaceId: number; open: boolean; onClose: () => void}) {
   const t = useT();
   const {fieldErrors, errorMessage} = useI18n();
   const navigate = useNavigate();
