@@ -38,7 +38,7 @@ describe.skipIf(!DATABASE_URL)('delete account cleanup (integration, real Postgr
     catId = await userId('cat@example.test');
   });
 
-  /** A workspace with a board, a lane and a chat channel; the given members. */
+  /** A workspace with a board and a lane; the given members. */
   async function workspace(slug: string, members: {userId: number; role: string}[], plan = 'free') {
     const ws = await db.workspace.create({
       data: {
@@ -133,50 +133,6 @@ describe.skipIf(!DATABASE_URL)('delete account cleanup (integration, real Postgr
     });
     await db.userProfile.createMany({
       data: [{userId: annId}, {userId: bobId}],
-    });
-    const conv = await db.conversation.create({
-      data: {
-        workspaceId: ws.id,
-        kind: 'channel',
-        name: 'general',
-        createdBy: annId,
-      },
-    });
-    await db.conversationMember.createMany({
-      data: [annId, bobId].map(userId => ({
-        conversationId: conv.id,
-        userId,
-        workspaceId: ws.id,
-      })),
-    });
-    const annMsg = await db.message.create({
-      data: {
-        conversationId: conv.id,
-        workspaceId: ws.id,
-        seq: 1,
-        senderId: annId,
-        bodyMd: 'hi',
-        clientId: 'c1',
-      },
-    });
-    const bobMsg = await db.message.create({
-      data: {
-        conversationId: conv.id,
-        workspaceId: ws.id,
-        seq: 2,
-        senderId: bobId,
-        bodyMd: 'yo @ann',
-        clientId: 'c2',
-      },
-    });
-    await db.messageReaction.createMany({
-      data: [
-        {messageId: bobMsg.id, userId: annId, emoji: 'x'},
-        {messageId: bobMsg.id, userId: bobId, emoji: 'x'},
-      ],
-    });
-    await db.messageMention.create({
-      data: {messageId: bobMsg.id, userId: annId},
     });
     await db.activity.create({
       data: {
@@ -311,9 +267,6 @@ describe.skipIf(!DATABASE_URL)('delete account cleanup (integration, real Postgr
       card,
       annComment,
       bobComment,
-      annMsg,
-      bobMsg,
-      conv,
       inbox,
       inboxCard,
     };
@@ -327,9 +280,6 @@ describe.skipIf(!DATABASE_URL)('delete account cleanup (integration, real Postgr
     cardMember: await db.cardMember.count({where: {userId: id}}),
     watcher: await db.cardWatcher.count({where: {userId: id}}),
     commentMention: await db.commentMention.count({where: {userId: id}}),
-    convMember: await db.conversationMember.count({where: {userId: id}}),
-    reaction: await db.messageReaction.count({where: {userId: id}}),
-    messageMention: await db.messageMention.count({where: {userId: id}}),
     notification: await db.notification.count({where: {userId: id}}),
     savedFilter: await db.savedFilter.count({where: {userId: id}}),
   });
@@ -351,10 +301,8 @@ describe.skipIf(!DATABASE_URL)('delete account cleanup (integration, real Postgr
     // Authored content: kept, author null.
     expect((await db.comment.findUniqueOrThrow({where: {id: s.annComment.id}})).authorId).toBeNull();
     expect((await db.comment.findUniqueOrThrow({where: {id: s.annComment.id}})).bodyMd).toBe('from ann');
-    expect((await db.message.findUniqueOrThrow({where: {id: s.annMsg.id}})).senderId).toBeNull();
     expect((await db.card.findUniqueOrThrow({where: {id: s.card.id}})).createdBy).toBeNull();
     expect((await db.board.findUniqueOrThrow({where: {id: s.board.id}})).createdBy).toBeNull();
-    expect((await db.conversation.findUniqueOrThrow({where: {id: s.conv.id}})).createdBy).toBeNull();
     expect((await db.workspace.findUniqueOrThrow({where: {id: s.ws.id}})).createdBy).toBeNull();
     expect(
       await db.activity.count({
@@ -423,7 +371,6 @@ describe.skipIf(!DATABASE_URL)('delete account cleanup (integration, real Postgr
     const bobAfter = await countFor(bobId);
     expect(bobAfter).toEqual(bobBefore);
     expect((await db.comment.findUniqueOrThrow({where: {id: s.bobComment.id}})).authorId).toBe(bobId);
-    expect((await db.message.findUniqueOrThrow({where: {id: s.bobMsg.id}})).senderId).toBe(bobId);
     expect(await db.user.count({where: {id: {in: [bobId, catId]}}})).toBe(2);
 
     // The card still loads for Bob through the API, with the author shown as nobody ("Deleted user").
@@ -548,7 +495,7 @@ describe.skipIf(!DATABASE_URL)('delete account cleanup (integration, real Postgr
     expect(Number((await db.workspace.findUniqueOrThrow({where: {id: ws.id}})).storageUsedBytes)).toBe(0);
   });
 
-  it('the 26 foreign keys to users and the triggers exist in the database', async () => {
+  it('the 21 foreign keys to users and the triggers exist in the database', async () => {
     const expected = [
       'activity_actor_id_fkey',
       'attachments_uploaded_by_fkey',
@@ -561,12 +508,7 @@ describe.skipIf(!DATABASE_URL)('delete account cleanup (integration, real Postgr
       'comment_mentions_user_id_fkey',
       'comment_reactions_user_id_fkey',
       'comments_author_id_fkey',
-      'conversation_members_user_id_fkey',
-      'conversations_created_by_fkey',
       'memberships_user_id_fkey',
-      'message_mentions_user_id_fkey',
-      'message_reactions_user_id_fkey',
-      'messages_sender_id_fkey',
       'notifications_actor_id_fkey',
       'notifications_user_id_fkey',
       'orders_user_id_fkey',
@@ -580,7 +522,7 @@ describe.skipIf(!DATABASE_URL)('delete account cleanup (integration, real Postgr
     const fks = await db.$queryRaw<{conname: string; convalidated: boolean}[]>`
       SELECT conname, convalidated FROM pg_constraint WHERE contype = 'f' AND confrelid = 'users'::regclass`;
     const ours = fks.filter(f => expected.includes(f.conname));
-    expect(ours).toHaveLength(26);
+    expect(ours).toHaveLength(21);
     expect(ours.every(f => f.convalidated)).toBe(true);
     const triggers = (
       await db.$queryRaw<{tgname: string}[]>`SELECT tgname FROM pg_trigger WHERE NOT tgisinternal AND tgname LIKE 'lanefold\_%' ESCAPE '\'`

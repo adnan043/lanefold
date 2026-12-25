@@ -3,14 +3,11 @@ import {afterAll, beforeAll, beforeEach, describe, expect, it} from 'vitest';
 import {app} from '../../src/server/app';
 import {Browser, configureEnv, DATABASE_URL, db, resetDatabase, signedIn} from './support/harness';
 
-type J = Record<string, any>;
-
-/** Review 5: chat card links, people lists, label edits in a read-only workspace (real Postgres). */
+/** Review 5: people lists, label edits in a read-only workspace (real Postgres). */
 describe.skipIf(!DATABASE_URL)('review 5 (integration)', () => {
   let ann: Browser; // owner
   let mia: Browser; // member, no seat on the private board
   let wsA: number;
-  let channel: number;
   let ids: Record<string, number>;
   let secretCard: number;
   let openCard: number;
@@ -25,43 +22,12 @@ describe.skipIf(!DATABASE_URL)('review 5 (integration)', () => {
     const users = await db.user.findMany({select: {id: true, email: true}});
     ids = Object.fromEntries(users.map(u => [u.email.split('@')[0]!, u.id]));
     await db.workspaceMember.create({data: {workspaceId: wsA, userId: ids.mia!, role: 'member'}});
-    channel = (await ann.post(`/site-api/workspaces/${wsA}/conversations`, {kind: 'channel', name: 'general'})).json.conversation.id;
     const lane = async (name: string, visibility?: string) => {
       const b = await ann.post(`/site-api/workspaces/${wsA}/boards`, {name, lanes: ['L'], ...(visibility ? {visibility} : {})});
       return (await ann.get(`/site-api/boards/${b.json.board.id}`)).json.lanes[0].id as number;
     };
     secretCard = (await ann.post(`/site-api/lanes/${await lane('Secret', 'private')}/cards`, {title: 'Hidden'})).json.items[0].id;
     openCard = (await ann.post(`/site-api/lanes/${await lane('Open')}/cards`, {title: 'Visible'})).json.items[0].id;
-  });
-
-  const send = (b: Browser, body: string, extra: J = {}) =>
-    b.post(`/site-api/conversations/${channel}/messages`, {body, clientId: `c-${Math.random().toString(36).slice(2, 12)}`, ...extra});
-
-  it('chat send: cards of a private board without a seat are dropped like a nonexistent card', async () => {
-    const ghost = await send(mia, 'ghost', {cardIds: [99999999]});
-    expect(ghost.status).toBe(201);
-    for (const card of [secretCard]) {
-      const res = await send(mia, 'try', {cardIds: [card]});
-      expect(res.status).toBe(ghost.status);
-      expect(res.json.message.cardIds).toEqual(ghost.json.message.cardIds);
-      expect(JSON.stringify(res.json)).not.toContain('Hidden');
-    }
-    const ok = await send(mia, 'fine', {cardIds: [openCard]});
-    expect(ok.json.message.cardIds).toEqual([openCard]);
-    // The owner sees private boards.
-    const owner = await send(ann, 'owner', {cardIds: [secretCard]});
-    expect(owner.json.message.cardIds).toEqual([secretCard]);
-  });
-
-  it('chat edit: the same filter applies', async () => {
-    const msg = (await send(mia, 'plain')).json.message;
-    const ghost = await mia.request('PATCH', `/site-api/messages/${msg.id}`, {body: 'e1', cardIds: [99999999]});
-    for (const card of [secretCard]) {
-      const res = await mia.request('PATCH', `/site-api/messages/${msg.id}`, {body: 'e2', cardIds: [card]});
-      expect(res.status).toBe(ghost.status);
-      expect(res.json.message.cardIds).toEqual(ghost.json.message.cardIds);
-    }
-    expect(await db.messageCardRef.count({where: {messageId: BigInt(msg.id)}})).toBe(0);
   });
 
   it('a private board card is 404 for a member without a seat; a shared board card lists everyone', async () => {

@@ -9,8 +9,7 @@ import {Browser, configureEnv, DATABASE_URL, db, resetDatabase, signedIn, userId
  *
  *   - the PLATFORM routes that need a session (two-factor, change e-mail, delete account, change password,
  *     PATCH /auth/me): signed out must be 401 (the matrix only checks a few of them),
- *   - a direct message: a member of the SAME workspace who is not one of the two people gets 404 everywhere
- *     (the matrix checks channels and board chats only), and it never shows in their conversation list,
+ *   - chat, removed on 2026-12-25: its old routes answer 404,
  *   - another person's membership (a plan): cancelling it is a 404, also for an admin of another workspace.
  *
  * Needs TEST_DATABASE_URL (a throwaway Postgres; the tables are emptied), like the other integration files.
@@ -20,17 +19,15 @@ const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/;
 
 describe.skipIf(!DATABASE_URL)('authz gaps (integration, real Postgres)', () => {
   let anon: Browser;
-  let ann: Browser; // A: owner, a party of the DM
-  let mia: Browser; // A: member, the other party of the DM
-  let nick: Browser; // A: member, NOT in the DM
-  let adm: Browser; // A: admin, NOT in the DM (admins read boards, never other people's DMs)
-  let vic: Browser; // A: viewer, NOT in the DM
+  let ann: Browser; // A: owner
+  let mia: Browser; // A: member
+  let nick: Browser; // A: member
+  let adm: Browser; // A: admin
+  let vic: Browser; // A: viewer
   let bob: Browser; // owner of B
   let ids: Record<'ann' | 'mia' | 'nick' | 'adm' | 'vic' | 'bob', number>;
   let wsA: number;
   let wsB: number;
-  let dm: number;
-  let dmMsg: number;
 
   beforeAll(async () => {
     configureEnv();
@@ -57,15 +54,6 @@ describe.skipIf(!DATABASE_URL)('authz gaps (integration, real Postgres)', () => 
     for (const [id, role] of [[ids.adm, 'admin'], [ids.mia, 'member'], [ids.vic, 'viewer'], [ids.nick, 'member']] as const) {
       await db.workspaceMember.create({data: {workspaceId: wsA, userId: id, role}});
     }
-    const made = await ann.post(`/site-api/workspaces/${wsA}/conversations`, {kind: 'dm', userIds: [ids.mia]});
-    if (made.status !== 201 && made.status !== 200) throw new Error(`dm ${made.status} ${JSON.stringify(made.json)}`);
-    dm = Number(made.json.conversation.id);
-    const msg = await db.message.create({
-      data: {conversationId: dm, workspaceId: wsA, seq: 1n, senderId: ids.ann, bodyMd: 'ZQXDM secret hello', clientId: 'gaps-dm-0001'},
-      select: {id: true},
-    });
-    await db.conversation.update({where: {id: dm}, data: {lastSeq: 1n}});
-    dmMsg = Number(msg.id);
   });
   afterAll(() => db.$disconnect());
 
@@ -89,67 +77,29 @@ describe.skipIf(!DATABASE_URL)('authz gaps (integration, real Postgres)', () => 
     else expect(JSON.stringify(res.json).replace(/name@example\.com/g, '')).not.toMatch(EMAIL_RE);
   });
 
-  /* ------------------------------------------------------------------- a direct message of two people */
+  /* ------------------------------------------------------------------- chat was removed */
 
-  it('only the two people of a DM read it; everybody else, in the workspace or outside it, gets 404', async () => {
-    const problems: string[] = [];
+  it('chat was removed (2026-12-25): its old routes answer 404 to everyone, signed in or not, and change nothing', async () => {
     const calls: [string, string, unknown?][] = [
-      ['GET', `/site-api/conversations/${dm}`],
-      ['GET', `/site-api/conversations/${dm}/messages`],
-      ['POST', `/site-api/conversations/${dm}/messages`, {body: 'intruder', clientId: 'gaps-intruder-1'}],
-      ['POST', `/site-api/conversations/${dm}/read`, {seq: 0}],
-      ['PUT', `/site-api/conversations/${dm}/mute`, {}],
-      ['DELETE', `/site-api/conversations/${dm}/mute`],
-      ['PATCH', `/site-api/messages/${dmMsg}`, {body: 'edited'}],
-      ['DELETE', `/site-api/messages/${dmMsg}`],
-      ['PUT', `/site-api/messages/${dmMsg}/reactions`, {emoji: '👍'}],
-      ['DELETE', `/site-api/messages/${dmMsg}/reactions`, {emoji: '👍'}],
-      ['PUT', `/site-api/messages/${dmMsg}/pin`, {}],
-      ['DELETE', `/site-api/messages/${dmMsg}/pin`],
+      ['GET', `/site-api/workspaces/${wsA}/conversations`],
+      ['POST', `/site-api/workspaces/${wsA}/conversations`, {kind: 'channel', name: 'zqxgap'}],
+      ['GET', '/site-api/chat/pulse'],
+      ['GET', '/site-api/conversations/1'],
+      ['GET', '/site-api/conversations/1/messages'],
+      ['POST', '/site-api/conversations/1/messages', {body: 'hello', clientId: 'gaps-gone-1'}],
+      ['POST', '/site-api/conversations/1/attachments', {name: 'a.pdf', contentType: 'application/pdf', size: 10}],
+      ['PATCH', '/site-api/messages/1', {body: 'edited'}],
+      ['PUT', '/site-api/messages/1/reactions', {emoji: '👍'}],
+      ['POST', `/site-api/boards/1/conversation`, {}],
     ];
-    const outsiders: [string, Browser][] = [['member nick', nick], ['admin adm', adm], ['viewer vic', vic], ['owner of B', bob]];
-    for (const [name, who] of outsiders) {
+    const problems: string[] = [];
+    for (const [name, who] of [['owner ann', ann], ['admin adm', adm], ['signed out', anon]] as const) {
       for (const [method, path, body] of calls) {
         const res = await who.request(method, path, body);
         if (res.status !== 404) problems.push(`${name} ${method} ${path}: expected 404, got ${res.status}`);
-        if (JSON.stringify(res.json).includes('ZQXDM')) problems.push(`${name} ${method} ${path}: leaks the message`);
       }
     }
-    // Signed out: 401 on the same routes (a body validator may answer 422 first).
-    for (const [method, path, body] of calls) {
-      const res = await anon.request(method, path, body);
-      if (![401, 422].includes(res.status)) problems.push(`signed out ${method} ${path}: expected 401, got ${res.status}`);
-    }
     expect(problems).toEqual([]);
-
-    // Nothing changed, and the parties still read it.
-    expect(await db.message.count({where: {conversationId: dm}})).toBe(1);
-    expect((await db.message.findUniqueOrThrow({where: {id: BigInt(dmMsg)}, select: {bodyMd: true}})).bodyMd).toBe('ZQXDM secret hello');
-    for (const who of [ann, mia]) {
-      const res = await who.get(`/site-api/conversations/${dm}/messages`);
-      expect(res.status).toBe(200);
-      expect(JSON.stringify(res.json)).toContain('ZQXDM');
-    }
-  });
-
-  it('a DM is not in the conversation list of anybody but its two people', async () => {
-    for (const [name, who] of [['nick', nick], ['adm', adm], ['vic', vic]] as const) {
-      const res = await who.get(`/site-api/workspaces/${wsA}/conversations`);
-      expect(res.status, name).toBe(200);
-      expect(res.json.items.some((x: {id: string | number}) => Number(x.id) === dm), `${name} lists the DM`).toBe(false);
-    }
-    for (const [name, who] of [['ann', ann], ['mia', mia]] as const) {
-      const res = await who.get(`/site-api/workspaces/${wsA}/conversations`);
-      expect(res.json.items.some((x: {id: string | number}) => Number(x.id) === dm), `${name} lists the DM`).toBe(true);
-    }
-  });
-
-  it('a DM cannot be opened with a person of another workspace, and a viewer may start only a DM', async () => {
-    const out = await ann.post(`/site-api/workspaces/${wsA}/conversations`, {kind: 'dm', userIds: [ids.bob]});
-    expect(out.status).toBe(422);
-    const channel = await vic.post(`/site-api/workspaces/${wsA}/conversations`, {kind: 'channel', name: 'zqxgap'});
-    expect(channel.status).toBe(403);
-    expect((await bob.post(`/site-api/workspaces/${wsA}/conversations`, {kind: 'dm', userIds: [ids.ann]})).status).toBe(404);
   });
 
   /* ------------------------------------------------------------------- memberships (plans) */

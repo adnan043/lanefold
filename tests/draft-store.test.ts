@@ -20,7 +20,7 @@ describe('draft store', () => {
   it('keys by workspace, kind and id', () => {
     expect(draftKey(1, 'comment', 5)).not.toBe(draftKey(2, 'comment', 5));
     expect(draftKey(1, 'comment', 5)).not.toBe(draftKey(1, 'desc', 5));
-    const kinds = ['desc', 'comment', 'item', 'lane', 'cedit', 'itemedit', 'checklist', 'newlist', 'title', 'board', 'sfname', 'wsname', 'newboard', 'capture', 'label', 'chat', 'reply'] as const;
+    const kinds = ['desc', 'comment', 'item', 'lane', 'cedit', 'itemedit', 'checklist', 'newlist', 'title', 'board', 'sfname', 'wsname', 'newboard', 'capture', 'label'] as const;
     expect(new Set(kinds.map(k => draftKey(1, k, 5))).size).toBe(kinds.length);
   });
   it('saves and loads only the text', () => {

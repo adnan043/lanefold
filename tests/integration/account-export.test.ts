@@ -30,7 +30,7 @@ describe.skipIf(!DATABASE_URL)('PRIV-1 account export completeness and paging (i
   const card = (title: string, createdBy: number, position: string) =>
     db.card.create({data: {boardId: board, laneId: lane, workspaceId: ws, title, descriptionMd: `${title} description`, position, createdBy}, select: {id: true}});
 
-  it('has the cards, checklists, files, assignments, conversations, orders and devices of the caller only', async () => {
+  it('has the cards, checklists, files, assignments, orders and devices of the caller only', async () => {
     const mine = await card('ANN-UNIQUE-CARD-TITLE', annId, 'a');
     const theirs = await card('BOB-UNIQUE-CARD-TITLE', bobId, 'b');
     const list = await db.checklist.create({data: {cardId: mine.id, workspaceId: ws, title: 'Ann list', position: 'a'}, select: {id: true}});
@@ -39,8 +39,6 @@ describe.skipIf(!DATABASE_URL)('PRIV-1 account export completeness and paging (i
     await db.attachment.create({data: {workspaceId: ws, cardId: theirs.id, fileId: 'filebob1', name: 'bob-upload.pdf', contentType: 'application/pdf', size: 10, ready: true, uploadedBy: bobId}});
     await db.cardMember.create({data: {cardId: theirs.id, userId: annId, workspaceId: ws}});
     await db.cardWatcher.create({data: {cardId: theirs.id, userId: annId}});
-    const dm = await db.conversation.create({data: {workspaceId: ws, kind: 'dm', dmKey: `${annId}:${bobId}`}, select: {id: true}});
-    await db.conversationMember.createMany({data: [{conversationId: dm.id, userId: annId, workspaceId: ws}, {conversationId: dm.id, userId: bobId, workspaceId: ws}]});
     await db.order.create({data: {checkoutId: 'chk_ann_1', priceKey: 'pro_monthly', status: 'paid', amountCents: 900, currency: 'USD', userId: annId, email: 'ann@example.test', paidAt: new Date()}});
     await db.order.create({data: {checkoutId: 'chk_bob_1', priceKey: 'pro_monthly', status: 'paid', amountCents: 901, currency: 'USD', userId: bobId, email: 'bob@example.test'}});
 
@@ -57,7 +55,8 @@ describe.skipIf(!DATABASE_URL)('PRIV-1 account export completeness and paging (i
     expect(j.attachments.items[0]).not.toHaveProperty('fileId');
     expect(j.cardAssignments.items.map((c: any) => c.cardId)).toEqual([theirs.id]);
     expect(j.cardWatches.items.map((c: any) => c.cardId)).toEqual([theirs.id]);
-    expect(j.conversations.items).toContainEqual(expect.objectContaining({conversationId: dm.id, kind: 'dm'}));
+    // Chat was removed: no chat lists in the file.
+    for (const gone of ['messages', 'conversations', 'messageReactions']) expect(j).not.toHaveProperty(gone);
     expect(j.orders.items).toEqual([expect.objectContaining({priceKey: 'pro_monthly', amountCents: 900, status: 'paid'})]);
     expect(j.devices.length).toBeGreaterThanOrEqual(1);
     expect(j.devices[0]).toEqual({userAgent: expect.anything(), signedInAt: expect.any(String), lastUsedAt: expect.any(String), active: true});
@@ -113,7 +112,7 @@ describe.skipIf(!DATABASE_URL)('PRIV-1 account export completeness and paging (i
     const list = await db.checklist.create({data: {cardId: mine.id, workspaceId: ws, title: 'BOB-LEFT-LIST', position: 'a'}, select: {id: true}});
     await db.checklistItem.create({data: {checklistId: list.id, workspaceId: ws, text: 'EDITED-LATER-BY-ANN', position: 'a'}});
     await db.attachment.create({data: {workspaceId: ws, cardId: mine.id, fileId: 'fileleft1', name: 'bob-left-card-file.pdf', contentType: 'application/pdf', size: 10, ready: true, uploadedBy: bobId}});
-    await db.attachment.create({data: {workspaceId: ws, fileId: 'fileleft2', name: 'bob-chat-file.pdf', contentType: 'application/pdf', size: 10, ready: true, uploadedBy: bobId}});
+    await db.attachment.create({data: {workspaceId: ws, fileId: 'fileleft2', name: 'bob-loose-file.pdf', contentType: 'application/pdf', size: 10, ready: true, uploadedBy: bobId}});
     await db.comment.create({data: {cardId: mine.id, workspaceId: ws, authorId: bobId, bodyMd: 'BOB-OWN-WORDS'}});
     await db.cardTemplate.create({data: {workspaceId: ws, kind: 'card', name: 'BOB-LEFT-TEMPLATE', payload: {}, createdBy: bobId}});
     await db.flow.create({data: {boardId: board, workspaceId: ws, name: 'BOB-LEFT-FLOW', triggerKind: 'card_created', config: {}, createdBy: bobId}});
@@ -137,7 +136,7 @@ describe.skipIf(!DATABASE_URL)('PRIV-1 account export completeness and paging (i
     for (const name of ['cards', 'checklists', 'checklistItems', 'cardTemplates', 'flows', 'cardRecurrences', 'workspaces', 'boards']) {
       expect(j[name].items, name).toEqual([]);
     }
-    expect(j.attachments.items.map((a: any) => a.name)).toEqual(['bob-chat-file.pdf']);
+    expect(j.attachments.items.map((a: any) => a.name)).toEqual(['bob-loose-file.pdf']);
     expect(j.comments.items.map((c: any) => c.bodyMd)).toEqual(['BOB-OWN-WORDS']);
     expect(JSON.stringify(j)).not.toMatch(/BOB-LEFT-|EDITED-LATER-BY-ANN|bob-left-card-file/);
     // The paging route answers by the same rule.

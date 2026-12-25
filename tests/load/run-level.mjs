@@ -23,7 +23,6 @@ const NAME = `${SCENARIO}-${VUS}`;
 const DIR = 'tests/load/results';
 mkdirSync(DIR, {recursive: true});
 const MON = `${DIR}/${NAME}.mon.csv`;
-const SINCE = new Date().toISOString().replace(/\.\d{3}Z$/, '.000Z');
 
 function fail(message) {
   console.error(message);
@@ -112,13 +111,7 @@ while (k6rc === null) {
 }
 await k6done;
 
-let sent = 0;
-try {
-  sent = JSON.parse(read(`${DIR}/${NAME}.json`)).metrics.chat_sent_ok?.values?.count ?? 0;
-} catch {
-  sent = 0;
-}
-const check = spawnSync('node', ['--env-file=.env', 'tests/load/check.mjs', '--since', SINCE, '--sent', String(sent)], {encoding: 'utf8'});
+const check = spawnSync('node', ['--env-file=.env', 'tests/load/check.mjs'], {encoding: 'utf8'});
 writeFileSync(`${DIR}/${NAME}.check.json`, check.stdout ?? '');
 if (check.status) {
   process.stderr.write(check.stderr ?? '');

@@ -74,7 +74,7 @@ describe('i18n catalogs', () => {
     const NON_LATIN = ['ar', 'bn', 'fa', 'hi', 'ja', 'ko', 'ru', 'th', 'ur', 'zh'];
     // Allowed to equal English: examples, symbols, a key name, brand-like plan names and borrowed product terms.
     const SAME_AS_EN = new Set([
-      'shell.searchHint', 'boards.share.emailExample', 'members.emailPlaceholder', 'onboarding.namePlaceholder', 'chat.namePlaceholder',
+      'shell.searchHint', 'boards.share.emailExample', 'members.emailPlaceholder', 'onboarding.namePlaceholder',
       'account.capped', 'views.table.number', 'views.tl.barLabel', 'billing.plan.free', 'billing.plan.pro', 'billing.plan.team',
       'cd.suggestStoryPoints', 'tpl.lane.backlog',
     ]);

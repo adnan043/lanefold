@@ -43,14 +43,12 @@ describe.skipIf(!DATABASE_URL)('account deletion: solo workspaces, paid plans, l
     return {board, lane, card};
   }
 
-  it('REQ-1: the only member of a workspace with archived cards, files and chat deletes the account; the workspace goes with it', async () => {
+  it('REQ-1: the only member of a workspace with archived cards and files deletes the account; the workspace goes with it', async () => {
     const ws = await mk(ann, 'Solo');
     const {board, card} = await boardWithCard(ann, ws);
     await db.card.update({where: {id: card}, data: {archivedAt: new Date(), coverFileId: 'solo-cover'}});
     await db.board.update({where: {id: board}, data: {archivedAt: new Date(), bgFileId: 'solo-bg'}});
     await db.attachment.create({data: {workspaceId: ws, cardId: card, name: 'a.png', fileId: 'solo-file', size: 10, ready: true, uploadedBy: annId}});
-    const conv = await db.conversation.create({data: {workspaceId: ws, kind: 'channel', name: 'random', createdBy: annId}});
-    await db.message.create({data: {conversationId: conv.id, workspaceId: ws, seq: 1, senderId: annId, bodyMd: 'bye', clientId: 'm1', deletedAt: new Date()}});
     const other = await mk(bob, 'BobSpace'); // someone else's workspace stays
 
     const pre = (await ann.get(PREFLIGHT)).json;
@@ -65,7 +63,6 @@ describe.skipIf(!DATABASE_URL)('account deletion: solo workspaces, paid plans, l
     expect(await db.workspace.count({where: {id: ws}})).toBe(0);
     const left = await db.$queryRaw<{n: number}[]>`
       SELECT ((SELECT count(*) FROM boards WHERE workspace_id = ${ws}) + (SELECT count(*) FROM cards WHERE workspace_id = ${ws})
-            + (SELECT count(*) FROM conversations WHERE workspace_id = ${ws}) + (SELECT count(*) FROM messages WHERE workspace_id = ${ws})
             + (SELECT count(*) FROM attachments WHERE workspace_id = ${ws}) + (SELECT count(*) FROM activity WHERE workspace_id = ${ws})
             + (SELECT count(*) FROM notifications WHERE workspace_id = ${ws}) + (SELECT count(*) FROM lanes WHERE workspace_id = ${ws}))::int AS n`;
     expect(left[0]!.n).toBe(0);
@@ -218,7 +215,7 @@ describe.skipIf(!DATABASE_URL)('account deletion: solo workspaces, paid plans, l
     const {card} = await boardWithCard(ann, solo, 'mine');
     expect((await ann.post(`/site-api/cards/${card}/comments`, {body: 'note to self'})).status).toBeLessThan(300);
     let pre = (await ann.get(PREFLIGHT)).json;
-    expect(pre.summary.anonymised).toEqual({comments: 0, messages: 0, cards: 0});
+    expect(pre.summary.anonymised).toEqual({comments: 0, cards: 0});
 
     // A card and a comment in someone else's workspace do stay.
     const shared = await mk(bob, 'Shared');
@@ -227,7 +224,7 @@ describe.skipIf(!DATABASE_URL)('account deletion: solo workspaces, paid plans, l
     expect((await ann.post(`/site-api/lanes/${lane}/cards`, {title: 'ann in shared'})).status).toBeLessThan(300);
     expect((await ann.post(`/site-api/cards/${bobCard}/comments`, {body: 'kept'})).status).toBeLessThan(300);
     pre = (await ann.get(PREFLIGHT)).json;
-    expect(pre.summary.anonymised).toEqual({comments: 1, messages: 0, cards: 1});
+    expect(pre.summary.anonymised).toEqual({comments: 1, cards: 1});
   });
 
   it('DATA-1: deleting a solo user with a 500-card workspace (checklists, files) stays well under a 5 s statement timeout', async () => {

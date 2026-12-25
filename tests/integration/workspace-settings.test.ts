@@ -3,7 +3,7 @@ import {afterAll, beforeAll, beforeEach, describe, expect, it} from 'vitest';
 import {app} from '../../src/server/app';
 import {Browser, configureEnv, DATABASE_URL, db, resetDatabase, signedIn, userId} from './support/harness';
 
-/** Rename, ownership transfer, #general and preferences (real Postgres; skipped without TEST_DATABASE_URL). */
+/** Rename, ownership transfer and preferences (real Postgres; skipped without TEST_DATABASE_URL). */
 describe.skipIf(!DATABASE_URL)('workspace settings (integration, real Postgres)', () => {
   let ann: Browser; // owner of A
   let bob: Browser; // member of A
@@ -28,13 +28,6 @@ describe.skipIf(!DATABASE_URL)('workspace settings (integration, real Postgres)'
   });
 
   const role = async (ws: number, user: number) => (await db.workspaceMember.findUniqueOrThrow({where: {workspaceId_userId: {workspaceId: ws, userId: user}}})).role;
-
-  it('creating a workspace also creates #general with its creator in it', async () => {
-    const rows = await db.conversation.findMany({where: {workspaceId: wsA, kind: 'channel'}, select: {name: true, members: {select: {userId: true}}}});
-    expect(rows).toHaveLength(1);
-    expect(rows[0]!.name).toBe('general');
-    expect(rows[0]!.members.map(m => m.userId)).toEqual([ids.ann]);
-  });
 
   it('another workspace answers 404 on every route; guests get 401', async () => {
     expect((await ann.request('PATCH', `/site-api/workspaces/${wsB}`, {name: 'x'})).status).toBe(404);

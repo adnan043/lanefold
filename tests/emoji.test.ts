@@ -1,9 +1,9 @@
 import {describe, expect, it} from 'vitest';
 
-import {isEmoji} from '../../src/server/routes/chat';
+import {isEmoji} from '../src/server/emoji';
 
-/** Security review 4 (chat): a reaction must be a visible emoji, not only invisible joiners or modifiers. */
-describe('review3 chat: emoji validation', () => {
+/** Security review 4: a comment reaction must be a visible emoji, not only invisible joiners or modifiers. */
+describe('emoji validation (comment reactions)', () => {
   it('rejects strings with no visible pictograph', () => {
     for (const s of ['‍', '️', '\u{1F3FB}', '‍️', '']) expect(isEmoji(s)).toBe(false);
   });

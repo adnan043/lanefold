@@ -24,7 +24,7 @@ describe('app CSS style guard', () => {
   const files = [
     'src/app/app.css', 'src/app/design.css', 'src/app/responsive.css', 'src/app/phase3.css', 'src/app/tables.css',
     'src/app/boards/a11y.css', 'src/app/boards/lane-menu.css', 'src/app/boards/polish.css', 'src/app/boards/settings.css',
-    'src/app/cards/cards.css', 'src/app/cards/a11y.css', 'src/app/chat/chat.css', 'src/app/notifications/bell.css',
+    'src/app/cards/cards.css', 'src/app/cards/a11y.css', 'src/app/notifications/bell.css',
     'src/app/settings/settings.css', 'src/app/members/members.css',
   ];
   it('uses logical properties only (no physical left/right)', () => {

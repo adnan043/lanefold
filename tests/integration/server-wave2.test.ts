@@ -94,11 +94,11 @@ describe.skipIf(!DATABASE_URL)('server wave-2 fixes (integration, real Postgres)
     expect(list.status).toBe(200);
     expect(list.json.items.map((n: J) => [n.kind, n.boardId, n.cardId])).toEqual([['assigned', board, card]]);
     expect((await bob.get('/site-api/notifications/unread-count')).json.count).toBe(1);
-    // A guest never sees a row of that workspace without a board (a channel mention), nor of another board.
+    // A guest never sees a row of that workspace without a board, nor of another board.
     const other = (await ann.post(`/site-api/workspaces/${ws}/boards`, {name: 'Other'})).json.board.id as number;
     await db.notification.createMany({
       data: [
-        {userId: bobId, workspaceId: ws, kind: 'message_mention', actorId: annId},
+        {userId: bobId, workspaceId: ws, kind: 'comment', actorId: annId},
         {userId: bobId, workspaceId: ws, kind: 'assigned', actorId: annId, boardId: other},
       ],
     });

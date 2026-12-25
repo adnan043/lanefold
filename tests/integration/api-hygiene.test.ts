@@ -79,7 +79,7 @@ describe.skipIf(!DATABASE_URL)('API hygiene (integration, real Postgres)', () =>
   });
 
   it('a NUL in a search box finds nothing instead of a 500 (API-5)', async () => {
-    for (const path of [`/site-api/cards/${card}/people`, `/site-api/boards/${board}/people`, `/site-api/boards/${board}/members/candidates`, `/site-api/workspaces/${ws}/members/search`]) {
+    for (const path of [`/site-api/cards/${card}/people`, `/site-api/boards/${board}/people`, `/site-api/boards/${board}/members/candidates`]) {
       const res = await ann.get(`${path}?q=%00`);
       expect(res.status, path).toBe(200);
     }

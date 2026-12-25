@@ -1,20 +1,17 @@
-// A realistic signed-in person on the Kanban + chat app, at the app's OWN polling rhythm.
+// A realistic signed-in person on the Kanban app, at the app's OWN polling rhythm.
 // Needs tests/load/.fixtures.json from seed.mjs (local only).
 //
-//   k6 run -e SCENARIO=hot|spread -e VUS=50 [-e RAMP=1m -e HOLD=3m -e CHAT_OPEN=0.5] tests/load/app-user.js
+//   k6 run -e SCENARIO=hot|spread -e VUS=50 [-e RAMP=1m -e HOLD=3m] tests/load/app-user.js
 //
 // Each virtual user (VU) is one test account, signed in ONCE (its cookie jar kept, refreshed on 401), and runs the
-// timers the browser runs (src/app/use-board-sync.ts, src/app/chat/api.ts, src/app/notifications/bell.tsx):
+// timers the browser runs for an active person with realtime off, the busiest case (src/app/use-board-sync.ts,
+// src/app/notifications/bell.tsx; with realtime on both drop to the SAFETY_POLL_MS safety poll in src/app/live.ts):
 //   board sync   GET /boards/:id/changes?since=rev     every 5 s
-//   chat pulse   GET /chat/pulse                       every ~3 s with the chat open (CHAT_OPEN share of VUs), else 30 s
-//                + GET /conversations/:id/messages?after=  when the pulse says the open chat moved
 //   bell         GET /notifications/unread-count       every 30 s
-// plus ONE action every 3-10 s (think time): 70% reads, 20% card writes, 10% chat sends.
+// plus ONE action every 3-10 s (think time): 75% reads, 25% card writes.
 //
-// Real-time measurements (same machine clock for sender and receiver):
+// Real-time measurement (same machine clock for writer and reader):
 //   board_sync_ms   card title carries "t=<ms> v=<vu>": time from the write to the poll that delivers it to ANOTHER VU
-//   chat_delivery_ms message carries "[lt v s t]": time from send to another VU's poll that returns it
-//   chat_gap / chat_dup  per-sender sequence numbers: a skipped or repeated message seen by a receiver
 import http from 'k6/http';
 import exec from 'k6/execution';
 import {check, sleep} from 'k6';
@@ -27,7 +24,6 @@ const SCENARIO = __ENV.SCENARIO || 'spread';
 if (!['hot', 'spread'].includes(SCENARIO)) throw new Error('SCENARIO must be hot or spread');
 const VUS = Number(__ENV.VUS || 10);
 if (VUS > F.users.length) throw new Error(`VUS=${VUS} but only ${F.users.length} test users were seeded`);
-const CHAT_OPEN = Number(__ENV.CHAT_OPEN ?? 0.5);
 
 export const options = {
   scenarios: {
@@ -51,31 +47,23 @@ export const options = {
     'http_req_failed{kind:app}': [{threshold: 'rate<0.05', abortOnFail: true, delayAbortEval: '1m'}, 'rate<0.01'],
     'http_req_duration{kind:app}': [{threshold: 'p(95)<3000', abortOnFail: true, delayAbortEval: '1m'}, 'p(95)<500', 'p(99)<1000'],
     board_sync_ms: ['p(95)<6000'],
-    chat_delivery_ms: ['p(95)<4000'],
-    chat_gap: ['count==0'],
-    chat_dup: ['count==0'],
     'http_reqs{kind:app}': ['count>=0'],
     'http_req_failed{kind:auth}': ['rate>=0'],
     'http_req_duration{kind:auth}': ['max>=0'],
   },
 };
 // Sub-metrics for the report (always pass): failures by operation, timings by kind of request and by endpoint.
-const OPS = ['login', 'read', 'filter', 'sync', 'chat-read', 'chat-send', 'chat-open', 'card-create', 'card-move', 'card-edit', 'card-assign', 'card-archive'];
+const OPS = ['login', 'read', 'filter', 'sync', 'card-create', 'card-move', 'card-edit', 'card-assign', 'card-archive'];
 for (const op of OPS) {
   options.thresholds[`op_failed{op:${op}}`] = ['count>=0'];
   options.thresholds[`http_req_duration{op:${op}}`] = ['max>=0'];
   options.thresholds[`http_reqs{op:${op}}`] = ['count>=0'];
 }
-for (const name of ['GET /boards/:id', 'GET /boards/:id/changes', 'GET /chat/pulse', 'POST /cards/:id/move', 'POST /lanes/:id/cards', 'PATCH /cards/:id', 'POST /conversations/:id/messages', 'GET /cards/:id/detail', 'GET /workspaces/:id/search']) {
+for (const name of ['GET /boards/:id', 'GET /boards/:id/changes', 'GET /notifications/unread-count', 'POST /cards/:id/move', 'POST /lanes/:id/cards', 'PATCH /cards/:id', 'GET /cards/:id/detail', 'GET /workspaces/:id/search']) {
   options.thresholds[`http_req_duration{name:${name}}`] = ['max>=0'];
 }
 
 const boardSync = new Trend('board_sync_ms', true);
-const chatDelivery = new Trend('chat_delivery_ms', true);
-const chatGap = new Counter('chat_gap');
-const chatDup = new Counter('chat_dup');
-const chatSent = new Counter('chat_sent_ok');
-const chatSeen = new Counter('chat_received');
 const opFail = new Counter('op_failed');
 const cardWrites = new Counter('card_writes_ok');
 const laneFull = new Counter('lane_full');
@@ -83,18 +71,13 @@ const cardGone = new Counter('card_gone');
 
 /* ------------------------------------------------------------------------------------------- per-VU state */
 let me = null; // {email, id, ...}
-let ctx = null; // {workspaceId, board: {id, lanes, conversationId}}
+let ctx = null; // {workspaceId, board: {id, lanes}}
 let started = 0;
 let rev = '0';
 let cards = new Map(); // cardId -> laneId
 let seenWrites = new Set(); // "<cardId>:<t>"
-let lastSeq = 0;
-let senders = new Map(); // vu -> last s seen
-let seenMsg = new Set(); // "v:s"
-let mySeq = 0;
-let chatOpen = false;
 let logged = 0; // errors printed by this VU (a few, to see why)
-const next = {board: 0, pulse: 0, bell: 0, action: 0};
+const next = {board: 0, bell: 0, action: 0};
 
 const csrf = () => (http.cookieJar().cookiesForURL(BASE).site_csrf || [])[0] || '';
 const OK = http.expectedStatuses({min: 200, max: 299});
@@ -183,64 +166,6 @@ function pollBoard() {
   if (BigInt(d.rev) > BigInt(rev)) rev = d.rev;
 }
 
-/* ------------------------------------------------------------------------------------------- chat */
-const MSG = /\[lt v=(\d+) s=(\d+) t=(\d{13})\]/;
-function readMessages() {
-  for (let page = 0; page < 5; page++) {
-    const res = req('GET', `/conversations/${ctx.board.conversationId}/messages?after=${lastSeq}`, undefined, 'GET /conversations/:id/messages?after', 'chat-read');
-    const d = json(res);
-    if (res.status !== 200 || !d) return;
-    for (const m of d.items || []) {
-      lastSeq = Math.max(lastSeq, m.seq);
-      const k = MSG.exec(m.body || '');
-      if (!k) continue;
-      const v = Number(k[1]);
-      const s = Number(k[2]);
-      if (v === exec.vu.idInTest) continue;
-      const key = `${v}:${s}`;
-      if (seenMsg.has(key)) {
-        chatDup.add(1);
-        continue;
-      }
-      if (seenMsg.size > 20000) seenMsg = new Set();
-      seenMsg.add(key);
-      chatSeen.add(1);
-      const prev = senders.get(v);
-      if (prev !== undefined && s > prev + 1) chatGap.add(s - prev - 1);
-      if (prev === undefined || s > prev) senders.set(v, s);
-      const t = Number(k[3]);
-      if (t >= started) chatDelivery.add(Date.now() - t);
-    }
-    if (!d.more) return;
-  }
-}
-
-function pulse() {
-  const res = req('GET', '/chat/pulse', undefined, 'GET /chat/pulse', 'sync');
-  const d = json(res);
-  if (res.status !== 200 || !d || !chatOpen) return;
-  const mine = (d.items || []).find(i => i.conversationId === ctx.board.conversationId);
-  if (mine && mine.lastSeq > lastSeq) readMessages();
-}
-
-function sendMessage() {
-  mySeq += 1;
-  const now = Date.now();
-  const others = F.users.length > 1 ? F.users[(exec.vu.idInTest + 7) % Math.min(VUS, F.users.length)] : null;
-  const mention = others && others.id !== me.id && Math.random() < 0.3;
-  const body = {
-    body: `${mention ? '@LT ' : ''}load test message [lt v=${exec.vu.idInTest} s=${mySeq} t=${now}]`,
-    clientId: `lt${exec.vu.idInTest}x${mySeq}x${now}`.slice(0, 40),
-    lastSeenSeq: lastSeq,
-    ...(mention ? {mentions: [others.id]} : {}),
-  };
-  let res = req('POST', `/conversations/${ctx.board.conversationId}/messages`, body, 'POST /conversations/:id/messages', 'chat-send');
-  // A failed send is retried ONCE with the SAME clientId (the server makes it idempotent), like the composer.
-  if (res.status >= 500 || res.status === 0) res = req('POST', `/conversations/${ctx.board.conversationId}/messages`, body, 'POST /conversations/:id/messages', 'chat-send');
-  if (res.status >= 200 && res.status < 300) chatSent.add(1);
-  else mySeq -= 1; // never sent: receivers must not count a gap for it
-}
-
 /* ------------------------------------------------------------------------------------------- actions */
 const pick = arr => arr[Math.floor(Math.random() * arr.length)];
 const someCard = () => (cards.size ? pick([...cards.keys()]) : null);
@@ -292,18 +217,13 @@ function setup1() {
     SCENARIO === 'hot'
       ? {workspaceId: F.hot.workspaceId, board: F.hot.board}
       : {workspaceId: me.spread.workspaceId, board: me.spread.boards[exec.vu.idInTest % 2]};
-  chatOpen = Math.random() < CHAT_OPEN;
   if (!signIn()) return false;
   started = Date.now();
-  // Opening the board and its chat, as the page does.
+  // Opening the board, as the page does.
   req('GET', '/me', undefined, 'GET /me', 'read');
   loadBoard();
-  req('POST', `/boards/${ctx.board.id}/conversation`, undefined, 'POST /boards/:id/conversation', 'chat-open');
-  const first = json(req('GET', `/conversations/${ctx.board.conversationId}/messages`, undefined, 'GET /conversations/:id/messages', 'chat-read'));
-  lastSeq = first?.lastSeq ?? 0;
   const t = Date.now();
   next.board = t + 5000 * Math.random();
-  next.pulse = t + 3000 * Math.random();
   next.bell = t + 30000 * Math.random();
   next.action = t + 3000 + Math.random() * 7000;
   return true;
@@ -315,7 +235,7 @@ export default function () {
     sleep(5);
     return;
   }
-  const wake = Math.min(next.board, next.pulse, next.bell, next.action);
+  const wake = Math.min(next.board, next.bell, next.action);
   const wait = (wake - Date.now()) / 1000;
   if (wait > 0) sleep(wait);
   const now = Date.now();
@@ -323,19 +243,13 @@ export default function () {
     pollBoard();
     next.board = Date.now() + 5000;
   }
-  if (now >= next.pulse) {
-    pulse();
-    next.pulse = Date.now() + (chatOpen ? 3000 : 30000) + Math.random() * 500;
-  }
   if (now >= next.bell) {
     req('GET', '/notifications/unread-count', undefined, 'GET /notifications/unread-count', 'sync');
     next.bell = Date.now() + 30000;
   }
   if (now >= next.action) {
-    const r = Math.random();
-    if (r < 0.7) readAction();
-    else if (r < 0.9) writeAction();
-    else sendMessage();
+    if (Math.random() < 0.75) readAction();
+    else writeAction();
     next.action = Date.now() + 3000 + Math.random() * 7000;
   }
 }

@@ -1,5 +1,5 @@
-// Removes ALL load-test data: workspaces named "LT-%" created by a test account (their boards, lanes, cards,
-// chats, messages go with them: ON DELETE CASCADE), then the test accounts (@loadtest.example.com).
+// Removes ALL load-test data: workspaces named "LT-%" created by a test account (their boards, lanes and cards
+// go with them: ON DELETE CASCADE), then the test accounts (@loadtest.example.com).
 //
 //   node --env-file=.env tests/load/cleanup.mjs
 //

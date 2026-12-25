@@ -71,12 +71,11 @@ describe('a11y static guard', () => {
     expect(bad).toEqual([]);
   });
 
-  // FE-15: the comment box, the chat composer and the users search showed only a placeholder (which disappears on
+  // FE-15: the comment box and the users search showed only a placeholder (which disappears on
   // typing); each now has a visible <label> tied to its control.
-  it('the comment box, chat composer and users search have a visible label', () => {
+  it('the comment box and users search have a visible label', () => {
     const cases: [string, RegExp, RegExp][] = [
       ['src/app/cards/comments.tsx', /<label className="cd-label-text" htmlFor=\{inputId\}>/, /<textarea[\s\S]{0,200}?id=\{inputId\}/],
-      ['src/app/chat/composer.tsx', /<label className="chat-composer-label" htmlFor=\{`\$\{id\}-text`\}>/, /<textarea\s+id=\{`\$\{id\}-text`\}/],
       ['src/portal/screens/users.tsx', /<label className="toolbar-label" htmlFor="users-search-q">/, /<SearchInput\s+id="users-search-q"/],
     ];
     for (const [path, label, control] of cases) {
@@ -84,7 +83,6 @@ describe('a11y static guard', () => {
       expect(text, path).toMatch(label);
       expect(text, path).toMatch(control);
     }
-    expect(readFileSync('src/app/chat/chat.css', 'utf8')).toMatch(/\.chat-composer-label \{/);
   });
 
   it('toasts: errors are assertive alerts, others polite status', () => {

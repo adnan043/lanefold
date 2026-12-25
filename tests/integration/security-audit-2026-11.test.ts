@@ -150,15 +150,6 @@ describe.skipIf(!DATABASE_URL)('security check 2026-11 (integration, real Postgr
     expect(names.map(n => n.name)).toEqual(['Invoice', 'Team notes']);
   });
 
-  it('a member starts at most 5 channels an hour; an admin is not held to it', async () => {
-    const make = (who: Browser, name: string) => who.post(`/site-api/workspaces/${wsA}/conversations`, {kind: 'channel', name});
-    for (let i = 0; i < 5; i++) expect((await make(ben, `ben-${i}`)).status).toBe(201);
-    const sixth = await make(ben, 'ben-5');
-    expect(sixth.status).toBe(429);
-    expect((sixth.json as J).error).toBe('conversation_rate_limited');
-    for (let i = 0; i < 6; i++) expect((await make(ann, `ann-${i}`)).status).toBe(201);
-  });
-
   it('the hourly board cap holds under a burst of parallel creates', async () => {
     // On Pro (unlimited boards), so the Free plan's 10-open-board limit does not answer first.
     await db.workspace.update({where: {id: wsA}, data: {plan: 'pro'}});
