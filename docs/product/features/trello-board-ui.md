@@ -70,6 +70,19 @@ Tests: `tests/contrast.test.ts` (blue in light and dark, neutral dark surfaces, 
 (admin on/off, change feed, 422, member and viewer 403, other workspace 404, signed out 401),
 `tests/integration/workspace-settings.test.ts` (preference default `light`).
 
+### PR 1, also on `feat/trello-board-ui`: Lanefold's own card mark, upright collapsed lists (built 2026-12-25)
+The owner, after a design round (canvas "Lanefold board: design directions", round 2): "card fold is okay without
+others change", and a collapsed list must stand upright as in Trello, not lie flat.
+- **Card fold.** Every card's top inline-end corner is folded over, the fold in its list's colour (`--fold-neutral`
+  grey for a list with no colour). The cut-away corner is painted in the list's own surface (`--lane-surface`), so the
+  card keeps its shadow, hover ring and selected outline. Mirrors in right-to-left (`:dir(rtl)`); not on a held card
+  (the drag overlay floats over other lists). Nothing else of that design round changed: lists, labels, font as PR 1.
+- **Collapsed list.** A 40 px upright strip: expand button on top, the name running top to bottom (one line, cut with
+  an ellipsis, full name in its tooltip), the card count under it. A click anywhere on the strip opens it; its expand
+  button stays the keyboard way; a drag still moves it. While collapsed the name is not renamed in place and the list
+  menu, flags and limit meter are hidden; all come back when it opens. Collapsing is still kept per browser.
+- Test: `tests/card-fold-collapsed-list.test.ts`.
+
 ### PR 2, `feat/trello-board-polish`: words, backgrounds, panel, menus, clean-up
 - "lane" → "list" in all 20 catalogs (decision 6).
 - Background picker: gradients first, 8 to 12 free-licence photos (decision 7; each photo's licence and source recorded

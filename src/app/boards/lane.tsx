@@ -235,10 +235,16 @@ export const LaneColumn = memo(function LaneColumn({
         tabIndex={canWrite && !pending ? 0 : undefined}
         aria-roledescription={canWrite && !pending ? sortable.attributes['aria-roledescription'] : undefined}
         aria-describedby={canWrite && !pending ? sortable.attributes['aria-describedby'] : undefined}
-        title={canWrite && !pending ? t('lane.drag', {name: lane.name}) : undefined}
-        {...sortable.listeners}>
+        title={collapsed ? lane.name : canWrite && !pending ? t('lane.drag', {name: lane.name}) : undefined}
+        {...sortable.listeners}
+        // Collapsed, the list is a narrow upright strip: a click anywhere on it opens it again (a drag still moves it, and
+        // its own expand button stays the keyboard way).
+        onClick={collapsed ? event => {
+          if ((event.target as HTMLElement).closest('button, a, input')) return;
+          toggleCollapse();
+        } : undefined}>
         {lane.colorHex &&<span className="lf-lane-dot" role="img" aria-label={t('lane.colorMarker')} ref={tint} />}
-        <LaneName lane={lane} editable={canWrite && !pending} onRename={handlers.onRenameLane} />
+        <LaneName lane={lane} editable={canWrite && !pending && !collapsed} onRename={handlers.onRenameLane} />
         {/* How many cards: with a filter on, "matching / all" once every card of the lane is here (a lane still paging
             would undercount its matches, so it keeps its plain total). */}
         {match && lane.loaded && !lane.hasMore ? (
@@ -282,7 +288,7 @@ export const LaneColumn = memo(function LaneColumn({
           className="lf-lane-collapse"
           onClick={toggleCollapse}
         />
-        {canWrite && !pending && (
+        {canWrite && !pending && !collapsed && (
           <LaneMenu
             lane={lane}
             api={handlers.menu}

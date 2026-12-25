@@ -16,6 +16,7 @@
   --card-danger: #ae2e24;
   --card-shadow: 0 1px 1px rgb(30 31 33 / 0.25), 0 0 1px rgb(30 31 33 / 0.31);
   --card-ring: #4688ec;
+  --fold-neutral: #8590a2;
   /* The board header and "Add another list": a dark see-through band with white text, 4.5:1 even over a white photo. */
   --board-head-bg: rgb(0 0 0 / 0.56);
   --board-head-ink: #ffffff;
@@ -44,6 +45,7 @@
   --card-danger: #fd9891;
   --card-shadow: 0 1px 1px rgb(1 4 4 / 0.46), 0 0 1px rgb(1 4 4 / 0.5);
   --card-ring: #669df1;
+  --fold-neutral: #6b6e76;
   --label-mix-bg: #1f1f21;
   --label-mix-ink: white;
 }
@@ -60,6 +62,7 @@
     --card-danger: #fd9891;
     --card-shadow: 0 1px 1px rgb(1 4 4 / 0.46), 0 0 1px rgb(1 4 4 / 0.5);
     --card-ring: #669df1;
+    --fold-neutral: #6b6e76;
     --label-mix-bg: #1f1f21;
     --label-mix-ink: white;
   }
@@ -280,7 +283,9 @@
   border: 0;
   border-radius: 12px;
   color: var(--list-ink);
-  background: var(--list-bg);
+  /* The list's own surface, also used by each card's folded corner to paint the corner it cut away. */
+  --lane-surface: var(--list-bg);
+  background: var(--lane-surface);
   box-shadow: var(--card-shadow);
   backdrop-filter: none;
   isolation: isolate;
@@ -291,7 +296,8 @@
 /* A coloured list (lane colour): a tint of its colour over the list grey, the list's own text on it. */
 .app-shell .lf-lane[data-colored],
 :root .app-shell .lf-lane[data-colored] {
-  background: color-mix(in oklab, var(--lane) 24%, var(--list-bg));
+  --lane-surface: color-mix(in oklab, var(--lane) 24%, var(--list-bg));
+  background: var(--lane-surface);
   border-color: transparent;
   backdrop-filter: none;
 }
@@ -402,6 +408,48 @@
 }
 .app-shell .lf-card-top {
   position: relative; /* the tick sits on the title row, whatever is above it (cover, labels) */
+}
+/* Lanefold's mark: every card's top inline-end corner is folded over, the fold in its list's colour (grey for a list
+   with no colour). The cut-away corner is painted in the list's own surface, so the card keeps its shadow, ring and
+   outline. Above the hover ring, under the card's tools. Not on a held card, which floats over other lists. */
+.app-shell .lf-card::before {
+  content: '';
+  position: absolute;
+  inset-block-start: -2px;
+  inset-inline-end: -2px;
+  z-index: 5;
+  inline-size: calc(var(--fold) + 2px);
+  block-size: calc(var(--fold) + 2px);
+  border-end-start-radius: 4px;
+  background: linear-gradient(
+    to bottom left,
+    var(--lane-surface) calc(50% - 0.5px),
+    var(--card-bg) calc(50% - 0.5px),
+    var(--card-bg) calc(50% + 1px),
+    var(--fold-ink) calc(50% + 1px)
+  );
+  box-shadow: -1px 1px 2px rgb(9 30 66 / 0.22);
+  pointer-events: none;
+}
+.app-shell .lf-card {
+  --fold: 16px;
+  --fold-ink: var(--fold-neutral);
+}
+.app-shell .lf-lane[data-colored] .lf-card {
+  --fold-ink: var(--lane);
+}
+.app-shell .lf-card:dir(rtl)::before {
+  background: linear-gradient(
+    to bottom right,
+    var(--lane-surface) calc(50% - 0.5px),
+    var(--card-bg) calc(50% - 0.5px),
+    var(--card-bg) calc(50% + 1px),
+    var(--fold-ink) calc(50% + 1px)
+  );
+  box-shadow: 1px 1px 2px rgb(9 30 66 / 0.22);
+}
+.app-shell :is(.lf-card[data-dragging], .lf-card-overlay)::before {
+  content: none;
 }
 /* Hover or keyboard focus inside a card: a 2px blue ring drawn INSIDE the card, ABOVE its content (an inset shadow is
    painted under the cover image). No layout shift, never clipped by the list's scroll area. A selected card keeps its
@@ -756,6 +804,42 @@
 }
 .app-shell .lf-lane[data-dragging] > * {
   visibility: hidden;
+}
+
+/* ---- a collapsed list: a narrow upright strip, its name running top to bottom, its count under it; a click opens it
+   (lane.tsx). The expand button goes first; the menu, flags and limit meter come back with the list. ---- */
+:root .app-shell .lf-lane[data-collapsed] {
+  flex: 0 0 auto;
+  inline-size: 2.5rem;
+  min-inline-size: 2.5rem;
+  cursor: pointer;
+}
+:root .app-shell .lf-lane[data-collapsed]:hover {
+  background: color-mix(in oklab, var(--list-ink) 6%, var(--lane-surface));
+}
+.app-shell .lf-lane[data-collapsed] .lf-lane-head {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0 0.75rem;
+}
+.app-shell .lf-lane[data-collapsed] .lf-lane-head[data-draggable] {
+  cursor: pointer;
+}
+.app-shell .lf-lane[data-collapsed] .lf-lane-collapse {
+  order: -1;
+}
+.app-shell .lf-lane[data-collapsed] .lf-lane-name {
+  flex: none;
+  writing-mode: vertical-rl;
+  max-inline-size: min(60vh, 24rem);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.app-shell .lf-lane[data-collapsed] :is(.lf-meter, .lf-over-text, .lf-lane-flag) {
+  display: none;
 }
 
 /* ---- phones and tablets: the header wraps onto two rows (a sideways scroll would clip the filter panel); the board
