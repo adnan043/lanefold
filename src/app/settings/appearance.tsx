@@ -3,6 +3,7 @@ import {useCallback, useEffect, useRef, useState, type KeyboardEvent} from 'reac
 import {useT, type MessageKey} from '../../i18n';
 import {PageHeader, RadioCards, Card, Button, Icon, Switch, useConfirm, useToast} from '../../portal/ui';
 import {SettingsNav} from './nav';
+import {applyLabelMode, type LabelMode, storedLabelMode} from '../boards/label-mode';
 import {
   ACCENTS,
   type Accent,
@@ -144,6 +145,13 @@ export function Appearance() {
   const [customAccent, setCustomAccent] = useState<string>(() => storedCustomAccent() ?? '');
   const [font, setFont] = useState<FontScale>(storedFontScale);
   const [radius, setRadius] = useState<Radius>(storedRadius);
+  // Labels on cards: names or colour bars (also switched by a click on any label on a board). This browser only.
+  const [labels, setLabels] = useState<LabelMode>(storedLabelMode);
+  const pickLabels = (next: LabelMode) => {
+    setLabels(next);
+    applyLabelMode(next);
+    toast.success(t('appearance.saved'));
+  };
   const [reduce, setReduce] = useState(storedReduceMotion);
   const [shortcuts, setShortcuts] = useState(storedShortcuts);
 
@@ -211,11 +219,14 @@ export function Appearance() {
         applyReduceMotion(false);
         setShortcuts(true);
         applyShortcuts(true);
-        setTheme('system');
-        applyTheme('system');
+        // Light is everyone's default (docs/product/features/trello-board-ui.md, decision 1).
+        setTheme('light');
+        applyTheme('light');
         setDensity('comfortable');
         applyDensity('comfortable');
-        await save({themeMode: 'system', density: 'comfortable', fontScale: 100, radius: 'soft', reduceMotion: false});
+        setLabels('text');
+        applyLabelMode('text');
+        await save({themeMode: 'light', density: 'comfortable', fontScale: 100, radius: 'soft', reduceMotion: false});
       },
     });
     if (ok) toast.success(t('appearance.saved'));
@@ -270,6 +281,19 @@ export function Appearance() {
           value={density}
           onChange={pickDensity}
           options={DENSITIES.map(value => ({value, title: t(`appearance.density.${value}`)}))}
+        />
+      </Card>
+      <Card title={t('appearance.labels.title')} description={t('appearance.labels.description')}>
+        <RadioCards
+          legend={t('appearance.labels.title')}
+          name="labels"
+          columns={2}
+          value={labels}
+          onChange={pickLabels}
+          options={[
+            {value: 'text', title: t('appearance.labels.text')},
+            {value: 'bars', title: t('appearance.labels.bars')},
+          ]}
         />
       </Card>
       <Card>
