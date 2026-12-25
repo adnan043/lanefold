@@ -53,9 +53,22 @@
   border: 0;
   border-radius: 4px;
   padding: 0.25rem 0.5rem;
-  background: color-mix(in oklab, var(--accent) 55%, black);
-  color: color-mix(in oklab, white 92%, black);
+  /* The list's pill: grey for a list with no colour, the list's own colour (and black or white text, whichever reads)
+     for a coloured one, as in Trello (move-popover.tsx sets --lane and --lane-ink). */
+  background: var(--tl-btn);
+  color: var(--ink);
   font-size: 0.875rem;
+  font-weight: 600;
+}
+.cd-dialog .cd-lane-chip:hover:not(:disabled) {
+  background: var(--tl-btn-hover);
+}
+.cd-dialog .cd-lane-chip[data-colored] {
+  background: var(--lane);
+  color: var(--lane-ink);
+}
+.cd-dialog .cd-lane-chip[data-colored]:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--lane) 85%, var(--lane-ink));
 }
 .cd-dialog .cd-card-num {
   color: var(--muted);
@@ -220,10 +233,7 @@
   background: transparent;
 }
 
-/* ---- width and columns like Trello's card back (about 768px; details left, comments right) ---- */
-.cd-dialog .cd-panel {
-  inline-size: min(48rem, calc(100vw - 2rem));
-}
+/* ---- columns like Trello's card back (details left, comments right; the 1080px width is in design.css) ---- */
 .cd-dialog .cd-grid {
   grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
 }
@@ -434,10 +444,7 @@
    every checklist its own section with a % bar, items whose checkbox sits in the icon gutter, and "Add an item".
    ===================================================================================================================== */
 
-/* Wider box, details left, comments right with a hairline between */
-.cd-dialog .cd-panel {
-  inline-size: min(67.5rem, calc(100vw - 2rem));
-}
+/* Details left, comments right with a hairline between (the box's 1080px width is in design.css) */
 .cd-dialog .cd-grid {
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
 }

@@ -128,7 +128,8 @@ export function CardComposer({onAdd, disabled, openRequest = 0}: {onAdd: (titles
   );
 }
 
-/** The "Add a lane" tile at the end of the board. */
+/** The "Add a list" tile at the end of the board. Like Trello it stays open after a list is added, ready for the next
+ *  name; Esc or Cancel closes it. */
 export function LaneComposer({onAdd}: {onAdd: (name: string) => Promise<void>}) {
   const t = useT();
   const {errorMessage} = useI18n();
@@ -141,9 +142,10 @@ export function LaneComposer({onAdd}: {onAdd: (name: string) => Promise<void>}) 
   const opener = useRef<HTMLButtonElement>(null);
   const id = useRef(`lane-composer-${Math.random().toString(36).slice(2, 8)}`).current;
 
+  // Opening, and the end of each save (the field is disabled while it runs), put the cursor back in the name.
   useEffect(() => {
-    if (open) input.current?.focus();
-  }, [open]);
+    if (open && !pending) input.current?.focus();
+  }, [open, pending]);
 
   const close = () => {
     setOpen(false);
@@ -161,7 +163,7 @@ export function LaneComposer({onAdd}: {onAdd: (name: string) => Promise<void>}) 
     setPending(true);
     try {
       await onAdd(value);
-      close();
+      setName('');
     } catch (e) {
       setError(errorMessage(e));
     } finally {

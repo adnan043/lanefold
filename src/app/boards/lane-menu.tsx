@@ -52,7 +52,7 @@ const swatch = (hex: string) => (node: HTMLElement | null) => node?.style.setPro
  * The "Lane actions" popover: add card, copy, move, move all cards, sort, pin, watch, colour swatches, archive.
  * One panel: choosing Copy / Move / Sort swaps its content (with a back arrow) instead of opening another popover.
  */
-export function LaneMenu({lane, api}: {lane: LaneT; api: LaneMenuApi}) {
+export function LaneMenu({lane, api, onAddCard}: {lane: LaneT; api: LaneMenuApi; onAddCard?: () => void}) {
   const {t, errorMessage} = useI18n();
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<View>('main');
@@ -102,6 +102,8 @@ export function LaneMenu({lane, api}: {lane: LaneT; api: LaneMenuApi}) {
         {view === 'main' && (
           <div className="lm-body">
             <div className="lm-group">
+              {/* First, as in Trello: opens the "Add a card" box at the end of this list. */}
+              {onAddCard && <Item icon="plus" label={t('laneMenu.addCard')} onSelect={run(onAddCard)} />}
               <Item icon="copy" label={t('laneMenu.copy')} onSelect={() => setView('copy')} more />
               <Item icon="arrow-right" label={t('laneMenu.move')} onSelect={() => setView('move')} more />
               <Item icon="chevrons-right" label={t('laneMenu.moveCards')} onSelect={() => setView('moveCards')} more />

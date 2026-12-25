@@ -379,7 +379,8 @@ button.app-nav-link {
   backdrop-filter: blur(1.5px);
 }
 :root .cd-dialog .cd-panel {
-  inline-size: min(62.5rem, calc(100vw - 2rem));
+  /* 1080px, Trello's card back (docs/product/features/trello-board-ui.md, PR 2). */
+  inline-size: min(67.5rem, calc(100vw - 2rem));
   max-block-size: 90dvh;
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
