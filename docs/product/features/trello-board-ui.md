@@ -83,6 +83,23 @@ others change", and a collapsed list must stand upright as in Trello, not lie fl
   menu, flags and limit meter are hidden; all come back when it opens. Collapsing is still kept per browser.
 - Test: `tests/card-fold-collapsed-list.test.ts`.
 
+### PR 1, also on `feat/trello-board-ui`: the card panel follows changes live; a picture sits inside its comment (2026-12-25)
+The owner, comparing a Trello card with ours: activity only showed after a refresh, and a comment with a picture came
+out as two separate things.
+- **Live.** Every write of the panel re-reads its activity (`cardActivityKey`, now one paged query, so a new row lands
+  on top even after "Show more"). When the board sync (realtime event or poll) sees a change to a card whose panel is
+  open, by anyone, it re-reads that panel and its activity (`refreshOpenCards` in `use-board-sync.ts`); a card whose
+  rev the panel already holds (our own write) is left alone. A comment, custom field, move or attachment by someone
+  else shows without reopening the card.
+- **A picture in its comment.** The comment box's picture and paperclip buttons, and pasting into it, attach the file
+  to the card and put it in the comment's text: `![name](attachment:12)` (shown in the comment) or `[name](attachment:12)`
+  for any other file. The comment waits for its uploads. The Markdown renderer shows only the app's own attachments as
+  pictures, through `/site-api/attachments/:id/view` (which checks the viewer's access); a picture from anywhere else
+  stays a plain link (no tracking pixels).
+- **Attachments** moved to the details column (left), as in Trello: a heading with "Upload files" once the card has
+  files, compact rows with a thumbnail; nothing on screen while it has none.
+- Test: `tests/card-comment-images-live.test.ts`.
+
 ### PR 2, `feat/trello-board-polish`: words, backgrounds, panel, menus, clean-up
 - "lane" → "list" in all 20 catalogs (decision 6).
 - Background picker: gradients first, 8 to 12 free-licence photos (decision 7; each photo's licence and source recorded

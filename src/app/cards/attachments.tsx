@@ -5,7 +5,7 @@ import {rules} from '../../lib/rules';
 import {FILE_CEILING_BYTES, FILE_CEILING_LABEL} from '../../lib/file-limits';
 import {Button, buttonClass, Field, Icon, type IconName, Menu, type MenuItem, Modal, Notice, useConfirm, useForm, useToast} from '../../portal/ui';
 import {ApiError} from '../api';
-import {bytesLabel, useAction} from './parts';
+import {bytesLabel, Section, useAction} from './parts';
 import type {AttachmentT, CardActions, DetailT} from './use-card';
 
 const MAX_BYTES = FILE_CEILING_BYTES;
@@ -252,10 +252,11 @@ export function Attachments({detail, actions, intake}: {detail: DetailT; actions
   };
 
   return (
-    <section className="cd-feed" id="cd-attachments" aria-label={t('cd.attachments')}>
+    // In the details column, as in Trello: a heading with an Add button once the card has files, nothing on screen while
+    // it has none. The hidden controls stay: the editor's paperclip and "+" menu, drop and paste use them.
+    <div id="cd-attachments">
       {canWrite && (
         <>
-          {/* No heading or buttons on screen: the editor's paperclip and "+" menu press these (drop and paste work too). */}
           <button type="button" id="cd-attachments-link" hidden tabIndex={-1} onClick={() => setLinking(true)} />
           <button type="button" id="cd-attachments-add" hidden tabIndex={-1} onClick={() => picker.current?.click()} />
           <input
@@ -277,6 +278,18 @@ export function Attachments({detail, actions, intake}: {detail: DetailT; actions
           {notice}
         </Notice>
       )}
+      {(attachments.length > 0 || uploads.length > 0) && (
+      <Section
+        id="cd-attachments-title"
+        icon="paperclip"
+        title={t('cd.attachments')}
+        actions={
+          canWrite ? (
+            <Button size="sm" variant="secondary" icon="plus" onClick={() => picker.current?.click()}>
+              {t('cd.attachFile')}
+            </Button>
+          ) : undefined
+        }>
       {uploads.length > 0 && (
         <ul className="cd-uploads" role="status">
           {uploads.map(u => (
@@ -286,9 +299,7 @@ export function Attachments({detail, actions, intake}: {detail: DetailT; actions
           ))}
         </ul>
       )}
-      {attachments.length === 0 && uploads.length === 0 ? (
-        <p className="cd-none">{canWrite ? t('cd.dropHint') : t('cd.attachmentsNone')}</p>
-      ) : (
+      {attachments.length > 0 && (
         <ul className="cd-attachments">
           {attachments.map(a => {
             const imageIndex = images.findIndex(i => i.id === a.id);
@@ -301,7 +312,7 @@ export function Attachments({detail, actions, intake}: {detail: DetailT; actions
                     <Icon name={iconFor(a)} size={22} />
                   </span>
                 )}
-                <span className="cd-attachment-text" hidden={imageIndex >= 0 || undefined}>
+                <span className="cd-attachment-text">
                   <span className="cd-attachment-name">{a.name}</span>
                   <span className="cd-none">
                     {a.isFile ? bytesLabel(a.size, formatNumber) : (a.url ?? '').replace(/^https?:\/\//, '').slice(0, 60)}
@@ -327,9 +338,11 @@ export function Attachments({detail, actions, intake}: {detail: DetailT; actions
           })}
         </ul>
       )}
+      </Section>
+      )}
       <LinkDialog open={linking} actions={actions} onClose={() => setLinking(false)} />
       <RenameDialog target={renaming} actions={actions} onClose={() => setRenaming(null)} />
       <Lightbox images={images} index={lightbox} onIndex={setLightbox} onClose={() => setLightbox(null)} />
-    </section>
+    </div>
   );
 }

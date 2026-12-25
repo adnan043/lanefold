@@ -766,34 +766,6 @@ html.cd-locked body {
   white-space: normal;
 }
 
-/* image attachments: a big preview in the feed, name and size under it, menu beside them */
-.cd-attachment[data-image] {
-  position: relative;
-  display: block;
-  padding: 0.5rem;
-  background: var(--card);
-  border-radius: var(--radius);
-}
-.cd-attachment[data-image] .cd-attachment-open {
-  display: grid;
-  gap: 0.5rem;
-  inline-size: 100%;
-  padding: 0;
-}
-.cd-attachment[data-image] .cd-thumb {
-  inline-size: 100%;
-  block-size: auto;
-  min-block-size: 8rem;
-  max-block-size: 32rem;
-  object-fit: contain;
-  border-radius: var(--radius-sm);
-}
-.cd-attachment[data-image] > :last-child {
-  position: absolute;
-  inset-block-start: 0.75rem;
-  inset-inline-end: 0.75rem;
-}
-
 /* the comment editor: a formatting bar over the text, one box that takes the focus ring together */
 .cd-editor {
   display: grid;
