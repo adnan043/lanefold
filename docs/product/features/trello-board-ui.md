@@ -61,7 +61,7 @@ Assumed (say if wrong):
    drawer is one click away, as in Trello.
 8. **Board header** (56 px, `black 56%`; 24% failed 4.5:1 for white text over pale backgrounds): name (rename in place
    for board admins), star, Private, Board / Table / Calendar | Filter (count, Clear all), Saved filters, Select, member
-   faces, Chat, Share (the one light button), settings. The top card and the floating bottom bar are gone.
+   faces, Share (the one light button), settings (Chat was there until it was removed on 2026-12-25). The top card and the floating bottom bar are gone.
 9. **"This board has filters applied · Clear filters"** banner under the header while a filter is on.
 
 Tests: `tests/contrast.test.ts` (blue in light and dark, neutral dark surfaces, every preset, the board tokens),

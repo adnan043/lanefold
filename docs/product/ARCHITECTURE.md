@@ -1,5 +1,8 @@
 # Lanefold architecture (for an engineer joining)
 
+Chat was removed on 2026-12-25 (`features/remove-chat.md`): the chat routes, tables, sync and screens this file still
+mentions no longer exist.
+
 Read `AGENTS.md` first: it holds the rules (guards order, forms, security, never edit `src/platform/**`). This file is the map; it does not repeat those rules. Product scope: `SPEC.md`, later decisions: `HANDOFF.md`, state of the build: `STATUS.md`, operations: `RUNBOOK.md`.
 
 ## 1. The picture

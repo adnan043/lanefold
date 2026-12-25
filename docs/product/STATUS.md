@@ -1,5 +1,12 @@
 # Lanefold: status (checked against code and docs, 2026-11-03)
 
+## Update: Chat removed (2026-12-25). Read with the updates below.
+- Chat is gone: the Chat screen, the board chat, its routes, realtime channels, notifications kind, export lists and
+  catalog strings, and its tables (migration `20261225100000_drop_chat` deletes every message; `20261225100100` rebuilds
+  `attachments_unsent_idx`). `/app/chat` redirects to the boards. Card comments (@mentions, reactions, files) stay.
+- The public site no longer promises chat; the post "Kanban and chat in one place" is taken down (redirect to `/blog/`).
+- Lines below that mention chat describe how it was. Spec `features/remove-chat.md`.
+
 ## Update: Trello-like board UI, look + frame (2026-12-23, roadmap item 2b). Read with the updates below.
 - Brand is blue (light `#1868DB`, dark `#669DF1`) everywhere: app, dashboard, public site, logo and icons; dark surfaces are neutral greys. Light is the default theme for everyone (saved "system" became "light"); dark, system and high contrast stay choices.
 - Board: one 56 px header (name with rename, star, views, filter, select, faces, chat, Share, settings) replaces the top card and the floating bottom bar; solid light lists and white cards (dark: near-black lists, grey cards); labels are text pills that collapse to bars on click; card numbers hidden unless the board turns on "Show card numbers"; a filters-applied banner; a blue gradient when no background is chosen.
