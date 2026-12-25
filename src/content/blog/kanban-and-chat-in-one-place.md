@@ -14,7 +14,7 @@ Chat is fast and forgettable. A card is slower and lasting. A good habit: talk i
 
 ## Give messages a card to point at
 
-When someone says "we should fix the export bug" in chat, do not trust that someone will remember. Create a card for it on the board so the work has a lane, an owner and a place to be tracked, then attach that card to your message with #. Everyone who reads the message can open the card from it.
+When someone says "we should fix the export bug" in chat, do not trust that someone will remember. Create a card for it on the board so the work has a list, an owner and a place to be tracked, then attach that card to your message with #. Everyone who reads the message can open the card from it.
 
 ## Share a card into a conversation
 

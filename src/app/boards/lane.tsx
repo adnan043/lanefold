@@ -292,6 +292,7 @@ export const LaneColumn = memo(function LaneColumn({
           <LaneMenu
             lane={lane}
             api={handlers.menu}
+            onAddCard={() => setAddRequest(n => n + 1)}
           />
         )}
       </header>

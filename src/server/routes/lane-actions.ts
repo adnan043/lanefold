@@ -44,7 +44,7 @@ const moveCardsBody = validator('json', (value, c) => {
   const v = objectOf(value);
   const raw = v?.toLaneId;
   const toLaneId = typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0 && raw <= 2_147_483_647 ? raw : 0;
-  if (!toLaneId) return invalid(c, {toLaneId: {code: 'required', message: 'Choose a lane.'}});
+  if (!toLaneId) return invalid(c, {toLaneId: {code: 'required', message: 'Choose a list.'}});
   return {toLaneId};
 });
 
@@ -166,7 +166,7 @@ export const laneActionRoutes = new Hono()
         return {laneId: lane.id, rev};
       })
       .catch(refusal);
-    if (out === 'limit_reached') return c.json(problem('limit_reached', `A board holds up to ${MAX_LANES} lanes.`), 409);
+    if (out === 'limit_reached') return c.json(problem('limit_reached', `A board holds up to ${MAX_LANES} lists.`), 409);
     if (typeof out === 'string') return notFound(c, 'lane');
     return c.json({laneId: out.laneId, rev: String(out.rev)}, 201);
   })
@@ -177,7 +177,7 @@ export const laneActionRoutes = new Hono()
     if (refused(ctx)) return c.json(ctx.body, ctx.status);
     const {workspaceId} = ctx.access;
     const {toLaneId} = c.req.valid('json');
-    if (toLaneId === ctx.lane.id) return invalid(c, {toLaneId: {code: 'invalid', message: 'Choose a different lane.'}});
+    if (toLaneId === ctx.lane.id) return invalid(c, {toLaneId: {code: 'invalid', message: 'Choose a different list.'}});
     const db = c.var.db;
     // The target must be an open lane of THIS board and workspace (never an id from another board): checked BEFORE the
     // board lock. The counter update below is conditional on it again (open, this board), so an archive in between
@@ -231,7 +231,7 @@ export const laneActionRoutes = new Hono()
       })
       .catch(refusal);
     if (out === 'not_found') return notFound(c, 'lane');
-    if (out === 'lane_full') return c.json(problem('lane_full', `A lane holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
+    if (out === 'lane_full') return c.json(problem('lane_full', `A list holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
     if (out === 'limit_reached') return c.json(problem('limit_reached', 'Limit reached.'), 409);
     return c.json({moved: out.moved, rev: String(out.rev)});
   })

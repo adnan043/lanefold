@@ -53,7 +53,7 @@ export function parseName(v: unknown, errors: Errors): string | null {
 function optionalLane(v: unknown, field: string, errors: Errors): number | null {
   if (v === undefined || v === null) return null;
   if (!isId(v)) {
-    bad(errors, field, 'invalid', 'Pick a lane.');
+    bad(errors, field, 'invalid', 'Pick a list.');
     return null;
   }
   return v;
@@ -63,7 +63,7 @@ export function parseTrigger(v: unknown, errors: Errors): Trigger | null {
   const t = obj(v);
   if (!t || !TRIGGER_KINDS.includes(t.kind as TriggerKind)) return bad(errors, 'trigger', 'invalid', 'Pick when the flow runs.');
   if (t.kind === 'card_moved') {
-    if (!isId(t.laneId)) return bad(errors, 'trigger.laneId', 'required', 'Pick the lane a card moves into.');
+    if (!isId(t.laneId)) return bad(errors, 'trigger.laneId', 'required', 'Pick the list a card moves into.');
     return {kind: 'card_moved', laneId: t.laneId};
   }
   if (t.kind === 'card_created') {
@@ -110,7 +110,7 @@ export function parseActions(v: unknown, errors: Errors): FlowAction[] | null {
         if (!isId(a.labelId)) return void bad(errors, f('labelId'), 'required', 'Pick a label.');
         return void out.push({type: 'add_label', labelId: a.labelId});
       case 'move':
-        if (!isId(a.laneId)) return void bad(errors, f('laneId'), 'required', 'Pick a lane.');
+        if (!isId(a.laneId)) return void bad(errors, f('laneId'), 'required', 'Pick a list.');
         return void out.push({type: 'move', laneId: a.laneId});
       case 'comment': {
         const body = typeof a.body === 'string' ? a.body.trim() : '';

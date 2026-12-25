@@ -509,7 +509,6 @@
   color: var(--card-danger);
   font-weight: 500;
 }
-.app-shell .lf-card .lf-grip,
 .app-shell .lf-card .menu-trigger {
   color: var(--card-muted);
 }
@@ -619,12 +618,11 @@
     opacity: 1;
   }
 }
-.app-shell .lf-card-tools :is(.lf-grip, .menu-trigger, .lf-card-edit) {
+.app-shell .lf-card-tools :is(.menu-trigger, .lf-card-edit) {
   opacity: 1;
   color: var(--card-ink);
 }
-.app-shell .lf-card-tools .lf-card-edit:not(:focus-visible),
-.app-shell .lf-card-tools .lf-grip:not(:focus-visible) {
+.app-shell .lf-card-tools .lf-card-edit:not(:focus-visible) {
   position: absolute;
   inline-size: 1px;
   block-size: 1px;

@@ -10,9 +10,9 @@ Boards rot quietly. Cards stop moving, due dates pass, and the board slowly stop
 
 ## 1. Start from the right side
 
-Begin at the Done lane. Look at what finished this week. Archive what no longer needs to be visible. This takes two minutes and is the only part of the review that feels good, so do it first.
+Begin at the Done list. Look at what finished this week. Archive what no longer needs to be visible. This takes two minutes and is the only part of the review that feels good, so do it first.
 
-## 2. Walk the in-progress lane
+## 2. Walk the in-progress list
 
 For each card in progress, ask one question: is this actually moving? If it has not changed in a week, one of three things is true:
 

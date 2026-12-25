@@ -93,7 +93,7 @@ export function parseBulk(v: Record<string, unknown>): Parsed<BulkInput> {
     case 'restore':
       return {ok: true, value: {...base, action: 'restore'}};
     case 'move':
-      return positive(v.laneId) ? {ok: true, value: {...base, action: 'move', laneId: v.laneId}} : need('laneId', 'Choose a lane.');
+      return positive(v.laneId) ? {ok: true, value: {...base, action: 'move', laneId: v.laneId}} : need('laneId', 'Choose a list.');
     case 'label_add':
     case 'label_remove':
       return positive(v.labelId) ? {ok: true, value: {...base, action: v.action, labelId: v.labelId}} : need('labelId', 'Choose a label.');
@@ -504,7 +504,7 @@ function answerStop(c: Context, why: Stop['why'], requested: number) {
   if (why === 'lane') return notFound(c, 'lane');
   if (why === 'label') return notFound(c, 'label');
   if (why === 'person') return notFound(c, 'person');
-  if (why === 'full') return c.json(problem('lane_card_limit', `A lane holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
+  if (why === 'full') return c.json(problem('lane_card_limit', `A list holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
   if (why === 'assignees') return c.json(problem('limit_reached', `A card holds up to ${MAX_ASSIGNEES} assignees.`), 409);
   if (why === 'dates') return invalid(c, {dueDate: {code: 'invalid', message: DUE_BEFORE_START}});
   // An Undo whose cards were all written since: nothing to take back, nothing changed (the rev bump rolled back).

@@ -44,7 +44,7 @@ describe('app CSS style guard', () => {
       return css.slice(i);
     };
     const app = coarse('src/app/responsive.css');
-    for (const sel of ['.lf-board-head :is(.button, .button-sm, .btn, .lf-view-btn)', '.lf-card :is(.lf-done-toggle, .lf-card-tools .menu-trigger)::after']) {
+    for (const sel of ['.lf-bh :is(.button, .button-sm, .btn, .icon-btn, .lf-view-btn, .menu-trigger)', '.lf-card :is(.lf-done-toggle, .lf-card-tools .menu-trigger)::after']) {
       const at = app.indexOf(sel);
       expect(at, sel).toBeGreaterThanOrEqual(0);
       expect(app.slice(at, app.indexOf('}', at)), sel).toMatch(/min-block-size: 44px/);

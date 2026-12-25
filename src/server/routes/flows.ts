@@ -153,7 +153,7 @@ async function checkConfig(db: PrismaClient, board: BoardCtx, config: FlowConfig
   const errors: Errors = {};
   if (selfLoop(config.trigger, config.actions)) {
     const i = config.actions.findIndex(a => a.type === 'move' && config.trigger.laneId === a.laneId);
-    errors[`actions.${i}.laneId`] = {code: 'invalid', message: 'This flow would move the card back into the lane that started it. Pick another lane.'};
+    errors[`actions.${i}.laneId`] = {code: 'invalid', message: 'This flow would move the card back into the list that started it. Pick another list.'};
   }
   const refs = refsOf(config);
   const found = await existing(db, board, refs);

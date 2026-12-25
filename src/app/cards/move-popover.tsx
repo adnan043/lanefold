@@ -6,6 +6,7 @@ import {Button, Field, Icon, Select, useToast} from '../../portal/ui';
 import {useNavigate} from '../nav';
 import {BoardPicker, OtherBoardLane, useBoardTarget} from './board-target';
 import {Popover} from '../../portal/ui/popover';
+import {readableOn} from '../../portal/ui/contrast';
 import {type BoardActions, isTemp} from '../boards/actions';
 import {moveIndex, moveSlots} from '../boards/move-target';
 import {boardQuery} from '../queries';
@@ -75,7 +76,26 @@ export function MovePopover({boardId, cardId, canWrite, actions}: {boardId: numb
   };
   return (
     <>
-      <button ref={anchor} type="button" className="cd-lane-chip" disabled={!canWrite} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
+      <button
+        ref={node => {
+          anchor.current = node;
+          // The list's own colour, as in Trello (through the CSSOM: the CSP blocks style=""); grey for a list with none.
+          if (!node) return;
+          if (current.colorHex) {
+            node.style.setProperty('--lane', current.colorHex);
+            node.style.setProperty('--lane-ink', readableOn(current.colorHex));
+          } else {
+            node.style.removeProperty('--lane');
+            node.style.removeProperty('--lane-ink');
+          }
+        }}
+        type="button"
+        className="cd-lane-chip"
+        data-colored={current.colorHex ? '' : undefined}
+        disabled={!canWrite}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={toggle}>
         <span>{current.name}</span>
         <Icon name="chevron-down" size={14} />
       </button>

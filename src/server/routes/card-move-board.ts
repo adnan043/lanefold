@@ -50,7 +50,7 @@ const targetBody = (withAfter: boolean) =>
       return errAt('boardId', {code: 'required', message: 'Choose a board.'});
     }
     if (typeof laneId !== 'number' || !Number.isSafeInteger(laneId) || laneId <= 0 || laneId > 2_147_483_647) {
-      return errAt('laneId', {code: 'required', message: 'Choose a lane.'});
+      return errAt('laneId', {code: 'required', message: 'Choose a list.'});
     }
     let afterId: number | null = null;
     if (withAfter && v.afterId !== undefined && v.afterId !== null) {
@@ -86,7 +86,7 @@ async function targetFor(db: PrismaClient, userId: number, workspaceId: number, 
     db.lane.findFirst({where: {id: laneId, boardId, workspaceId, archivedAt: null}, select: {id: true}}),
   ]);
   if (readOnly) return refuseWith(409, 'workspace_read_only', 'This workspace is read-only until its plan limits are fixed.');
-  if (!lane) return refuseWith(404, 'not_found', 'No such lane.');
+  if (!lane) return refuseWith(404, 'not_found', 'No such list.');
   // A personal Inbox is never a target (its own cap and rules live in the Inbox routes): it does not exist for this call.
   if (access.inbox) return refuseWith(404, 'not_found', 'No such board.');
   return {boardId, laneId, visibility: access.visibility, inboxOf: null};
@@ -107,7 +107,7 @@ export const cardMoveBoardRoutes = new Hono()
     const ctx = await cardCtx(db, userId, idOf(c.req.param('id')), 'write');
     if (refused(ctx)) return send(c, ctx);
     const {boardId, laneId, afterId} = c.req.valid('json');
-    if (boardId === ctx.boardId) return c.json(problem('same_board', 'The card is already on this board. Move it to a lane instead.'), 422);
+    if (boardId === ctx.boardId) return c.json(problem('same_board', 'The card is already on this board. Move it to a list instead.'), 422);
     const target = await targetFor(db, userId, ctx.workspaceId, boardId, laneId);
     if (isRefuse(target)) return c.json(target.body, target.status);
     const {workspaceId} = ctx;
@@ -198,8 +198,8 @@ export const cardMoveBoardRoutes = new Hono()
         if (err instanceof Stale) return 'stale' as const;
         throw err;
       });
-    if (out === 'full') return c.json(problem('lane_card_limit', `A lane holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
-    if (out === 'gone') return c.json(problem('not_found', 'No such lane.'), 404);
+    if (out === 'full') return c.json(problem('lane_card_limit', `A list holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
+    if (out === 'gone') return c.json(problem('not_found', 'No such list.'), 404);
     if (out === 'stale') return stale(c);
     await afterResponse(c, 'card watchers', () => notifyWatchers(db, {workspaceId, boardId, cardId: ctx.cardId}, userId, 'card_moved'));
     return c.json({ok: true, boardId, laneId, position: out.position, number: out.number, rev: String(out.rev), sourceRev: String(out.sourceRev)});
@@ -233,7 +233,7 @@ export const cardMoveBoardRoutes = new Hono()
     if (!src) return notFound(c, 'card');
     const out = await atomically(db, async tx => copyInto(tx, {workspaceId, userId, sourceCardId: ctx.cardId, src, target}))
       .catch(err => { if (err instanceof LaneFull) return 'full' as const; throw err; });
-    if (out === 'full') return c.json(problem('lane_card_limit', `A lane holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
+    if (out === 'full') return c.json(problem('lane_card_limit', `A list holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
     return out && typeof out === 'object' ? c.json(out, 201) : notFound(c, 'card');
   });
 
