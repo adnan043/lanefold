@@ -54,9 +54,10 @@ export default defineConfig({
   // them on, any `Astro.session` call would fail at request time. Sign-in is
   // the site's own (src/platform/auth), on cookies.
   session: false,
-  // The dev toolbar is an editor-only overlay (it never ships); it floats over the chat composer.
+  // The dev toolbar is an editor-only overlay (it never ships); it floats over the app's own bottom controls.
   devToolbar: {enabled: false},
-  redirects: {'/account': '/account/login/'},
+  // The post "Kanban and chat in one place" was taken down when chat was removed (2026-12-25): its address lands on the blog.
+  redirects: {'/account': '/account/login/', '/blog/kanban-and-chat-in-one-place': '/blog/'},
   // No Markdown code blocks here; Shiki's inline styles would break the CSP.
   markdown: {syntaxHighlight: false},
   security: {

@@ -17,9 +17,9 @@ select:hover:not(:focus-visible):not(:disabled):not([aria-invalid='true']),
 textarea:hover:not(:focus-visible):not(:disabled):not([aria-invalid='true']) {
   border-color: var(--control-border-hover);
 }
-/* Boxes that wrap a borderless text field (comment / description editor, chat composer, chip input, the "Write a
+/* Boxes that wrap a borderless text field (comment / description editor, chip input, the "Write a
    comment…" opener) take the same hover border as a plain field. */
-:is(.cd-editor, .chat-composer-box, .chip-input, .cd-comment-fake):hover:not(:focus-within):not(:disabled):not([data-invalid]) {
+:is(.cd-editor, .chip-input, .cd-comment-fake):hover:not(:focus-within):not(:disabled):not([data-invalid]) {
   border-color: var(--control-border-hover);
 }
 

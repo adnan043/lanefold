@@ -2,6 +2,7 @@
 title: Moving from Trello to Lanefold
 description: "Import a Trello board from its JSON export, see how the concepts map, and switch one board at a time without a big-bang cutover."
 publishedAt: 2026-11-02
+updatedAt: 2026-12-25
 author: The Lanefold team
 tags: [guide, migration]
 ---
@@ -17,7 +18,7 @@ If your team is on Trello and you are curious about Lanefold, you do not have to
 | List | Lane |
 | Card | Card |
 
-The structure is familiar. What is different is around it: built-in chat, a My Day screen across all your boards, and a keyboard-first way of working.
+The structure is familiar. What is different is around it: comments and @mentions on every card, a My Day screen across all your boards, and a keyboard-first way of working.
 
 ## Importing a Trello board
 
@@ -34,12 +35,12 @@ Only Trello's JSON export is supported. Check the result on a real board before 
 1. **Pick one board.** Choose an active project, not your whole archive.
 2. **Check its lanes** after the import. Keep your current workflow; do not redesign the process during the move.
 3. **Import the board, then tidy it.** Archive or delete finished cards you do not need. Done work can also stay in Trello.
-4. **Run both for a week or two.** Let the team try the chat and My Day, and see what they miss.
+4. **Run both for a week or two.** Let the team try My Day and card comments, and see what they miss.
 5. **Move the next board** only if the first one felt better.
 
 ## What to decide as a team
 
-- Where chat conversations about work will happen from now on.
+- Where discussions about work will happen from now on (a card's comments keep them with the work).
 - Who is responsible for keeping the board tidy (a [weekly review](/blog/run-a-weekly-review-on-a-board/) helps).
 - Whether anything you rely on has no equivalent yet. If so, keep that part where it is for now.
 
