@@ -124,6 +124,8 @@ export type BoardAccess = {
   bgPattern: string;
   /** The uploaded background photo's file id (`bgImageUrl` makes its address), or null. */
   bgFileId: string | null;
+  /** The board shows card numbers (#n) on card faces. */
+  cardNumbers: boolean;
 };
 
 /**
@@ -188,6 +190,7 @@ export async function boardAccess(
       bgAngle: true,
       bgPattern: true,
       bgFileId: true,
+      cardNumbers: true,
       memberInvites: true,
       selfJoin: true,
       boardMembers: { where: { userId }, select: { role: true }, take: 1 },
@@ -247,5 +250,6 @@ export async function boardAccess(
     bgAngle: board.bgAngle,
     bgPattern: board.bgPattern,
     bgFileId: board.bgFileId,
+    cardNumbers: board.cardNumbers,
   };
 }

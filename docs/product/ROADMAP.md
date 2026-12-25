@@ -43,6 +43,7 @@ Effort is from the gap report §6 and is a rough guess. "Plan" is the plan gatin
 | 0 | Browser check of the main flows (sign in, board, drag a card, card panel, chat, Flows), findings in `QA-2026-12-22.md`; anything broken is fixed on `fix/qa-…` first | – | 0.5 to 1 d | – | `fix/qa-2026-12-22` | Done: bug 2 fixed; bug 1 (realtime token 403) waits for the template (upstream Issue 6) |
 | 1 | Move invite and notification emails to the platform `sendEmail()` | – | 2 to 3 d | all | `feat/platform-email` | Done: spec `features/platform-email.md`; invites now open the inviter's own mail app |
 | 2 | **Table view** | V3 | 2 to 3 d | all | `feat/table-view` | Done: spec `features/table-view.md`; new read route `GET /boards/:id/field-values` |
+| 2b | **Trello-like board UI** (CEO, 2026-12-23): light default, Trello-like blue, opaque lists, text labels, full-width board with a board header, "list" wording, photo backgrounds. Two PRs: look + frame (built 2026-12-23), then polish | – | 1 d + 2 to 4 d | all | `feat/trello-board-ui`, `feat/trello-board-polish` | Spec `features/trello-board-ui.md`; comparison `trello-ui-comparison.md` |
 | 3 | Board activity feed | K8 | 1 to 2 d | all | `feat/board-activity` | Not started |
 | 4 | **Swimlanes** | B7 | 1 w | all | `feat/swimlanes` | Not started |
 | 5 | **Timeline view** | V4 | 1 to 2 w | all | `feat/timeline-view` | Not started |

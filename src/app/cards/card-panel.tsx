@@ -526,6 +526,7 @@ function CardPanelFor() {
                   <CardBar detail={data} actions={actions} />
                   <Description detail={data} actions={actions} />
                   <CustomFields detail={data} actions={actions} />
+                  <Attachments detail={data} actions={actions} intake={intake} />
                   <Checklists detail={data} actions={actions} />
                   {/* Set from the Dates popover; shown here only once a card repeats (its details, edit and stop). */}
                   <RecurrenceSection cardId={data.card.id} canWrite={data.canWrite} hideEmpty />
@@ -539,9 +540,7 @@ function CardPanelFor() {
                       {showActivity ? t('cd.activityHide') : t('cd.activityShow')}
                     </Button>
                   </div>
-                  <Comments detail={data} actions={actions}>
-                    <Attachments detail={data} actions={actions} intake={intake} />
-                  </Comments>
+                  <Comments detail={data} actions={actions} />
                   <ActivityLog cardId={cardId} open={showActivity} />
                 </div>
               </div>

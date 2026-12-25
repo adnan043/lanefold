@@ -34,7 +34,7 @@ export const DENSITIES = ['compact', 'comfortable', 'spacious'] as const;
 export const RADII = ['sharp', 'soft', 'round'] as const;
 export const FONT_SCALES = [100, 112, 125, 150] as const;
 const PREF_SELECT = {locale: true, themeMode: true, density: true, fontScale: true, radius: true, reduceMotion: true} as const;
-const DEFAULT_PREFS = {locale: 'en', themeMode: 'system', density: 'comfortable', fontScale: 100, radius: 'soft', reduceMotion: false};
+const DEFAULT_PREFS = {locale: 'en', themeMode: 'light', density: 'comfortable', fontScale: 100, radius: 'soft', reduceMotion: false};
 
 const noStore = createMiddleware(async (c, next) => {
   c.header('Cache-Control', 'private, no-store');

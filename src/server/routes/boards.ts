@@ -246,6 +246,8 @@ type NewBoard = {
   bgColor2?: string;
   bgAngle?: number;
   bgPattern?: string;
+  /** Edit only: show card numbers on the board's cards. */
+  cardNumbers?: boolean;
   lanes: string[];
 };
 
@@ -283,6 +285,10 @@ function boardBody(partial: boolean) {
     if (v.bgPattern !== undefined) {
       if (typeof v.bgPattern === 'string' && (BG_PATTERNS as readonly string[]).includes(v.bgPattern)) out.bgPattern = v.bgPattern;
       else errors.bgPattern = {code: 'invalid', message: 'Unknown pattern.'};
+    }
+    if (partial && v.cardNumbers !== undefined) {
+      if (typeof v.cardNumbers === 'boolean') out.cardNumbers = v.cardNumbers;
+      else errors.cardNumbers = {code: 'invalid', message: 'Choose on or off.'};
     }
     if (partial && v.archived !== undefined) {
       if (typeof v.archived === 'boolean') out.archived = v.archived;
@@ -863,6 +869,7 @@ export const boardRoutes = new Hono()
         bgAngle: access.bgAngle,
         bgPattern: access.bgPattern,
         bgImage: bgImageUrl(ctx.boardId, access.bgFileId),
+        cardNumbers: access.cardNumbers,
         archived: access.archived,
         rev: String(access.rev),
         starred: star !== null,
@@ -978,6 +985,7 @@ export const boardRoutes = new Hono()
         bgAngle: board.bgAngle,
         bgPattern: board.bgPattern,
         bgImage: bgImageUrl(ctx.boardId, board.bgFileId),
+        cardNumbers: board.cardNumbers,
         role: ctx.access.boardRole,
         canWrite: ctx.access.canWrite,
         canAdmin: ctx.access.canAdmin,

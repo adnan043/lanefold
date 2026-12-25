@@ -1,6 +1,7 @@
-import {type ReactNode, useEffect, useId, useRef, useState} from 'react';
+import {useEffect, useId, useRef, useState} from 'react';
 
 import {useI18n, useT} from '../../i18n';
+import {FILE_CEILING_BYTES, FILE_CEILING_LABEL} from '../../lib/file-limits';
 import {Avatar, Button, Icon, Menu, useConfirm, useToast} from '../../portal/ui';
 import {Popover} from '../../portal/ui/popover';
 import {QUICK_EMOJI} from '../emoji';
@@ -13,10 +14,13 @@ import {useAction} from './parts';
 import {keyForSend} from '../client-id';
 import {insertMention, mentionAt} from '../chat/mentions';
 import {useMe} from '../../portal/shared';
-import type {ActivityT, CardActions, CommentT, DetailT, PersonT} from './use-card';
+import type {ActivityT, AttachmentT, CardActions, CommentT, DetailT, PersonT} from './use-card';
+import {attachmentMarkdown, insertOnOwnLine} from './comment-files';
 import {useActivity, usePeople} from './use-card';
 
 const MAX = 5000;
+
+let uploadSeq = 0;
 
 /** Markdown subset rendered as React elements (never HTML), with the `@Name` of mentioned people in bold. */
 function Body({body, mentions}: {body: string; mentions: PersonT[]}) {
@@ -125,6 +129,7 @@ function Composer({
   onSubmit,
   onCancel,
   autoFocus,
+  onUpload,
 }: {
   cardId: number;
   /** Set when editing an existing comment: the draft is kept under this comment's id. */
@@ -138,6 +143,8 @@ function Composer({
   onCancel?: () => void;
   /** Opened from the one-line "Write a comment…" box: the cursor goes straight into the editor. */
   autoFocus?: boolean;
+  /** Attach a file to the card; it then goes into this comment (a picture shown in it, any other file a link). */
+  onUpload?: (file: File) => Promise<AttachmentT | null>;
 }) {
   const t = useT();
   const [text, setText] = useState(initial ?? '');
@@ -149,6 +156,11 @@ function Composer({
   });
   const [picked, setPicked] = useState<PersonT[]>(initialMentions ?? []);
   const [error, setError] = useState('');
+  // Files on their way into this comment: the comment waits for them (it would otherwise go without its picture).
+  const [uploading, setUploading] = useState<{key: number; name: string}[]>([]);
+  const filePicker = useRef<HTMLInputElement>(null);
+  const {errorMessage} = useI18n();
+  const toast = useToast();
   const errorId = useId();
   const inputId = useId();
   const [open, setOpen] = useState(false);
@@ -188,8 +200,36 @@ function Composer({
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
   }, [autoFocus]);
+  const addFiles = (files: File[]) => {
+    if (!onUpload) return;
+    void (async () => {
+      for (const file of files) {
+        if (file.size > FILE_CEILING_BYTES) {
+          toast.danger(t('cd.fileTooBig', {name: file.name, max: FILE_CEILING_LABEL}));
+          continue;
+        }
+        const key = ++uploadSeq;
+        setUploading(list => [...list, {key, name: file.name}]);
+        try {
+          const attachment = await onUpload(file);
+          if (attachment) {
+            const ref = attachmentMarkdown(attachment);
+            setText(value => {
+              const next = insertOnOwnLine(value, area.current?.selectionStart ?? value.length, ref);
+              window.requestAnimationFrame(() => area.current?.setSelectionRange(next.caret, next.caret));
+              return next.text;
+            });
+          }
+        } catch (err) {
+          toast.danger(`${file.name}: ${errorMessage(err)}`);
+        } finally {
+          setUploading(list => list.filter(u => u.key !== key));
+        }
+      }
+    })();
+  };
   const submit = async () => {
-    if (blocked) return;
+    if (blocked || uploading.length > 0) return;
     const body = text.trim();
     if (!body) return setError(t('cd.commentRequired'));
     if (body.length > MAX) return setError(t('cd.commentTooLong'));
@@ -221,7 +261,7 @@ function Composer({
       </label>
       <div className="cd-editor-wrap">
       <div ref={anchor} className="cd-editor">
-      <EditorToolbar area={area} text={text} setText={setText} disabled={pending} onMention={() => setOpen(true)} />
+      <EditorToolbar area={area} text={text} setText={setText} disabled={pending} onMention={() => setOpen(true)} onAttach={onUpload ? () => filePicker.current?.click() : undefined} />
       {listOpen && (
         <p className="visually-hidden" id={`${listId}-hint`} role="status">
           {t('chat.suggestionsHint', {n: options.length})}
@@ -247,6 +287,14 @@ function Composer({
           if (error) setError('');
         }}
         onSelect={event => setCaret(event.currentTarget.selectionStart)}
+        onPaste={event => {
+          // A pasted picture goes into this comment, not only onto the card (the panel's own paste handler).
+          const files = [...event.clipboardData.files];
+          if (!files.length || !onUpload) return;
+          event.preventDefault();
+          event.stopPropagation();
+          addFiles(files);
+        }}
         onBlur={() => setDismissed(true)}
         onFocus={() => setDismissed(false)}
         onKeyDown={event => {
@@ -307,6 +355,29 @@ function Composer({
           {error}
         </p>
       )}
+      {onUpload && (
+        <input
+          ref={filePicker}
+          type="file"
+          multiple
+          hidden
+          tabIndex={-1}
+          aria-hidden="true"
+          onChange={event => {
+            addFiles([...(event.target.files ?? [])]);
+            event.target.value = '';
+          }}
+        />
+      )}
+      {uploading.length > 0 && (
+        <ul className="cd-uploads" role="status">
+          {uploading.map(u => (
+            <li key={u.key}>
+              <span className="spinner" aria-hidden="true" /> {t('cd.uploading', {name: u.name})}
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="cd-composer-actions">
         <span className="cd-spacer" />
         {onCancel && (
@@ -314,7 +385,7 @@ function Composer({
             {t('common.cancel')}
           </Button>
         )}
-        <Button type="submit" size="sm" disabled={!text.trim() || blocked} pending={pending} pendingLabel={pendingLabel}>
+        <Button type="submit" size="sm" disabled={!text.trim() || blocked || uploading.length > 0} pending={pending} pendingLabel={pendingLabel}>
           {submitLabel}
         </Button>
       </div>
@@ -459,6 +530,7 @@ function CommentRow({comment, detail, actions, busy, run}: {comment: CommentT; d
           submitLabel={t('common.save')}
           pendingLabel={t('common.saving')}
           pending={busy === `c-${comment.id}`}
+          onUpload={actions.upload}
           onCancel={() => setEditing(false)}
           onSubmit={async (body, ids) => {
             const ok = await run(`c-${comment.id}`, () => actions.editComment(comment.id, body, ids));
@@ -489,8 +561,8 @@ function mentionedIn(body: string, picked: PersonT[]): number[] {
   return ids;
 }
 
-/** `children` (the attachments) sit right under the comment box, above the comments. */
-export function Comments({detail, actions, children}: {detail: DetailT; actions: CardActions; children?: ReactNode}) {
+/** The comment box, then the comments, newest first. A file put in the box goes into the comment (Trello's way). */
+export function Comments({detail, actions}: {detail: DetailT; actions: CardActions}) {
   const t = useT();
   const {busy, run} = useAction();
   const {comments, canWrite} = detail;
@@ -512,6 +584,7 @@ export function Comments({detail, actions, children}: {detail: DetailT; actions:
             pendingLabel={t('cd.commentAdding')}
             pending={busy === 'new'}
             autoFocus={focusEditor}
+            onUpload={actions.upload}
             onCancel={() => setComposing(false)}
             onSubmit={async (body, ids) => {
               sending.current = keyForSend(sending.current, body);
@@ -536,7 +609,6 @@ export function Comments({detail, actions, children}: {detail: DetailT; actions:
             {t('cd.commentWrite')}
           </button>
         ))}
-      {children}
       {comments.items.length === 0 ? (
         <p className="cd-none">{t('cd.commentsNone')}</p>
       ) : (
@@ -579,12 +651,9 @@ const familyOf = (kind: string) => FAMILY.find(([prefix]) => kind.startsWith(pre
 export function ActivityLog({cardId, open}: {cardId: number; open: boolean}) {
   const t = useT();
   const {formatRelative, formatDateTime} = useI18n();
-  const [before, setBefore] = useState('');
-  const [older, setOlder] = useState<ActivityT[]>([]);
-  const query = useActivity(cardId, open, before);
-  // The previous page stays as placeholder while the next loads: keep each row once.
-  const rows = [...new Map([...older, ...(query.data?.items ?? [])].map(r => [r.id, r])).values()];
-  const next = query.data?.next ?? null;
+  const query = useActivity(cardId, open);
+  // Pages re-read together after a change: keep each row once, newest first.
+  const rows: ActivityT[] = [...new Map((query.data?.pages ?? []).flatMap(p => p.items).map(r => [r.id, r] as const)).values()];
   return (
     <div className="cd-feed" id="cd-activity">
       {open && (
@@ -606,16 +675,13 @@ export function ActivityLog({cardId, open}: {cardId: number; open: boolean}) {
               </li>
             ))}
           </ul>
-          {next && (
+          {query.hasNextPage && (
             <Button
               size="sm"
               variant="secondary"
-              pending={query.isFetching}
+              pending={query.isFetchingNextPage}
               pendingLabel={t('common.loading')}
-              onClick={() => {
-                setOlder(rows);
-                setBefore(next);
-              }}>
+              onClick={() => void query.fetchNextPage()}>
               {t('cd.activityMore')}
             </Button>
           )}

@@ -14,7 +14,24 @@ const SYNTAX = ['**bold**', '_italic_', '`code`', '## heading', '> quote', '- li
  * The formatting bar above a comment or the description: it edits the markdown in the textarea (the comment is still stored and shown
  * as markdown), so it needs no editor library. Bold, italic, lists, headings, quote, code, link, attach, help.
  */
-export function EditorToolbar({area, text, setText, disabled, onMention}: {area: RefObject<HTMLTextAreaElement | null>; text: string; setText: (value: string) => void; disabled: boolean; onMention?: () => void}) {
+export function EditorToolbar({
+  area,
+  text,
+  setText,
+  disabled,
+  onMention,
+  onAttach,
+}: {
+  area: RefObject<HTMLTextAreaElement | null>;
+  text: string;
+  setText: (value: string) => void;
+  disabled: boolean;
+  onMention?: () => void;
+  /** The comment box: an image or file goes into the comment itself. Without it they are attached to the card. */
+  onAttach?: () => void;
+}) {
+  const attachToCard = () => document.querySelector<HTMLElement>('.cd-panel #cd-attachments-add')?.click();
+  const attach = onAttach ?? attachToCard;
   const t = useT();
   const [help, setHelp] = useState(false);
   const helpAnchor = useRef<HTMLButtonElement>(null);
@@ -100,7 +117,7 @@ export function EditorToolbar({area, text, setText, disabled, onMention}: {area:
       <InsertMenu
         disabled={disabled}
         onLink={() => apply({before: '[', after: '](https://)', placeholder: t('cd.fmtLink')})}
-        onImage={() => document.querySelector<HTMLElement>('.cd-panel #cd-attachments-add')?.click()}
+        onImage={attach}
         onAttachLink={() => document.querySelector<HTMLElement>('.cd-panel #cd-attachments-link')?.click()}
         onMention={onMention}
         onEmoji={emoji => apply({before: emoji})}
@@ -114,7 +131,7 @@ export function EditorToolbar({area, text, setText, disabled, onMention}: {area:
         variant="ghost"
         label={t('cd.fmtAttach')}
         disabled={disabled}
-        onClick={() => document.querySelector<HTMLElement>('.cd-panel #cd-attachments-add')?.click()}
+        onClick={attach}
       />
       <IconButton ref={helpAnchor} icon="help-circle" size="sm" variant="ghost" label={t('cd.fmtHelp')} aria-haspopup="dialog" aria-expanded={help} onClick={() => setHelp(o => !o)} />
       <Popover open={help} onClose={() => setHelp(false)} anchor={helpAnchor} label={t('cd.fmtHelp')} align="end" className="cd-pop">

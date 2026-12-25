@@ -3,10 +3,13 @@ import {Fragment, type ReactNode, useMemo} from 'react';
 /**
  * A small Markdown subset rendered as React elements. It never builds an HTML string and never uses
  * dangerouslySetInnerHTML: every piece of text reaches the DOM as a React text child (escaped by React), and the
- * only attribute values taken from the input are link hrefs that passed `safeUrl` (http, https, mailto).
+ * only attribute values taken from the input are link hrefs that passed `safeUrl` (http, https, mailto), and the
+ * number of one of this app's own attachments (`attachment:12`), which becomes `/site-api/attachments/12/view` (the
+ * route checks who may see it).
  *
  * Supported: paragraphs, line breaks, **bold**, *italic*, `code`, fenced code, bullet / numbered lists,
- * task items (display only), blockquotes, [links](url), auto-links, `#`..`######` headings (shown as a bold
+ * task items (display only), blockquotes, [links](url), ![images](attachment:12) of the app's own attachments (a
+ * picture from anywhere else stays text: no tracking pixels), auto-links, `#`..`######` headings (shown as a bold
  * block with no heading role, so the panel's outline stays intact) and \ escapes. Everything else is text.
  *
  * Limits keep a hostile or huge input cheap: the source is cut at MAX_SOURCE, at most MAX_BLOCKS blocks,
@@ -59,6 +62,14 @@ export function safeUrl(raw: string): string | null {
   }
 }
 
+/** `attachment:12` (one of this app's own attachments) as its id, or null. */
+export function attachmentRef(raw: string): number | null {
+  const m = /^attachment:([1-9]\d{0,11})$/.exec(raw.trim());
+  return m ? Number(m[1]) : null;
+}
+/** Where an attachment is shown: the route that checks the viewer may see it, then serves it. */
+export const attachmentUrl = (id: number) => `/site-api/attachments/${id}/view`;
+
 /* ------------------------------------------------------------------ inline */
 
 export type Inline =
@@ -68,10 +79,38 @@ export type Inline =
   | {t: 'strong'; c: Inline[]}
   | {t: 'em'; c: Inline[]}
   | {t: 'link'; href: string; c: Inline[]}
+  | {t: 'image'; id: number; alt: string}
   | {t: 'mention'; v: string};
 
 const ESCAPABLE = '\\`*_[]()#>-+.!@<>~|{}';
 const TRAILING = /[.,;:!?)\]}'"]/;
+
+/** At `[` (index `i`): the matching `]` (nested brackets) followed by `(target)` (balanced parentheses, one line). */
+function bracketLink(src: string, i: number, budget: Budget): {close: number; end: number} | null {
+  const n = src.length;
+  let level = 0;
+  let close = -1;
+  for (let j = i; j < n && j - i <= WINDOW; j++) {
+    if ((j - i) % 64 === 0 && !spend(budget, 64)) break;
+    const c = src[j];
+    if (c === '\\') j++;
+    else if (c === '[') level++;
+    else if (c === ']' && --level === 0) {
+      close = j;
+      break;
+    }
+  }
+  if (close === -1 || src[close + 1] !== '(') return null;
+  let paren = 0;
+  for (let j = close + 1; j < n && j - close <= MAX_URL + 2; j++) {
+    if ((j - close) % 64 === 0 && !spend(budget, 64)) break;
+    const c = src[j];
+    if (c === '(') paren++;
+    else if (c === ')' && --paren === 0) return {close, end: j};
+    else if (c === '\n') break;
+  }
+  return null;
+}
 
 function parseInline(src: string, mentions: string[], budget: Budget, depth = 0, inLink = false): Inline[] {
   const out: Inline[] = [];
@@ -145,42 +184,33 @@ function parseInline(src: string, mentions: string[], budget: Budget, depth = 0,
       i += mark.length;
       continue;
     }
-    if (ch === '[' && !inLink && depth < MAX_DEPTH) {
-      // Matching `]` with nested brackets, then `(url)` with balanced parentheses.
-      let level = 0;
-      let close = -1;
-      for (let j = i; j < n && j - i <= WINDOW; j++) {
-        if ((j - i) % 64 === 0 && !spend(budget, 64)) break;
-        const c = src[j];
-        if (c === '\\') j++;
-        else if (c === '[') level++;
-        else if (c === ']' && --level === 0) {
-          close = j;
-          break;
-        }
+    if (ch === '!' && src[i + 1] === '[' && !inLink && depth < MAX_DEPTH) {
+      // `![alt](attachment:12)`: one of the app's own attachments as a picture. Any other target: the `!` stays text
+      // and the rest is read as an ordinary link.
+      const at = bracketLink(src, i + 1, budget);
+      const id = at ? attachmentRef(src.slice(at.close + 2, at.end)) : null;
+      if (at && id !== null) {
+        flush();
+        out.push({t: 'image', id, alt: src.slice(i + 2, at.close).replace(/\\(.)/g, '$1').trim().slice(0, 200)});
+        i = at.end + 1;
+        continue;
       }
-      if (close !== -1 && src[close + 1] === '(') {
-        let paren = 0;
-        let end = -1;
-        for (let j = close + 1; j < n && j - close <= MAX_URL + 2; j++) {
-          if ((j - close) % 64 === 0 && !spend(budget, 64)) break;
-          const c = src[j];
-          if (c === '(') paren++;
-          else if (c === ')' && --paren === 0) {
-            end = j;
-            break;
-          }
-          else if (c === '\n') break;
-        }
-        if (end !== -1) {
-          const href = safeUrl(src.slice(close + 2, end));
-          const label = src.slice(i + 1, close);
-          flush();
-          if (href) out.push({t: 'link', href, c: parseInline(label, mentions, budget, depth + 1, true)});
-          else out.push(...parseInline(label, mentions, budget, depth + 1, true));
-          i = end + 1;
-          continue;
-        }
+      buf += ch;
+      i++;
+      continue;
+    }
+    if (ch === '[' && !inLink && depth < MAX_DEPTH) {
+      const at = bracketLink(src, i, budget);
+      if (at) {
+        const target = src.slice(at.close + 2, at.end);
+        const id = attachmentRef(target);
+        const href = id !== null ? attachmentUrl(id) : safeUrl(target);
+        const label = src.slice(i + 1, at.close);
+        flush();
+        if (href) out.push({t: 'link', href, c: parseInline(label, mentions, budget, depth + 1, true)});
+        else out.push(...parseInline(label, mentions, budget, depth + 1, true));
+        i = at.end + 1;
+        continue;
       }
       buf += ch;
       i++;
@@ -351,6 +381,12 @@ function renderInline(nodes: Inline[]): ReactNode {
         return (
           <a key={key} href={node.href} target="_blank" rel="noopener noreferrer">
             {renderInline(node.c)}
+          </a>
+        );
+      case 'image':
+        return (
+          <a key={key} className="md-image" href={attachmentUrl(node.id)} target="_blank" rel="noopener noreferrer">
+            <img src={attachmentUrl(node.id)} alt={node.alt} loading="lazy" decoding="async" />
           </a>
         );
     }

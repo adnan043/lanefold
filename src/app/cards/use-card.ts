@@ -1,4 +1,4 @@
-import {keepPreviousData, queryOptions, useQuery, useQueryClient} from '@tanstack/react-query';
+import {keepPreviousData, queryOptions, useInfiniteQuery, useQuery, useQueryClient} from '@tanstack/react-query';
 import {useMemo} from 'react';
 
 import {putFile} from '../../platform/files-browser';
@@ -79,17 +79,24 @@ export const cardDetailQuery = (cardId: number) =>
   queryOptions({
     queryKey: ['card', cardId],
     queryFn: () => call<DetailT>('GET', `/cards/${cardId}/detail`),
-    // Our own writes keep it fresh; other people's changes arrive when the panel is opened again.
+    // Our own writes keep it fresh; other people's changes re-read it as soon as the board sync sees them
+    // (use-board-sync.ts `refreshOpenCards`).
     staleTime: 15_000,
     gcTime: 5 * 60_000,
   });
 
-export const useActivity = (cardId: number, enabled: boolean, before: string) =>
-  useQuery({
-    queryKey: ['card-activity', cardId, before],
-    queryFn: () => call<{items: ActivityT[]; next: string | null}>('GET', `/cards/${cardId}/activity${before ? `?before=${before}` : ''}`),
+/** The card's activity, newest first. Every write of the panel, and every change the board sync sees, re-reads it. */
+export const cardActivityKey = (cardId: number) => ['card-activity', cardId] as const;
+
+/** Pages of activity: a re-read refreshes every page already shown, so a new row appears on top at once. */
+export const useActivity = (cardId: number, enabled: boolean) =>
+  useInfiniteQuery({
+    queryKey: cardActivityKey(cardId),
+    queryFn: ({pageParam}) =>
+      call<{items: ActivityT[]; next: string | null}>('GET', `/cards/${cardId}/activity${pageParam ? `?before=${encodeURIComponent(pageParam)}` : ''}`),
+    initialPageParam: '',
+    getNextPageParam: last => last.next ?? undefined,
     enabled,
-    placeholderData: keepPreviousData,
   });
 
 export const usePeople = (cardId: number, q: string, enabled: boolean) =>
@@ -115,9 +122,10 @@ export function useCardActions(boardId: number, cardId: number) {
     const set = (fn: (d: DetailT) => DetailT) => qc.setQueryData<DetailT>(key, d => (d ? fn(d) : d));
     const onBoard = (card: CardT) =>
       qc.setQueryData<BoardData>(['board', boardId], d => (d ? {...d, lanes: patchCard(d.lanes, card.id, card)} : d));
-    /** Send, then fold the server's card summary into both caches. */
+    /** Send, then fold the server's card summary into both caches; the write is a new activity row, so re-read those. */
     const send = async <T extends Partial<Written>>(method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> => {
       const res = await tracked(() => call<T>(method, path, body));
+      void qc.invalidateQueries({queryKey: cardActivityKey(cardId)});
       if (res.card) {
         const card = res.card;
         onBoard(card);
@@ -281,8 +289,8 @@ export function useCardActions(boardId: number, cardId: number) {
       const res = await send<Written & {attachment: AttachmentT}>('POST', `/cards/${cardId}/attachments/link`, {url, ...(name ? {name} : {})});
       set(d => ({...d, attachments: [res.attachment, ...d.attachments]}));
     };
-    /** The three steps of docs/agent/files.md: ask, PUT the bytes straight to storage, confirm. */
-    const upload = async (file: File, signal?: AbortSignal) => {
+    /** The three steps of docs/agent/files.md: ask, PUT the bytes straight to storage, confirm. Answers the attachment. */
+    const upload = async (file: File, signal?: AbortSignal): Promise<AttachmentT | null> => {
       const grant = await tracked(() =>
         call<{attachmentId: number; upload: Parameters<typeof putFile>[0]}>('POST', `/cards/${cardId}/attachments/upload`, {
           name: file.name,
@@ -304,6 +312,7 @@ export function useCardActions(boardId: number, cardId: number) {
           card: cover === null ? d.card : {...d.card, coverAttachmentId: cover},
           attachments: [{...res.attachment, ...(cover === null ? {} : {isCover: true})}, ...d.attachments.filter(a => a.id !== res.attachment.id)],
         }));
+      return res.attachment ?? null;
     };
     const renameAttachment = async (id: number, name: string) => {
       await send('PATCH', `/attachments/${id}`, {name});

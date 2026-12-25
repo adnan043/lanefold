@@ -1,5 +1,11 @@
 # Lanefold: status (checked against code and docs, 2026-11-03)
 
+## Update: Trello-like board UI, look + frame (2026-12-23, roadmap item 2b). Read with the updates below.
+- Brand is blue (light `#1868DB`, dark `#669DF1`) everywhere: app, dashboard, public site, logo and icons; dark surfaces are neutral greys. Light is the default theme for everyone (saved "system" became "light"); dark, system and high contrast stay choices.
+- Board: one 56 px header (name with rename, star, views, filter, select, faces, chat, Share, settings) replaces the top card and the floating bottom bar; solid light lists and white cards (dark: near-black lists, grey cards); labels are text pills that collapse to bars on click; card numbers hidden unless the board turns on "Show card numbers"; a filters-applied banner; a blue gradient when no background is chosen.
+- Frame: 48 px top bar with a centred search field and a blue Create (new board); on a board the sidebar is a drawer behind the menu button.
+- Still to do (polish PR): "lane" → "list" wording, photo backgrounds, card panel and list menu tweaks, deleting the old board CSS layers. Spec `features/trello-board-ui.md`.
+
 ## Update: Table view (2026-12-22, roadmap item 2). Read with the updates below.
 - Board views: board, **table**, calendar (toolbar), dashboard, workload (sidebar). The Table view is back (decision D1): every open card as a sortable row, List / Due / Priority edited in place, custom field columns, ticks feeding the bulk bar, up to 1,000 cards (spec `features/table-view.md`). The line below that says "Table ... deleted" is history.
 - One new read route, `GET /boards/:id/field-values` (in the authorization matrix; integration test `tests/integration/table-view.test.ts`). No migration.

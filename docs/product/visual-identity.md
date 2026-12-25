@@ -11,12 +11,12 @@ What the look IS in `src/styles/global.css`, `src/styles/app.css`, `src/styles/i
 ## 2. Color tokens (`global.css`, defined THREE times: `:root`, `:root[data-theme='dark']`, and `prefers-color-scheme: dark` with `:root:not([data-theme='light'])`)
 | Token | Light | Dark | Use |
 | --- | --- | --- | --- |
-| `--bg` / `--surface` / `--card` | #fff / #f5f3ef / #fff | #0d1110 / #111614 / #171d1b | page / lane and panel fill / cards |
+| `--bg` / `--surface` / `--card` | #fff / #f6f7f9 / #fff | #18191b / #1f1f21 / #242528 | page / lane and panel fill / cards |
 | `--ink` `--muted` `--subtle` | #0e0f0f #545b57 #5f6662 | #eceeed #a3ada8 #939d98 | text, secondary, tertiary (`--subtle` is AA on every surface) |
 | `--control-border` | #7a807c | #6c7973 | borders of inputs, selects, textareas (3:1 on every surface); `--line-strong` stays decorative |
 | `--control-h` | 40px | 40px | THE height of every input, select (`select-trigger`), date/colour picker (`picker-trigger`) and `.input`; 44px under a coarse pointer. Controls side by side are ALWAYS the same height: never hard-code 32/36/40/44px on one control. A deliberately compact row sets one shared height on all of its controls together |
 | `--line` `--line-strong` `--hover` | #e3e1da #cfccc3 #f0eee8 | #27302d #3a4541 #1e2623 | borders, hover fill |
-| `--accent` `-hover` `-ink` `-soft` `-text` | #0f6b4f (green), #0b5640, #fff, #d6ebdd, #0b5640 | #4cc08f, #6bd0a5, #04140d, #163a2c, #7fd1ae | the brand; rebrand here only |
+| `--accent` `-hover` `-ink` `-soft` `-text` | #1868db (blue, since 2026-12-23; was green #0f6b4f), #1558bc, #fff, #e9f2fe, #1558bc | #669df1, #8fb8f6, #1f1f21, #1c2b42, #8fb8f6 | the brand; rebrand here only |
 | `--success` `--warning` `--danger` `--info` (+ `-soft`) | status pairs | lighter pairs | status, always with an icon or text |
 - Elevation: `--shadow-sm|md|lg` (lighter ink in light, near-black in dark), `--overlay` scrim. At rest nothing has a shadow; hover is `sm`; dragging and overlays are `lg`.
 - Lane color is any hex, applied as `color-mix(in oklab, var(--lane) 10%, var(--surface))`. Label text color is computed for contrast (`tests/contrast.test.ts`).

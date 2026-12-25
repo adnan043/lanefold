@@ -183,7 +183,7 @@ describe('colour tokens (global.css)', () => {
 describe('accent swatch check mark (accents.css)', () => {
   const css = readFileSync('src/app/settings/accents.css', 'utf8');
   const dots = [...css.matchAll(/\.lf-swatch\[data-accent='(\w+)'\] \{ --swatch-bg: (#[0-9a-f]{6}); \}/g)];
-  it('covers all nine accent dots (brand is the default green)', () => expect(dots.length).toBe(9));
+  it('covers all nine accent dots (brand is the default blue)', () => expect(dots.length).toBe(9));
   for (const [, name, bg] of dots) {
     it(`${name}: the white check is 4.5:1 on its dot`, () => {
       expect(contrastRatio('#ffffff', bg!)).toBeGreaterThanOrEqual(4.5);
@@ -280,35 +280,33 @@ describe('accent presets and high contrast (src/app/settings/accents.css)', () =
   });
 });
 
-// FE-6: the dark board's card meta text (`--tl-muted`, a white/black OKLab mix) is AA on the dark card and its hover.
-describe('dark board card tokens (src/app/boards/trello.css)', () => {
+// FE-6 and the Trello-like board (docs/product/features/trello-board-ui.md): list and card text is AA on its surface in
+// light and dark, and the device-dark rule carries the same tokens as data-theme='dark'.
+describe('board list and card tokens (src/app/boards/trello.css)', () => {
   const css = readFileSync('src/app/boards/trello.css', 'utf8');
-  const head = css.slice(css.indexOf('.app-shell .lf-board {'), css.indexOf('}', css.indexOf('.app-shell .lf-board {')));
-  const toHex = (lin: [number, number, number]) =>
-    `#${lin
-      .map(c => {
-        const v = Math.min(1, Math.max(0, c));
-        return Math.round((v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055) * 255).toString(16).padStart(2, '0');
-      })
-      .join('')}`;
-  const oklabToHex = (L: number, A: number, B: number) => {
-    const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3;
-    const m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3;
-    const s = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
-    return toHex([4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s]);
+  const block = (selector: string) => {
+    const i = css.indexOf(`${selector} {`);
+    expect(i, selector).toBeGreaterThanOrEqual(0);
+    return css.slice(i, css.indexOf('}', i));
   };
-  const oklch = (name: string) => {
-    const [, L, C, H] = new RegExp(`--${name}:\\s*oklch\\(([\\d.]+) ([\\d.]+) ([\\d.]+)\\)`).exec(head)!;
-    const h = (Number(H) * Math.PI) / 180;
-    return oklabToHex(Number(L), Number(C) * Math.cos(h), Number(C) * Math.sin(h));
+  const hex = (b: string, name: string) => new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{6})`).exec(b)![1]!;
+  const sets = {
+    light: block('.app-shell .lf-board'),
+    dark: block(":root[data-theme='dark'] .app-shell .lf-board"),
+    darkAuto: block(":root:not([data-theme='light']):not([data-theme='contrast']) .app-shell .lf-board"),
   };
-  const whiteMix = (name: string) => oklabToHex(Number(new RegExp(`--${name}:\\s*color-mix\\(in oklab, white (\\d+)%, black\\)`).exec(head)![1]) / 100, 0, 0);
-
-  it('--tl-muted and --tl-ink are 4.5:1 on --tl-card and --tl-card-hover', () => {
-    for (const bg of [oklch('tl-card'), oklch('tl-card-hover')]) {
-      expect(contrastRatio(whiteMix('tl-muted'), bg), `muted on ${bg}`).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio(whiteMix('tl-ink'), bg), `ink on ${bg}`).toBeGreaterThanOrEqual(4.5);
-    }
+  for (const [mode, b] of Object.entries(sets)) {
+    it(`${mode}: list text on the list, card text and overdue red on the card and its hover are 4.5:1`, () => {
+      for (const ink of ['list-ink', 'list-muted']) expect(contrastRatio(hex(b, ink), hex(b, 'list-bg')), ink).toBeGreaterThanOrEqual(4.5);
+      for (const bg of ['card-bg', 'card-bg-hover'])
+        for (const ink of ['card-ink', 'card-muted', 'card-danger']) expect(contrastRatio(hex(b, ink), hex(b, bg)), `${ink} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+      // The hover ring and the drop outline are 3:1 on the card (WCAG 1.4.11).
+      expect(contrastRatio(hex(b, 'card-ring'), hex(b, 'card-bg'))).toBeGreaterThanOrEqual(3);
+    });
+  }
+  it('the device-dark rule carries the same values as data-theme=dark', () => {
+    for (const name of ['list-bg', 'list-ink', 'list-muted', 'card-bg', 'card-bg-hover', 'card-ink', 'card-muted', 'card-danger', 'card-ring'])
+      expect(hex(sets.darkAuto, name), name).toBe(hex(sets.dark, name));
   });
 });
 

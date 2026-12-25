@@ -27,6 +27,7 @@ function row(over: Partial<AccessRow> & {wsRole?: string | null; seat?: string |
     bgAngle: 135,
     bgPattern: 'none',
     bgFileId: null,
+    cardNumbers: false,
     memberInvites: 'admins',
     selfJoin: false,
     boardMembers: seat ? [{role: seat}] : [],

@@ -9,6 +9,7 @@ import {ApiError} from './api';
 import {isSessionLost, retryDelay, shouldRetryQuery} from './resilience';
 import {AppErrorBoundary} from './error-boundary';
 import {applyStoredPrefs} from './settings/prefs';
+import {applyLabelMode, storedLabelMode} from './boards/label-mode';
 import {RouteError, RoutePending, routeTree} from './routes';
 
 /**
@@ -17,6 +18,7 @@ import {RouteError, RoutePending, routeTree} from './routes';
  * screen on hover, and a signed-out visitor is sent to sign in by the shell.
  */
 applyStoredPrefs();
+applyLabelMode(storedLabelMode());
 
 /** A 401 that survived the shared fetch's one refresh: re-check who is signed in, so the shell sends them to sign in (with the way back). */
 let sessionCheck = 0;

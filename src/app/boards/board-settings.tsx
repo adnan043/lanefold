@@ -12,6 +12,7 @@ import {type BoardActions} from './actions';
 import {FlowsSection} from '../flows/flows-panel';
 import {ShareLink} from './share-link';
 import {StaleSetting} from './stale-setting';
+import {CardNumbersSetting} from './card-numbers-setting';
 import {ExportSection} from './export-section';
 import {planWipSaves} from './wip-plan';
 import {backgroundStyle, safeImageUrl} from './background';
@@ -395,6 +396,7 @@ export function BoardSettingsDrawer({
           )}
         </fieldset>
         <ShareLink board={board} open={open} />
+        <CardNumbersSetting board={board} actions={actions} />
         <StaleSetting board={board} open={open} />
         <FlowsSection board={board} lanes={lanes} open={open} />
         <ExportSection board={board} />

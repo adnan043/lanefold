@@ -485,7 +485,7 @@ model UserProfile {
   timezone            String    @default("UTC") @db.VarChar(64)
   firstDayOfWeek      Int       @default(1) @map("first_day_of_week")
   /// `light`, `dark`, `system` or `contrast`.
-  themeMode           String    @default("system") @map("theme_mode") @db.VarChar(10)
+  themeMode           String    @default("light") @map("theme_mode") @db.VarChar(10)
   accentHex           String    @default("#5B5BD6") @map("accent_hex") @db.VarChar(7)
   /// `compact`, `comfortable` or `spacious`.
   density             String    @default("comfortable") @db.VarChar(12)
@@ -672,6 +672,8 @@ model Board {
   shareExpiresAt DateTime? @map("share_expires_at") @db.Timestamptz(3)
   /// Stale card warning: remind about cards that sat this many days in one lane (3, 7, 14 or 30). Null = off.
   staleDays      Int?      @map("stale_days")
+  /// Show each card's number (#n) on its face, for everyone on the board. Off by default (Trello shows none).
+  cardNumbers    Boolean   @default(false) @map("card_numbers")
   /// Who may add people to the board ("Share"): `admins` (board admins) or `members` (any board member who is not a guest).
   memberInvites  String    @default("admins") @map("member_invites") @db.VarChar(10)
   /// Workspace members may join a workspace-visible board themselves ("Join board").

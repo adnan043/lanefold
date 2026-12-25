@@ -48,6 +48,28 @@ function writesSettled(maxMs = 10_000): Promise<void> {
   });
 }
 
+/**
+ * Someone changed a card that is open in its panel: re-read the panel and its activity, so a comment, a custom field or
+ * a move by anyone shows at once, as in Trello, without reopening the card. A card whose rev the panel already holds
+ * (our own write, already folded in) is left alone. `null`: the delta was too big to list its cards, so every open
+ * card is re-read. Only cards with a panel on screen cost a request.
+ */
+export function refreshOpenCards(queryClient: QueryClient, delta: Pick<Delta, 'cards' | 'removed'> | null) {
+  // ['card', id] is the panel (cards/use-card.ts `cardDetailQuery`), ['card-activity', id] its activity.
+  for (const query of queryClient.getQueryCache().findAll({queryKey: ['card'], type: 'active'})) {
+    const id = query.queryKey[1];
+    if (typeof id !== 'number') continue;
+    if (delta) {
+      const changed = delta.cards.find(c => c.id === id);
+      const held = (query.state.data as {card?: {rev?: string}} | undefined)?.card?.rev;
+      if (!changed && !delta.removed?.includes(id)) continue;
+      if (changed?.rev && held === changed.rev) continue;
+    }
+    void queryClient.invalidateQueries({queryKey: ['card', id], exact: true});
+    void queryClient.invalidateQueries({queryKey: ['card-activity', id]});
+  }
+}
+
 /** True from drag start to drop/cancel: no delta is applied while a card or lane is held (the draft would jump). */
 let paused = false;
 export function pauseBoardSync(on: boolean) {
@@ -74,6 +96,7 @@ export async function syncBoardNow(queryClient: QueryClient, boardId: number) {
       if (inflight > 0 || gen !== writeGen) continue;
       if (delta.truncated) await queryClient.invalidateQueries({queryKey: key});
       else queryClient.setQueryData<BoardData>(key, current => (current ? applyChanges(current, delta) : current));
+      refreshOpenCards(queryClient, delta.truncated ? null : delta);
       return;
     } catch {
       break;
@@ -178,6 +201,7 @@ export function useBoardSync(boardId: number, board: LiveBoard | null = null) {
         if (moved && inflight === 0 && !paused && gen === writeGen) {
           if (delta.truncated) await queryClient.invalidateQueries({queryKey: key});
           else queryClient.setQueryData<BoardData>(key, current => (current ? applyChanges(current, delta) : current));
+          refreshOpenCards(queryClient, delta.truncated ? null : delta);
         }
       } catch (error) {
         failures = Math.min(failures + 1, 4);
