@@ -76,49 +76,44 @@ model User {
   // Lanefold's links to a person (VIRTUAL: no column on `users`; each FK lives on the other table and its migration).
   // Personal rows CASCADE with the account, authored / "who did it" columns are SET NULL ("Deleted user"); a BEFORE
   // DELETE trigger on users guards and cleans up the rest (migrations account_deletion_cleanup, account_deletion_solo_workspaces).
-  profile                 UserProfile?
-  orders                  Order[]
-  memberships             Membership[]
-  workspacesCreated       Workspace[]          @relation("WorkspaceCreatedBy")
-  workspacesArchived      Workspace[]          @relation("WorkspaceArchivedBy")
-  workspaceMemberships    WorkspaceMember[]
-  workspaceRemovals       WorkspaceRemoval[]
-  workspaceInvitesMade    WorkspaceInvite[]
-  workspaceJoinLinksMade  WorkspaceJoinLink[]
-  boardsCreated           Board[]              @relation("BoardCreatedBy")
-  boardInviteLinksMade    Board[]              @relation("BoardInviteLinkBy")
-  boardMemberships        BoardMember[]
-  boardRemovals           BoardRemoval[]
-  boardAccessRequests     BoardAccessRequest[] @relation("BoardAccessRequester")
-  boardAccessDecisions    BoardAccessRequest[] @relation("BoardAccessDecider")
-  boardStars              BoardStar[]
-  lanePrefs               LanePref[]
-  cardsCreated            Card[]
-  cardMemberships         CardMember[]
-  cardWatches             CardWatcher[]
-  staleReminders          StaleReminder[]
-  dueReminders            DueReminder[]
-  checklistItemsAssigned  ChecklistItem[]
-  itemDueReminders        ItemDueReminder[]
-  comments                Comment[]
-  commentReactions        CommentReaction[]
-  commentMentions         CommentMention[]
-  attachmentsUploaded     Attachment[]
-  activity                Activity[]
-  notifications           Notification[]       @relation("NotificationRecipient")
-  notificationsCaused     Notification[]       @relation("NotificationActor")
-  digests                 Digest[]
-  savedFilters            SavedFilter[]
-  conversationsCreated    Conversation[]
-  conversationMemberships ConversationMember[]
-  messagesSent            Message[]
-  messageReactions        MessageReaction[]
-  messageMentions         MessageMention[]
-  flowsCreated            Flow[]
-  recurrencesCreated      CardRecurrence[]
-  templatesCreated        CardTemplate[]
-  timeEntries             TimeEntry[]
-  timer                   TimeTimer?
+  profile                UserProfile?
+  orders                 Order[]
+  memberships            Membership[]
+  workspacesCreated      Workspace[]          @relation("WorkspaceCreatedBy")
+  workspacesArchived     Workspace[]          @relation("WorkspaceArchivedBy")
+  workspaceMemberships   WorkspaceMember[]
+  workspaceRemovals      WorkspaceRemoval[]
+  workspaceInvitesMade   WorkspaceInvite[]
+  workspaceJoinLinksMade WorkspaceJoinLink[]
+  boardsCreated          Board[]              @relation("BoardCreatedBy")
+  boardInviteLinksMade   Board[]              @relation("BoardInviteLinkBy")
+  boardMemberships       BoardMember[]
+  boardRemovals          BoardRemoval[]
+  boardAccessRequests    BoardAccessRequest[] @relation("BoardAccessRequester")
+  boardAccessDecisions   BoardAccessRequest[] @relation("BoardAccessDecider")
+  boardStars             BoardStar[]
+  lanePrefs              LanePref[]
+  cardsCreated           Card[]
+  cardMemberships        CardMember[]
+  cardWatches            CardWatcher[]
+  staleReminders         StaleReminder[]
+  dueReminders           DueReminder[]
+  checklistItemsAssigned ChecklistItem[]
+  itemDueReminders       ItemDueReminder[]
+  comments               Comment[]
+  commentReactions       CommentReaction[]
+  commentMentions        CommentMention[]
+  attachmentsUploaded    Attachment[]
+  activity               Activity[]
+  notifications          Notification[]       @relation("NotificationRecipient")
+  notificationsCaused    Notification[]       @relation("NotificationActor")
+  digests                Digest[]
+  savedFilters           SavedFilter[]
+  flowsCreated           Flow[]
+  recurrencesCreated     CardRecurrence[]
+  templatesCreated       CardTemplate[]
+  timeEntries            TimeEntry[]
+  timer                  TimeTimer?
 
   @@index([status, id])
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "users_name_trgm_idx")
@@ -341,7 +336,7 @@ model RecoveryCode {
 }
 
 // NOTE: the partial expression index `audit_events_meta_workspace_id_idx` ((meta->>'workspaceId'), id DESC)
-// WHERE target_type IN ('conversation', 'message', 'flow') exists ONLY in SQL (migration
+// WHERE target_type IN ('conversation', 'message', 'flow') (chat's old events stay in the log) exists ONLY in SQL (migration
 // 20261116120100_audit_events_workspace_meta_idx; the workspace audit log reads it). If a later `--create-only`
 // migration drops it, delete that line before applying (docs/agent/database.md › Indexes).
 model AuditEvent {
@@ -714,7 +709,7 @@ model Board {
   @@index([inboxOf, workspaceId])
   @@index([createdBy])
   @@index([inviteLinkBy])
-  /// "Is this file a board's background?" (chat's unsent files and their daily sweep skip those).
+  /// "Is this file a board's background?" (the daily sweep of unused uploads skips those).
   @@index([bgFileId])
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "boards_name_trgm_idx")
   @@map("boards")
@@ -1140,14 +1135,14 @@ model Comment {
   reactions CommentReaction[]
   author    User?             @relation(fields: [authorId], references: [id], onDelete: SetNull)
 
+  @@unique([cardId, clientId])
   @@index([workspaceId, cardId, id])
   @@index([authorId, createdAt])
-  @@unique([cardId, clientId])
   @@map("comments")
 }
 
 /// An emoji reaction on a card comment (👍 = "seen"). One row per person per emoji; at most 20 kinds per comment.
-/// user_id: foreign key to users ON DELETE CASCADE (SQL in its migration, like message_reactions).
+/// user_id: foreign key to users ON DELETE CASCADE (SQL in its migration).
 model CommentReaction {
   commentId Int      @map("comment_id")
   userId    Int      @map("user_id")
@@ -1174,12 +1169,11 @@ model CommentMention {
   @@map("comment_mentions")
 }
 
-/// A file on a card or in a chat message. The bytes live in the platform's file storage (`fileId`).
+/// A file on a card, or a board's background photo (no card). The bytes live in the platform's file storage (`fileId`).
 model Attachment {
   id          Int      @id @default(autoincrement())
   workspaceId Int      @map("workspace_id")
   cardId      Int?     @map("card_id")
-  messageId   BigInt?  @map("message_id")
   /// Platform file id for uploads; null for a plain link attachment (`url`).
   fileId      String?  @unique @map("file_id") @db.VarChar(32)
   url         String?  @db.VarChar(500)
@@ -1191,19 +1185,16 @@ model Attachment {
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  card     Card?    @relation(fields: [cardId], references: [id], onDelete: Cascade)
-  /// A chat attachment: the message it was sent with (null while it waits in the composer).
-  message  Message? @relation(fields: [messageId], references: [id], onDelete: Cascade)
-  uploader User?    @relation(fields: [uploadedBy], references: [id], onDelete: SetNull)
+  card     Card? @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  uploader User? @relation(fields: [uploadedBy], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, cardId, id])
-  @@index([messageId, id])
   @@index([uploadedBy, createdAt])
   /// The cards -> attachments cascade (audit DATA-1).
   @@index([cardId])
   /// NOTE: the partial indexes `attachments_unready_idx` (WHERE ready = false, migration 20261113200300) and
-  /// `attachments_unsent_idx` (uploaded_by, created_at WHERE card_id IS NULL AND message_id IS NULL AND file_id IS NOT
-  /// NULL, migration 20261118150000) exist ONLY in SQL; Prisma cannot model them. Do not drop them.
+  /// `attachments_unsent_idx` (uploaded_by, created_at WHERE card_id IS NULL AND file_id IS NOT NULL, migration
+  /// 20261225100100_attachments_unsent_idx) exist ONLY in SQL; Prisma cannot model them. Do not drop them.
   @@map("attachments")
 }
 
@@ -1241,17 +1232,16 @@ model Activity {
 }
 
 model Notification {
-  id             BigInt    @id @default(autoincrement())
-  userId         Int       @map("user_id")
-  workspaceId    Int       @map("workspace_id")
-  /// `assigned`, `mentioned`, `due_soon`, `comment`, `message_mention`, `digest` (the morning digest, inserted by its job only), and for followed cards `card_moved`, `card_due`, `card_done`, `card_member`; `grace_started` / `grace_ending` (a workspace's owners and admins, grace-notices.ts).
-  kind           String    @db.VarChar(20)
-  actorId        Int?      @map("actor_id")
-  boardId        Int?      @map("board_id")
-  cardId         Int?      @map("card_id")
-  conversationId Int?      @map("conversation_id")
-  readAt         DateTime? @map("read_at") @db.Timestamptz(3)
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  id          BigInt    @id @default(autoincrement())
+  userId      Int       @map("user_id")
+  workspaceId Int       @map("workspace_id")
+  /// `assigned`, `mentioned`, `due_soon`, `comment`, `digest` (the morning digest, inserted by its job only), and for followed cards `card_moved`, `card_due`, `card_done`, `card_member`; `grace_started` / `grace_ending` (a workspace's owners and admins, grace-notices.ts).
+  kind        String    @db.VarChar(20)
+  actorId     Int?      @map("actor_id")
+  boardId     Int?      @map("board_id")
+  cardId      Int?      @map("card_id")
+  readAt      DateTime? @map("read_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   digest Digest?
   user   User    @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
@@ -1262,7 +1252,7 @@ model Notification {
   @@index([userId, workspaceId, id(sort: Desc)])
   @@index([actorId])
   @@index([cardId])
-  /// NOTE: the partial indexes `notifications_board_id_idx`, `notifications_conversation_id_idx`,
+  /// NOTE: the partial indexes `notifications_board_id_idx`,
   /// `notifications_read_at_idx` (migrations 20261113200000-20261113200200) and `notifications_user_unread_idx`
   /// (20261116140000: the unread badge and list) exist ONLY in SQL; Prisma cannot
   /// model them. Do not drop them: delete any `DROP INDEX` for them from a later --create-only migration.
@@ -1271,14 +1261,14 @@ model Notification {
 
 /// The numbers behind a `digest` notification (one per person per day): counts and up to 15 card ids, never a title or a name.
 model Digest {
-  notificationId BigInt   @id @map("notification_id")
-  userId         Int      @map("user_id")
-  day            DateTime @db.Date
-  dueCount       Int      @map("due_count")
-  overdueCount   Int      @map("overdue_count")
-  mentionCount   Int      @map("mention_count")
+  notificationId BigInt    @id @map("notification_id")
+  userId         Int       @map("user_id")
+  day            DateTime  @db.Date
+  dueCount       Int       @map("due_count")
+  overdueCount   Int       @map("overdue_count")
+  mentionCount   Int       @map("mention_count")
   /// Up to 15 card ids as a JSON array (DATA-9: no Prisma scalar lists on the platform driver).
-  cardIds        Json     @map("card_ids") @db.JsonB
+  cardIds        Json      @map("card_ids") @db.JsonB
   /// OPS-6: when the digest email was sent, or settled that none goes out; null = still to send (retried for 6 h).
   emailedAt      DateTime? @map("emailed_at") @db.Timestamptz(3)
 
@@ -1309,138 +1299,22 @@ model SavedFilter {
   @@map("saved_filters")
 }
 
-model Conversation {
-  id          Int       @id @default(autoincrement())
-  workspaceId Int       @map("workspace_id")
-  boardId     Int?      @unique @map("board_id")
-  /// `dm`, `group`, `channel` or `board`.
-  kind        String    @db.VarChar(8)
-  name        String?   @db.VarChar(80)
-  /// `<smaller user id>:<larger user id>` for a DM, so a pair has one conversation.
-  dmKey       String?   @map("dm_key") @db.VarChar(24)
-  lastSeq     BigInt    @default(0) @map("last_seq")
-  /// Moves on every change the `after` poll cannot see (edit, delete, reaction, pin, linked card, new reply): the pulse
-  /// carries it so an open chat re-reads its window only when something changed. Bumped with raw SQL (never `updatedAt`).
-  editRev     BigInt    @default(0) @map("edit_rev")
-  createdBy   Int?      @map("created_by")
-  /// A channel archived by a workspace owner or admin: hidden from the list, read-only. Only channels are archived.
-  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(3)
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
-
-  members  ConversationMember[]
-  messages Message[]
-  creator  User?                @relation(fields: [createdBy], references: [id], onDelete: SetNull)
-
-  @@unique([workspaceId, dmKey])
-  @@index([workspaceId, kind, id])
-  @@index([createdBy])
-  @@map("conversations")
-}
-
-model ConversationMember {
-  conversationId Int       @map("conversation_id")
-  userId         Int       @map("user_id")
-  workspaceId    Int       @map("workspace_id")
-  lastReadSeq    BigInt    @default(0) @map("last_read_seq")
-  mutedAt        DateTime? @map("muted_at") @db.Timestamptz(3)
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-
-  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@id([conversationId, userId])
-  @@index([userId, workspaceId, conversationId])
-  @@map("conversation_members")
-}
-
-model Message {
-  id             BigInt    @id @default(autoincrement())
-  conversationId Int       @map("conversation_id")
-  workspaceId    Int       @map("workspace_id")
-  seq            BigInt
-  senderId       Int?      @map("sender_id")
-  bodyMd         String    @map("body_md") @db.VarChar(4000)
-  parentId       BigInt?   @map("parent_id")
-  /// Client-made key: a retried send returns the same message.
-  clientId       String    @map("client_id") @db.VarChar(40)
-  /// `user` or `system`.
-  kind           String    @default("user") @db.VarChar(8)
-  editedAt       DateTime? @map("edited_at") @db.Timestamptz(3)
-  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
-  pinnedAt       DateTime? @map("pinned_at") @db.Timestamptz(3)
-  replyCount     Int       @default(0) @map("reply_count")
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-
-  conversation Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  attachments  Attachment[]
-  reactions    MessageReaction[]
-  mentions     MessageMention[]
-  cardRefs     MessageCardRef[]
-  sender       User?             @relation(fields: [senderId], references: [id], onDelete: SetNull)
-
-  @@unique([conversationId, clientId])
-  @@unique([conversationId, seq])
-  @@index([conversationId, parentId, seq])
-  @@index([senderId, createdAt])
-  @@map("messages")
-}
-
-model MessageReaction {
-  messageId BigInt   @map("message_id")
-  userId    Int      @map("user_id")
-  emoji     String   @db.VarChar(16)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-
-  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
-
-  /// One reaction per person per message: reacting with another emoji replaces it.
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@id([messageId, userId])
-  @@index([userId])
-  @@map("message_reactions")
-}
-
-model MessageMention {
-  messageId BigInt @map("message_id")
-  userId    Int    @map("user_id")
-
-  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
-  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@id([messageId, userId])
-  @@index([userId, messageId])
-  @@map("message_mentions")
-}
-
-model MessageCardRef {
-  messageId BigInt @map("message_id")
-  cardId    Int    @map("card_id")
-
-  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
-
-  @@id([messageId, cardId])
-  @@index([cardId, messageId])
-  @@map("message_card_refs")
-}
-
 /// One row, `id = 1`.
 model AppSettings {
-  id                 Int      @id
+  id                 Int       @id
   /// `PAID` or `FREE_FOR_ALL` (CHECK in the migration).
-  billingMode        String   @default("PAID") @map("billing_mode") @db.VarChar(12)
-  graceDays          Int      @default(14) @map("grace_days")
-  maintenanceMessage String   @default("") @map("maintenance_message") @db.VarChar(300)
+  billingMode        String    @default("PAID") @map("billing_mode") @db.VarChar(12)
+  graceDays          Int       @default(14) @map("grace_days")
+  maintenanceMessage String    @default("") @map("maintenance_message") @db.VarChar(300)
   /// The brand colour the admin chose, `#rrggbb` (CHECK in the migration); null = the default green.
-  brandColor         String?  @map("brand_color") @db.VarChar(7)
+  brandColor         String?   @map("brand_color") @db.VarChar(7)
   /// REQ-8: where billing alerts are emailed (saved on /dashboard Billing, `site:billing:manage`). Never cached or logged.
-  alertEmail         String?  @map("alert_email") @db.VarChar(254)
+  alertEmail         String?   @map("alert_email") @db.VarChar(254)
   /// Platform email: the last problem the platform answered for one of the app's emails (`not_set_up`, `no_emails`,
   /// `domain_not_verified`, `paused`, `trial_recipient`), shown to the owner on /dashboard; null once one goes again.
   emailProblem       String?   @map("email_problem") @db.VarChar(32)
   emailProblemAt     DateTime? @map("email_problem_at") @db.Timestamptz(3)
-  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("app_settings")
 }
