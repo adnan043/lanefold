@@ -77,7 +77,7 @@ const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
 ];
 
 const relativeFormats = new Map<string, Intl.RelativeTimeFormat>();
-/** One per locale, reused (chat renders a relative time per message). */
+/** One per locale, reused (a list renders a relative time per row). */
 function relativeFormat(locale: string): Intl.RelativeTimeFormat {
   let rtf = relativeFormats.get(locale);
   if (!rtf) {

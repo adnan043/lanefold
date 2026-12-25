@@ -45,7 +45,6 @@ import {loadStyles, withStyles} from '../styles';
 // This module's CSS loads with its chunk, not in the /app host page (styles.ts).
 void loadStyles(polishCss, a11yCss, viewsCss, dashboardCss, trelloCss);
 
-const BoardChat = lazy(withStyles(() => import('../chat/board-chat').then(m => ({default: m.BoardChat}))));
 // The other views load when picked (a view stored for this board loads with the screen, behind a skeleton).
 const TableView = lazy(withStyles(() => import('./views/table-view').then(m => ({default: m.TableView}))));
 const CalendarView = lazy(withStyles(() => import('./views/calendar-view').then(m => ({default: m.CalendarView}))));
@@ -116,7 +115,6 @@ export function BoardScreen() {
   const navigate = useNavigate();
   const [editLane, setEditLane] = useState<LaneT | null>(null);
   const [settings, setSettings] = useState(false);
-  const [chatOpen, setChatOpen] = useState(false);
   const [undo, setUndo] = useState<{label: string; undo: NonNullable<Undoable>} | null>(null);
   const clearUndo = useCallback(() => setUndo(null), []);
   const [moveCard, setMoveCard] = useState<CardT | null>(null);
@@ -371,7 +369,7 @@ export function BoardScreen() {
     <SelectionContext.Provider value={selection}>
     <div className="lf-board" ref={canvasRef} role="region" aria-label={t('boards.canvas', {name: board.name})} data-card-numbers={board.cardNumbers ? '' : undefined}>
       {/* ONE header across the board's top (Trello): name, star, privacy and views on the start side; filter, people,
-          select, chat, share and settings on the end side. A see-through dark band, so it reads on any background. */}
+          select, share and settings on the end side. A see-through dark band, so it reads on any background. */}
       <header className="lf-bh">
         <div className="lf-bh-start">
           <BoardName name={board.name} canRename={board.canAdmin && !board.archived} onRename={name => actions.updateBoard({name})} />
@@ -399,12 +397,6 @@ export function BoardScreen() {
             <JoinBoardButton board={board} />
             <AccessRequestsButton board={board} />
           </div>
-          {/* Board chat belongs to the workspace: a guest sees the board only. */}
-          {!board.guest && (
-            <Button variant="secondary" size="sm" icon="message" aria-pressed={chatOpen} onClick={() => setChatOpen(open => !open)}>
-              <span className="lf-head-label">{t('chat.boardChatTab')}</span>
-            </Button>
-          )}
           {!board.archived && <ShareBoardButton board={board} />}
           {board.canAdmin && !board.archived && (
             <IconButton icon="settings" size="sm" label={t('boards.settings')} aria-haspopup="dialog" aria-expanded={settings} onClick={() => setSettings(true)} />
@@ -456,13 +448,6 @@ export function BoardScreen() {
       )}
       </Suspense>
       </RegionBoundary>
-      {chatOpen && (
-        <Suspense fallback={null}>
-          <RegionBoundary region="board chat" compact onClose={() => setChatOpen(false)}>
-          <BoardChat boardId={board.id} workspaceId={board.workspaceId} role={board.role === 'admin' ? 'admin' : board.role} onClose={() => setChatOpen(false)} />
-          </RegionBoundary>
-        </Suspense>
-      )}
       <FailureBar failure={actions.failure} onDone={actions.clearFailure} />
       <UndoBar item={undo} onDone={clearUndo} />
       <RegionBoundary region="card panel" key={openCardId ?? 'none'} onClose={() => void navigate({to: '/b/$boardId', params: {boardId: String(board.id)}})}>

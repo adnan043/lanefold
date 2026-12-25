@@ -19,7 +19,6 @@ import {
 import { Popover } from "../../portal/ui/popover";
 import { call } from "../api";
 import {useWriteCooldown} from '../write-cooldown';
-import {chatSearch} from '../chat/search';
 import {useWorkspace} from '../workspace';
 import type { NotificationT } from "./bell";
 import "./bell.css";
@@ -42,7 +41,6 @@ const KIND_KEYS: Record<string, MessageKey> = {
   due_soon: "notif.kind.due_soon",
   item_due: "notif.kind.item_due",
   comment: "notif.kind.comment",
-  message_mention: "notif.kind.message_mention",
   card_moved: "notif.kind.card_moved",
   card_due: "notif.kind.card_due",
   card_done: "notif.kind.card_done",
@@ -106,8 +104,6 @@ export default function NotificationPanel({
       setCurrentId(n.workspaceId);
       void navigate({ to: "/settings/billing" });
     }
-    else if (n.conversationId)
-      void navigate({ to: "/chat", search: chatSearch(n.conversationId) });
     else if (n.boardId && n.cardId)
       void navigate({
         to: "/b/$boardId/c/$cardId",
@@ -194,7 +190,7 @@ export default function NotificationPanel({
                 type="button"
                 className="notif-item"
                 data-unread={n.read ? undefined : ""}
-                disabled={busy === n.id || (n.read && n.kind !== "digest" && !BILLING_KINDS.has(n.kind) && !n.conversationId && !n.boardId)}
+                disabled={busy === n.id || (n.read && n.kind !== "digest" && !BILLING_KINDS.has(n.kind) && !n.boardId)}
                 aria-busy={busy === n.id || undefined}
                 onClick={() => go(n)}
               >

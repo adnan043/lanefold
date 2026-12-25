@@ -34,7 +34,7 @@ function RegionFallback({error, compact, onRetry, onClose}: {error: unknown; com
 }
 
 /**
- * A boundary around one region (board canvas, card panel, chat, settings) so a crash there leaves the rest of the
+ * A boundary around one region (board canvas, card panel, settings) so a crash there leaves the rest of the
  * screen usable. Retry re-renders the region; `onClose` offers a way out for panels. Only the error kind is logged.
  */
 export class RegionBoundary extends Component<

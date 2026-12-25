@@ -26,7 +26,7 @@ import {type ApiError, type BoardT, call} from '../api';
 import {type InviteMessage, mailtoHref} from '../members/invite-text';
 import {boardMembersQuery} from './share-board-header';
 import {useNavigate} from '../nav';
-import {useDebounced} from '../chat/api';
+import {useDebounced} from '../use-debounced';
 import shareBoardCss from './share-board.css?url';
 import {loadStyles} from '../styles';
 

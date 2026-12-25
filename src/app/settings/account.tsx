@@ -39,7 +39,7 @@ type Preflight = {
       /** Workspaces where you are the only member: deleted with the account, with everything in them (REQ-1). */
       workspaces?: {workspaceId: number; name: string; archived: boolean; plan: string; withContent: boolean; planEndsAt: string | null}[];
     };
-    anonymised: {comments: number; messages: number; cards: number};
+    anonymised: {comments: number; cards: number};
     cap: number;
   };
 };
@@ -391,10 +391,6 @@ export function Account() {
                   <div>
                     <dt><Icon name="reply" size={16} />{t('account.kept.comments')}</dt>
                     <dd>{count(data.summary.anonymised.comments, data.summary.cap)}</dd>
-                  </div>
-                  <div>
-                    <dt><Icon name="message" size={16} />{t('account.kept.messages')}</dt>
-                    <dd>{count(data.summary.anonymised.messages, data.summary.cap)}</dd>
                   </div>
                   <div>
                     <dt><Icon name="layout-kanban" size={16} />{t('account.kept.cards')}</dt>

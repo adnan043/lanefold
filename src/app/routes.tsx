@@ -8,7 +8,6 @@ import {useT} from '../i18n';
 import {Button, buttonClass, EmptyState, LoadingBlock} from '../portal/ui';
 import {isChunkLoadError, safeErrorLabel} from './polish';
 import {todayISO} from '../portal/ui/date';
-import {parseChatSearch} from './chat/search';
 import {myDayQuery} from './my-day/queries';
 import {boardQuery, boardsQuery, workspacesQuery} from './queries';
 import {NotFoundScreen, Root} from './shell';
@@ -132,12 +131,13 @@ const myDayRoute = createRoute({
   loader: ({context: {queryClient}}) => warm(queryClient.ensureQueryData(myDayQuery(todayISO()))),
   component: lazyRouteComponent(withStyles(() => import('./my-day/my-day')), 'MyDay'),
 });
+/** Chat was removed (2026-12-25): an old bookmark or email link to it lands on the boards. */
 const chatRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/chat',
-  staticData: {title: 'nav.chat'},
-  validateSearch: parseChatSearch,
-  component: lazyRouteComponent(withStyles(() => import('./chat/chat-screen')), 'Chat'),
+  beforeLoad: () => {
+    throw redirect({to: '/boards', replace: true});
+  },
 });
 const membersRoute = createRoute({
   getParentRoute: () => rootRoute,

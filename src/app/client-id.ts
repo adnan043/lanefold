@@ -1,5 +1,5 @@
 /**
- * A random key for one write the user may retry (a chat message, a card comment): the server stores it once, so a
+ * A random key for one write the user may retry (a card comment): the server stores it once, so a
  * retry after a lost answer never makes a second copy. 32 URL-safe characters.
  */
 export const newClientId = () =>

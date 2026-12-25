@@ -3,22 +3,13 @@ import {useEffect, useRef, useState, useSyncExternalStore} from 'react';
 
 import {useChannel, useRealtimeStatus} from '../platform/realtime-client';
 import {useMe} from '../portal/shared';
-import {
-  adminChatChannel,
-  type BoardEvent,
-  boardChannel,
-  type ChatEvent,
-  LIVE_EVENTS,
-  userChannel,
-  workspaceChatChannel,
-} from '../lib/live-channels';
+import {type BoardEvent, boardChannel, LIVE_EVENTS, userChannel} from '../lib/live-channels';
 import {realtimeUsable} from './api';
-import type {PulseItem} from './chat/api';
 
 /**
  * PERF-1: live updates from the platform's realtime (docs/agent/realtime.md), with polling as the safety net.
  *
- * While this tab is connected and its channels are joined ("live"), the board, the chat pulse and the bell poll only
+ * While this tab is connected and its channels are joined ("live"), the board and the bell poll only
  * every `SAFETY_POLL_MS` (anything missed while a socket blinked is caught up there, and on every reconnect); events
  * make them read at once. Not live (Realtime off for the site, local development, a socket that will not open, a
  * channel the token does not grant yet): they poll exactly as before. An event is only a hint: the screens re-read
@@ -63,9 +54,9 @@ function useEnabled(): boolean {
 
 /* ----------------------------------------------------------------------- live right now (for the poll timers) */
 
-/** The shell's own channel is joined on an open socket: the bell and the pulse may slow down. */
+/** The shell's own channel is joined on an open socket: the bell may slow down. */
 let personalLive = false;
-/** For `refetchInterval` functions: true while the bell and the pulse are pushed. */
+/** For `refetchInterval` functions: true while the bell is pushed. */
 export const isLive = () => personalLive;
 
 /** Joins `channel` (null: nothing) and reports whether it was refused (no grant yet, a token problem). */
@@ -77,68 +68,29 @@ function useJoined(channel: string | null, event: string, onEvent: (data: unknow
 
 /* ---------------------------------------------------------------------------------------------------- the shell */
 
-const asChat = (data: unknown): ChatEvent | null => {
-  const d = data as Partial<ChatEvent> | null;
-  return d && typeof d.conversationId === 'number' && typeof d.lastSeq === 'number' && typeof d.editRev === 'number'
-    ? (d as ChatEvent)
-    : null;
-};
-
-const PULSE_KEY = ['chat', 'pulse'] as const;
 const COUNT_KEY = ['notifications', 'count'] as const;
 
 /**
- * Mounted once by the shell: the person's own channel (bell, DMs and groups, boards seated on) and the current
- * workspace's chat channel(s). A chat event patches the cached pulse in place (the counters it carries are the pulse's
- * own), so an open conversation fetches only what is new and nobody re-reads the pulse; a conversation the pulse does
- * not hold yet (a new DM, a channel just joined) re-reads it once.
+ * Mounted once by the shell: the person's own channel (the bell, and the boards they reach through a seat the
+ * workspace-wide channels do not cover). A notification event re-reads the unread count.
  */
-export function useLiveShell(workspaceId: number | null, workspaceRole: string | null) {
+export function useLiveShell() {
   const queryClient = useQueryClient();
   const me = useMe().data?.viewer.id ?? null;
   const on = useEnabled() && me !== null;
   const status = useRealtimeStatus();
-  const meRef = useRef(me);
-  meRef.current = me;
 
-  const onChat = (fromOwnChannel: boolean) => (data: unknown) => {
-    const e = asChat(data);
-    if (!e) return;
-    const items = queryClient.getQueryData<PulseItem[]>(PULSE_KEY);
-    const known = items?.find(p => p.conversationId === e.conversationId);
-    if (!known) {
-      // A workspace channel event for a channel I am not in is not mine; my own channel only names my conversations.
-      if (fromOwnChannel) void queryClient.refetchQueries({queryKey: PULSE_KEY}, {cancelRefetch: false});
-      return;
-    }
-    if (known.lastSeq >= e.lastSeq && (known.editRev ?? 0) >= e.editRev) return;
-    const mine = e.senderId != null && e.senderId === meRef.current;
-    queryClient.setQueryData<PulseItem[]>(PULSE_KEY, list =>
-      list?.map(p => {
-        if (p.conversationId !== e.conversationId) return p;
-        const lastSeq = Math.max(p.lastSeq, e.lastSeq);
-        const lastReadSeq = mine ? Math.max(p.lastReadSeq, e.lastSeq) : p.lastReadSeq;
-        return {...p, lastSeq, editRev: Math.max(p.editRev ?? 0, e.editRev), lastReadSeq, unread: Math.max(0, lastSeq - lastReadSeq)};
-      })
-    );
-  };
   const own = on ? userChannel(me!) : null;
-  const ownJoined = useJoined(own, LIVE_EVENTS.chat, onChat(true));
-  useChannel(own, LIVE_EVENTS.notification, () => void queryClient.invalidateQueries({queryKey: COUNT_KEY}));
-  const ws = on && workspaceId ? workspaceChatChannel(workspaceId) : null;
-  useChannel(ws, LIVE_EVENTS.chat, onChat(false));
-  const admin = on && workspaceId && (workspaceRole === 'owner' || workspaceRole === 'admin') ? adminChatChannel(workspaceId) : null;
-  useChannel(admin, LIVE_EVENTS.chat, onChat(false));
+  const ownJoined = useJoined(own, LIVE_EVENTS.notification, () => void queryClient.invalidateQueries({queryKey: COUNT_KEY}));
 
   const live = on && status === 'open' && ownJoined;
   const wasLive = useRef(false);
   useEffect(() => {
     personalLive = live;
-    if (live === wasLive.current) return; // the first render (not live): the queries are loading anyway
+    if (live === wasLive.current) return; // the first render (not live): the query is loading anyway
     wasLive.current = live;
-    // Live again (or no longer): read now, which also re-times the polls to the new pace. Nothing pushed while the
+    // Live again (or no longer): read now, which also re-times the poll to the new pace. Nothing pushed while the
     // socket was down is replayed, so this read is the catch-up.
-    void queryClient.refetchQueries({queryKey: PULSE_KEY, type: 'active'}, {cancelRefetch: false});
     void queryClient.refetchQueries({queryKey: COUNT_KEY, type: 'active'}, {cancelRefetch: false});
   }, [live, queryClient]);
   useEffect(() => () => void (personalLive = false), []);

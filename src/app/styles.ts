@@ -1,7 +1,7 @@
 /**
  * The stylesheets of LAZY screens and widgets (PERF-1). A plain `import './x.css'` anywhere under the `/app` island is
  * hoisted by the build into the host page as a render-blocking <link> (Astro walks dynamic imports too), so every
- * `/app` load paid for the board, card panel, chat and settings CSS. A lazy module instead imports its CSS as a URL
+ * `/app` load paid for the board, card panel and settings CSS. A lazy module instead imports its CSS as a URL
  * (`import href from './x.css?url'`) and calls `loadStyles(href)` at module level: the <link> is added when its chunk
  * runs, once per file, in import order (dependencies first, as Vite orders CSS). Route and widget loaders wait for
  * `stylesReady()` so a screen never paints unstyled. Same-origin <link>s: allowed by the CSP (as i18n-cjk.css).
