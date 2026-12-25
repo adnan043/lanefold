@@ -41,7 +41,7 @@ const cardFromMessageBody = validator('json', (value, c) => {
   const v = objectOf(value);
   const errors: Record<string, FieldError> = {};
   const lane = intField(v?.laneId, 1, 2_147_483_647);
-  if (!lane.ok) errors.laneId = {code: 'required', message: 'Choose a lane.'};
+  if (!lane.ok) errors.laneId = {code: 'required', message: 'Choose a list.'};
   let title: string | null = null;
   if (v?.title !== undefined && v.title !== null && v.title !== '') {
     const t = textField(v.title, 1, CARD_TITLE_MAX * 2);
@@ -248,6 +248,6 @@ export const chatExtraRoutes = new Hono()
       return {card, rev};
     });
     if (out === 'refs') return c.json(problem('too_many_cards', `A message links up to ${MAX_CARD_REFS} cards.`), 409);
-    if (!out) return c.json(problem('lane_card_limit', `A lane holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
+    if (!out) return c.json(problem('lane_card_limit', `A list holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
     return c.json({card: {id: out.card.id, boardId: out.card.boardId, laneId: out.card.laneId, title: out.card.title}, messageId: String(msg.id), rev: String(out.rev)}, 201);
   });

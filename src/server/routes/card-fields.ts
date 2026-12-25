@@ -316,7 +316,7 @@ export const cardFieldRoutes = new Hono()
       await tx.activity.create({data: {workspaceId: ctx.workspaceId, boardId: ctx.boardId, cardId: copy.id, actorId: userId, kind: 'card.created', meta: {title: `${src.title} (copy)`, copiedFrom: ctx.cardId}}});
       return {cardId: copy.id, rev: String(rev)};
     });
-    if (out === 'full') return c.json(problem('lane_card_limit', `A lane holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
+    if (out === 'full') return c.json(problem('lane_card_limit', `A list holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
     if (out === 'lane_gone') return notFound(c, 'lane');
     return out ? c.json(out, 201) : notFound(c, 'card');
   })

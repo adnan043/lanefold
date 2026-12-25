@@ -122,7 +122,7 @@ const startBody = validator('json', (value, c) => {
   const name = textField(v?.name, 1, IMPORT_LIMITS.name);
   if (!name.ok) errors.name = name.error;
   const lanes = checkLanes(v?.lanes);
-  if (!lanes.ok) errors.lanes = {code: 'invalid', message: 'The lanes are not valid.'};
+  if (!lanes.ok) errors.lanes = {code: 'invalid', message: 'The lists are not valid.'};
   const labels = checkLabels(v?.labels);
   if (!labels.ok) errors.labels = {code: 'invalid', message: 'The labels are not valid.'};
   const total = intField(v?.totalCards, 0, IMPORT_LIMITS.cards);
@@ -850,8 +850,8 @@ export const importExportRoutes = new Hono()
     } catch (err) {
       if (err instanceof ChunkLimited) return c.json(problem('rate_limited', 'You imported a lot in the last hour. Try again later.'), 429);
       if (err instanceof TooManyCards) return c.json(problem('import_too_large', 'This import holds more cards than it announced.'), 409);
-      if (err instanceof LaneFull) return c.json(problem('lane_card_limit', `A lane holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
-      if (err instanceof UnknownLane) return invalid(c, {cards: {code: 'invalid', message: 'A card names a lane that is not in this import.'}});
+      if (err instanceof LaneFull) return c.json(problem('lane_card_limit', `A list holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
+      if (err instanceof UnknownLane) return invalid(c, {cards: {code: 'invalid', message: 'A card names a list that is not in this import.'}});
       throw err;
     }
     if (result.created > 0) await limit.record();

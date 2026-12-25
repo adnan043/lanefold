@@ -194,7 +194,7 @@ export const boardExtraRoutes = new Hono()
       await tx.activity.create({data: {workspaceId, boardId: lane.boardId, actorId: userId, kind: 'lane.restored', meta: {laneId: lane.id}}});
       return rev;
     });
-    if (result === 'limit') return c.json(problem('limit_reached', `A board holds up to ${MAX_LANES} lanes.`), 409);
+    if (result === 'limit') return c.json(problem('limit_reached', `A board holds up to ${MAX_LANES} lists.`), 409);
     if (result === 'gone') return notFound(c, 'lane');
     return c.json({ok: true, rev: String(result)});
   })

@@ -303,7 +303,7 @@ function boardBody(partial: boolean) {
           else errors.lanes = n.error;
         }
         out.lanes = names;
-      } else errors.lanes = {code: 'out_of_range', message: 'Use up to 10 lanes.'};
+      } else errors.lanes = {code: 'out_of_range', message: 'Use up to 10 lists.'};
     }
     if (Object.keys(errors).length) return invalid(c, errors);
     return partial ? out : ({visibility: 'workspace', bgKind: 'color', lanes: [], ...out} as NewBoard);
@@ -360,7 +360,7 @@ const moveBody = (withLane: boolean) =>
     let laneId = 0;
     if (withLane) {
       if (typeof v.laneId === 'number' && Number.isSafeInteger(v.laneId) && v.laneId > 0) laneId = v.laneId;
-      else errors.laneId = {code: 'required', message: 'Choose a lane.'};
+      else errors.laneId = {code: 'required', message: 'Choose a list.'};
     }
     if (Object.keys(errors).length) return invalid(c, errors);
     return {afterId, laneId};
@@ -460,14 +460,14 @@ export const refused = (r: Refusal | {boardId: number; access: BoardAccess}): r 
 
 /** A lane the visitor may act on: the lane and the access to its board in ONE query; access decides. */
 export async function laneFor(db: PrismaClient, userId: number, laneId: number | undefined, need: Need) {
-  if (!laneId) return refuse(404, 'not_found', 'No such lane.');
+  if (!laneId) return refuse(404, 'not_found', 'No such list.');
   const found = await laneWithAccess(db, laneId, userId);
-  if (!found) return refuse(404, 'not_found', 'No such lane.');
+  if (!found) return refuse(404, 'not_found', 'No such list.');
   const {access, lane, graceUntil} = found;
   if (!access) return refuse(404, 'not_found', 'No such board.');
   const refusal = await gate(db, {access, graceUntil}, need); // 403 / 409 stay what they are: the visitor can already see this board
   if (refusal) return refusal;
-  if (access.workspaceId !== lane.workspaceId) return refuse(404, 'not_found', 'No such lane.');
+  if (access.workspaceId !== lane.workspaceId) return refuse(404, 'not_found', 'No such list.');
   return {boardId: lane.boardId, access, lane};
 }
 
@@ -1047,7 +1047,7 @@ export const boardRoutes = new Hono()
       await tx.activity.create({data: {workspaceId, boardId: ctx.boardId, actorId: userId, kind: 'lane.created', meta: {name: lane.name}}});
       return {lane, rev};
     });
-    if (result === 'limit') return c.json(problem('limit_reached', `A board holds up to ${MAX_LANES} lanes.`), 409);
+    if (result === 'limit') return c.json(problem('limit_reached', `A board holds up to ${MAX_LANES} lists.`), 409);
     return c.json({lane: {...laneShape(result.lane), cards: [], loaded: true, hasMore: false}, rev: String(result.rev)}, 201);
   })
 
@@ -1207,7 +1207,7 @@ export const boardRoutes = new Hono()
       if (err instanceof LaneFull) return null;
       throw err;
     });
-    if (!out) return c.json(problem('lane_card_limit', `A lane holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
+    if (!out) return c.json(problem('lane_card_limit', `A list holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
     // Flows (Phase 7) run after the answer and never fail the request.
     const db = c.var.db;
     await afterResponse(c, 'flows', () => runFlows(db, out.cards.map(card => ({kind: 'card_created' as const, workspaceId, boardId: ctx.boardId, cardId: card.id, laneId: ctx.lane.id}))));
@@ -1271,7 +1271,7 @@ export const boardRoutes = new Hono()
     // lock, never awaited while the row is held. It was started by cardFor beside its own read, so this is short.
     // A read-only workspace is a 409 before the missing lane's 404, as before.
     if (await ctx.readOnly) return c.json(problem('workspace_read_only', 'This workspace is read-only until its plan limits are fixed.'), 409);
-    if (!ctx.targetLane) return c.json(problem('not_found', 'No such lane.'), 404);
+    if (!ctx.targetLane) return c.json(problem('not_found', 'No such list.'), 404);
     const from = ctx.card.laneId;
     const out = await writeTx(db, async tx => {
       // ONE statement under the board lock: bump rev, move the card (only while it is still in `from`), move the
@@ -1342,9 +1342,9 @@ export const boardRoutes = new Hono()
         if (err instanceof LaneGone) return 'gone' as const;
         throw err;
       });
-    if (out === 'full') return c.json(problem('lane_card_limit', `A lane holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
+    if (out === 'full') return c.json(problem('lane_card_limit', `A list holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
     if (out === 'stale') return stale(c);
-    if (out === 'gone') return c.json(problem('not_found', 'No such lane.'), 404);
+    if (out === 'gone') return c.json(problem('not_found', 'No such list.'), 404);
     // After the answer, side by side (runFlows never throws): the mover is not kept waiting for either.
     if (from !== laneId) {
       await afterResponse(c, 'card moved', () =>
@@ -1405,7 +1405,7 @@ async function archiveCard(
       if (err instanceof LaneGone) return 'gone' as const;
       throw err;
     });
-  if (rev === 'full') return c.json(problem('lane_card_limit', `A lane holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
-  if (rev === 'gone') return c.json(problem('not_found', 'No such lane.'), 404);
+  if (rev === 'full') return c.json(problem('lane_card_limit', `A list holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
+  if (rev === 'gone') return c.json(problem('not_found', 'No such list.'), 404);
   return rev === null ? c.json(problem('not_found', 'No such card.'), 404) : c.json({ok: true, rev: String(rev)});
 }
