@@ -5,23 +5,15 @@ import {createMiddleware} from 'hono/factory';
 import type {PrismaClient} from '../generated/prisma/client';
 import {getDb} from '../platform/db';
 import {publishBatch, type RealtimeEvent} from '../platform/realtime';
-import {
-  adminChatChannel,
-  type BoardEvent,
-  boardChannel,
-  type ChatEvent,
-  LIVE_EVENTS,
-  userChannel,
-  workspaceChatChannel,
-} from '../lib/live-channels';
+import {type BoardEvent, boardChannel, LIVE_EVENTS, userChannel} from '../lib/live-channels';
 
 /**
  * PERF-1: live updates through the platform's realtime (docs/agent/realtime.md) instead of every open tab polling.
  *
  * Writes NOTE what they changed while they run (`noteBoardChanged` in board-rev.ts and the two fused CTEs of boards.ts,
- * `noteConversationChanged` in chat, `noteNotified` in notifications.ts). The notes live in a per-request scope
+ * `noteNotified` in notifications.ts). The notes live in a per-request scope
  * (AsyncLocalStorage, like src/platform/request-scope.ts), never in module memory. After the answer
- * (`afterResponse`, waitUntil) ONE flush reads who may hear about each change (two bounded queries at most, only when
+ * (`afterResponse`, waitUntil) ONE flush reads who may hear about each change (one bounded query at most, only when
  * something changed) and publishes small events: ids and counters, never titles or names. Browsers then re-fetch
  * through the routes that check access again, so an event is only ever a hint.
  *
@@ -32,25 +24,16 @@ import {
 /** One request's (or one job's) changes. */
 type Scope = {
   boards: Map<number, number>; // boardId -> workspaceId
-  conversations: Map<number, {workspaceId: number; senderId: number | null}>;
   users: Set<number>;
 };
 
 const storage = new AsyncLocalStorage<Scope>();
-const newScope = (): Scope => ({boards: new Map(), conversations: new Map(), users: new Set()});
-const isEmpty = (s: Scope) => s.boards.size === 0 && s.conversations.size === 0 && s.users.size === 0;
+const newScope = (): Scope => ({boards: new Map(), users: new Set()});
+const isEmpty = (s: Scope) => s.boards.size === 0 && s.users.size === 0;
 
 /** A board's revision moved (called where the rev is bumped). Outside a scope: nothing (the safety poll covers it). */
 export function noteBoardChanged(boardId: number, workspaceId: number): void {
   storage.getStore()?.boards.set(boardId, workspaceId);
-}
-
-/** A conversation's `last_seq` or `edit_rev` moved. `senderId`: who wrote a new message (their own tabs stay read). */
-export function noteConversationChanged(conversationId: number, workspaceId: number, senderId: number | null = null): void {
-  const scope = storage.getStore();
-  if (!scope) return;
-  const had = scope.conversations.get(conversationId);
-  scope.conversations.set(conversationId, {workspaceId, senderId: had ? (had.senderId ?? senderId) : senderId});
 }
 
 /** These people got a new notification. */
@@ -83,13 +66,12 @@ const realtimeOff = () => Date.now() < offUntil;
 
 /** The most deliveries one flush makes (a big private board's seats, a bulk notify): bounded work after the answer. */
 export const MAX_DELIVERIES = 1000;
-/** The most people one board's or conversation's fan-out names (seats on a private board, guests, a group's members). */
+/** The most people one board's fan-out names (seats on a private board, guests). */
 const MAX_FANOUT = 500;
 /** The platform's limits: channels per event and deliveries per batch call. */
 const PER_CALL = 100;
 
 type BoardRow = {id: number; workspace_id: number; visibility: string; inbox_of: number | null; rev: bigint; users: number[]};
-type ConvRow = {id: number; workspace_id: number; kind: string; board_id: number | null; last_seq: bigint; edit_rev: bigint; users: number[]};
 
 /**
  * Who hears about a board, by boardAccess()'s rules (workspaces.ts): an Inbox only its owner; a private board its
@@ -114,25 +96,10 @@ async function boardAudience(db: PrismaClient, ids: number[]): Promise<BoardRow[
     WHERE b.id = ANY(${ids}::int[])`;
 }
 
-/** The conversations' counters, and for a DM or group its members who are still in the workspace. ONE bounded query. */
-async function conversationRows(db: PrismaClient, ids: number[]): Promise<ConvRow[]> {
-  if (ids.length === 0) return [];
-  return db.$queryRaw<ConvRow[]>`
-    SELECT cv.id, cv.workspace_id, cv.kind, cv.board_id, cv.last_seq, cv.edit_rev,
-      CASE WHEN cv.kind IN ('dm', 'group') THEN ARRAY(
-        SELECT cm.user_id FROM conversation_members cm
-        JOIN workspace_members wm ON wm.workspace_id = cv.workspace_id AND wm.user_id = cm.user_id
-        WHERE cm.conversation_id = cv.id
-        ORDER BY cm.user_id LIMIT ${MAX_FANOUT})
-      ELSE ARRAY[]::int[] END AS users
-    FROM conversations cv
-    WHERE cv.id = ANY(${ids}::int[])`;
-}
-
-type Delivery = {channels: string[]; event: string; data: BoardEvent | ChatEvent | Record<string, never>};
+type Delivery = {channels: string[]; event: string; data: BoardEvent | Record<string, never>};
 
 /** The events of one flush (pure: the rows in, the deliveries out). Exported for tests. */
-export function plan(scope: Scope, boards: BoardRow[], conversations: ConvRow[]): Delivery[] {
+export function plan(scope: Scope, boards: BoardRow[]): Delivery[] {
   const out: Delivery[] = [];
   const byBoard = new Map(boards.map(b => [b.id, b]));
   for (const [boardId, workspaceId] of scope.boards) {
@@ -141,27 +108,6 @@ export function plan(scope: Scope, boards: BoardRow[], conversations: ConvRow[])
     const users = b.users.map(userChannel);
     const channels = b.inbox_of !== null ? users : [boardChannel(b.workspace_id, b.id, b.visibility), ...users];
     out.push({channels, event: LIVE_EVENTS.board, data: {boardId: b.id, rev: String(b.rev)}});
-  }
-  for (const cv of conversations) {
-    const noted = scope.conversations.get(cv.id);
-    if (!noted || noted.workspaceId !== cv.workspace_id) continue;
-    const data: ChatEvent = {
-      conversationId: cv.id,
-      workspaceId: cv.workspace_id,
-      lastSeq: Number(cv.last_seq),
-      editRev: Number(cv.edit_rev),
-      senderId: noted.senderId,
-    };
-    let channels: string[];
-    if (cv.kind === 'channel') channels = [workspaceChatChannel(cv.workspace_id)];
-    else if (cv.kind === 'board') {
-      // A board chat follows its board (chat.ts: boardAccess), never an Inbox's.
-      const b = cv.board_id === null ? undefined : byBoard.get(cv.board_id);
-      if (!b || b.inbox_of !== null) continue;
-      const chat = b.visibility === 'private' ? adminChatChannel(cv.workspace_id) : workspaceChatChannel(cv.workspace_id);
-      channels = [chat, ...b.users.map(userChannel)];
-    } else channels = cv.users.map(userChannel);
-    if (channels.length) out.push({channels, event: LIVE_EVENTS.chat, data});
   }
   if (scope.users.size) out.push({channels: [...scope.users].map(userChannel), event: LIVE_EVENTS.notification, data: {}});
   return out;
@@ -194,11 +140,8 @@ export function batches(deliveries: Delivery[], cap = MAX_DELIVERIES): RealtimeE
 async function flush(requestUrl: string, db: PrismaClient | null, scope: Scope): Promise<void> {
   if (isEmpty(scope) || realtimeOff()) return;
   try {
-    const conversations = db ? await conversationRows(db, [...scope.conversations.keys()]) : [];
-    const boardIds = new Set(scope.boards.keys());
-    for (const cv of conversations) if (cv.kind === 'board' && cv.board_id !== null) boardIds.add(cv.board_id);
-    const boards = db ? await boardAudience(db, [...boardIds]) : [];
-    for (const events of batches(plan(scope, boards, conversations))) {
+    const boards = db ? await boardAudience(db, [...scope.boards.keys()]) : [];
+    for (const events of batches(plan(scope, boards))) {
       const res = await publishBatch(requestUrl, events);
       if (res.ok) {
         offLogged = false;

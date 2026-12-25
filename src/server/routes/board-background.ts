@@ -79,12 +79,11 @@ export const boardBackgroundRoutes = new Hono()
     const boardId = ctx.boardId;
     const uploadId = idOf(c.req.param('uploadId'));
     if (!uploadId) return notFound(c, 'file');
-    // Only my own unfinished background upload in this workspace (never a card's or a message's file). A chat upload
-    // has the same shape before it is sent, so the image type and size are checked again: a chat PDF or a 200 MB file
-    // can never become a board background.
+    // Only my own unfinished background upload in this workspace (never a card's file). The image type and size are
+    // checked again, so another kind of upload (a PDF, a 200 MB file) can never become a board background.
     const row = await db.attachment.findFirst({
       where: {
-        id: uploadId, workspaceId, cardId: null, messageId: null, uploadedBy: userId, fileId: {not: null},
+        id: uploadId, workspaceId, cardId: null, uploadedBy: userId, fileId: {not: null},
         contentType: {in: [...BG_IMAGE_TYPES]}, size: {lte: BG_IMAGE_MAX_BYTES},
       },
       select: {id: true, fileId: true, size: true, contentType: true, ready: true},
@@ -116,7 +115,7 @@ export const boardBackgroundRoutes = new Hono()
         await tx.board.updateMany({where: {id: boardId, workspaceId}, data: {bgKind: 'image', bgFileId: fileId}});
         // The previous photo goes: its row's triggers give the space back and queue the stored file for deletion.
         if (before?.bgFileId && before.bgFileId !== fileId) {
-          await tx.attachment.deleteMany({where: {workspaceId, fileId: before.bgFileId, cardId: null, messageId: null}});
+          await tx.attachment.deleteMany({where: {workspaceId, fileId: before.bgFileId, cardId: null}});
         }
         await tx.activity.create({data: {workspaceId, boardId, actorId: userId, kind: 'board.updated'}});
         return next;
@@ -167,7 +166,7 @@ export const boardBackgroundRoutes = new Hono()
       if (!before?.bgFileId) return null;
       const bgKind = before.bgKind === 'image' ? 'color' : before.bgKind;
       await tx.board.updateMany({where: {id: boardId, workspaceId}, data: {bgFileId: null, bgKind}});
-      await tx.attachment.deleteMany({where: {workspaceId, fileId: before.bgFileId, cardId: null, messageId: null}});
+      await tx.attachment.deleteMany({where: {workspaceId, fileId: before.bgFileId, cardId: null}});
       await tx.activity.create({data: {workspaceId, boardId, actorId: userId, kind: 'board.updated'}});
       return {rev: next, bgKind};
     });

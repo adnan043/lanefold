@@ -27,9 +27,6 @@ import {cardRecurrenceRoutes} from './routes/card-recurrence';
 import {cardMoveBoardRoutes} from './routes/card-move-board';
 import {boardWorkloadRoutes} from './routes/board-workload';
 import {cardBulkRoutes} from './routes/card-bulk';
-import {chatRoutes} from './routes/chat';
-import {chatExtraRoutes} from './routes/chat-extras';
-import {chatFileRoutes} from './routes/chat-files';
 import {memberRoutes} from './routes/members';
 import {workspaceSettingsRoutes} from './routes/workspace-settings';
 import {workspaceAuditRoutes} from './routes/workspace-audit';
@@ -218,7 +215,7 @@ export const app = new Hono()
   .use(jsonBodies)
   // New catalogue codenames reach the `permissions` table (once per isolate; no migration).
   .use(syncPermissions(CATALOGUE))
-  // What a write changed (a board, a chat, someone's bell) is published to the browsers after the answer (PERF-1).
+  // What a write changed (a board, someone's bell) is published to the browsers after the answer (PERF-1).
   .use(liveEvents)
 
   // `ok` is false (503) when the database is configured but does not answer: an uptime monitor sees an outage (OPS-4).
@@ -268,9 +265,6 @@ export const app = new Hono()
   .route('/', cardMoveBoardRoutes)
   .route('/', cardBulkRoutes)
   .route('/', boardWorkloadRoutes)
-  .route('/', chatRoutes)
-  .route('/', chatExtraRoutes)
-  .route('/', chatFileRoutes)
   .route('/', billingRoutes)
   .route('/', memberRoutes)
   .route('/', workspaceSettingsRoutes)

@@ -25,8 +25,8 @@ import {MAIL_CONCURRENCY, runPool} from '../mail/pool';
  *    board, only the owner on a personal Inbox, board and workspace not archived, workspace not read-only):
  *      due today    = their cards (assigned or followed, not done, not archived) due on their local day and not overdue yet;
  *      overdue      = the same, past due by the app's one rule (CODE-3: a due time that has passed, else a due day before the local day), due in the 90 days before it (older ones are stale, not "stuck"), and the oldest 5 are listed;
- *      mentions     = their unread `mentioned`, `message_mention` and `assigned` notifications newer than the last digest
- *                     (at most 7 days back), in boards and chats they can still reach.
+ *      mentions     = their unread `mentioned` and `assigned` notifications newer than the last digest
+ *                     (at most 7 days back), in boards they can still reach.
  *    The notification carries counts and up to 15 card ids (oldest overdue first, then due today). NEVER a title, a
  *    name or an address: the bell and My Day show the details to the person who may see them.
  *  - The notification sits in the workspace where most of the items are (ties: the lowest id).
@@ -282,25 +282,13 @@ async function makePage(db: PrismaClient, batch: {p: Person; d: {day: string}}[]
       JOIN claimed cl ON cl.user_id = n.user_id
       JOIN workspaces w ON w.id = n.workspace_id AND w.archived_at IS NULL AND w.id = ANY(${open}::int[])
       JOIN workspace_members m ON m.workspace_id = n.workspace_id AND m.user_id = n.user_id
-      WHERE n.read_at IS NULL AND n.kind IN ('mentioned', 'message_mention', 'assigned') AND n.created_at > cl.since
+      WHERE n.read_at IS NULL AND n.kind IN ('mentioned', 'assigned') AND n.created_at > cl.since
         AND (n.board_id IS NULL OR EXISTS (
           SELECT 1 FROM boards b
           WHERE b.id = n.board_id AND b.workspace_id = n.workspace_id AND b.archived_at IS NULL
             AND (b.inbox_of IS NULL OR b.inbox_of = n.user_id)
             AND (b.visibility <> 'private' OR m.role IN ('owner', 'admin')
                  OR EXISTS (SELECT 1 FROM board_members bm WHERE bm.board_id = b.id AND bm.user_id = n.user_id))))
-        AND (n.conversation_id IS NULL OR EXISTS (
-          SELECT 1 FROM conversations cv
-          WHERE cv.id = n.conversation_id AND cv.workspace_id = n.workspace_id
-            AND (cv.kind = 'channel'
-              OR (cv.kind = 'board' AND cv.board_id IS NOT NULL AND EXISTS (
-                    SELECT 1 FROM boards b2
-                    WHERE b2.id = cv.board_id AND b2.workspace_id = n.workspace_id AND b2.archived_at IS NULL
-                      AND (b2.inbox_of IS NULL OR b2.inbox_of = n.user_id)
-                      AND (b2.visibility <> 'private' OR m.role IN ('owner', 'admin')
-                           OR EXISTS (SELECT 1 FROM board_members bm2 WHERE bm2.board_id = b2.id AND bm2.user_id = n.user_id))))
-              OR (cv.kind NOT IN ('channel', 'board')
-                  AND EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.conversation_id = cv.id AND cm.user_id = n.user_id)))))
     ),
     mention_sum AS (SELECT user_id, count(*)::int AS c FROM mentions GROUP BY user_id),
     spread AS (

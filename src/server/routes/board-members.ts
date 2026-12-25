@@ -668,8 +668,8 @@ export const boardMemberRoutes = new Hono()
   });
 
 /**
- * The person can no longer open this board: take them off its cards, checklist items, followed cards, notifications
- * and the board chat's read state. ONE statement (data-modifying CTEs), each part limited to this board's rows of ONE
+ * The person can no longer open this board: take them off its cards, checklist items, followed cards and
+ * notifications. ONE statement (data-modifying CTEs), each part limited to this board's rows of ONE
  * person through an index on user_id / assignee_id; every value bound.
  */
 async function dropBoardTraces(tx: Prisma.TransactionClient, boardId: number, workspaceId: number, userId: number) {
@@ -685,12 +685,7 @@ async function dropBoardTraces(tx: Prisma.TransactionClient, boardId: number, wo
       FROM checklists cl
       WHERE ci.assignee_id = ${userId} AND ci.workspace_id = ${workspaceId} AND ci.checklist_id = cl.id
         AND cl.card_id IN (SELECT id FROM board_cards)),
-    board_chat AS (SELECT id FROM conversations WHERE board_id = ${boardId} AND workspace_id = ${workspaceId}),
     notes AS (
-      DELETE FROM notifications n WHERE n.user_id = ${userId} AND n.workspace_id = ${workspaceId}
-        AND (n.board_id = ${boardId} OR n.conversation_id IN (SELECT id FROM board_chat))),
-    chat AS (
-      DELETE FROM conversation_members m WHERE m.user_id = ${userId} AND m.workspace_id = ${workspaceId}
-        AND m.conversation_id IN (SELECT id FROM board_chat))
+      DELETE FROM notifications n WHERE n.user_id = ${userId} AND n.workspace_id = ${workspaceId} AND n.board_id = ${boardId})
     SELECT 1`;
 }

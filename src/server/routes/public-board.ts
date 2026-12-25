@@ -13,7 +13,7 @@ import {afterResponse} from '../after-response';
  * The token is a bearer secret: 43 base64url characters, stored only as SHA-256 hex in `boards.share_token_hash`.
  * Every miss (malformed, unknown, private, archived, inbox, archived workspace) answers the SAME 404.
  * The visibility check is in the query's `where`; the answer is built from explicit `select` lists, so no email,
- * user id, comment, attachment, chat or file id can reach it. Descriptions are sent as plain text (never HTML).
+ * user id, comment, attachment or file id can reach it. Descriptions are sent as plain text (never HTML).
  * Failed lookups are rate limited per hashed IP (Site Cache counters; approximate, which is enough to stop guessing).
  */
 

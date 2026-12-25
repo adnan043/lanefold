@@ -8,7 +8,7 @@ import {notFound, requireWorkspaceRole} from '../workspaces';
 
 /**
  * The workspace's own audit log (Team plan feature `auditLog`, SPEC §10): who did what to its members, boards,
- * sharing, chat moderation and automations, newest first.
+ * sharing and automations (and, from before chat was removed, its moderation), newest first.
  *
  *   GET /site-api/workspaces/:id/audit?before=<event id>   workspace owners and admins (others: 403, outsiders: 404)
  *
@@ -86,12 +86,10 @@ export const workspaceAuditRoutes = new Hono().get(
           WHERE b.workspace_id = ${workspaceId} AND b.inbox_of IS NULL
           ORDER BY e.id DESC LIMIT ${take})
         UNION ALL
-        (SELECT e.id, e.actor_user_id, e.action, e.target_type, e.meta, e.created_at, COALESCE(f.name, cv.name)::text AS label
+        -- Chat was removed (2026-12-25): its old 'conversation' / 'message' events stay in the log, without a name.
+        (SELECT e.id, e.actor_user_id, e.action, e.target_type, e.meta, e.created_at, f.name::text AS label
            FROM audit_events e
            LEFT JOIN flows f ON e.target_type = 'flow' AND f.workspace_id = ${workspaceId} AND f.id::text = e.target_id
-           LEFT JOIN conversations cv ON e.target_type IN ('conversation', 'message') AND cv.workspace_id = ${workspaceId}
-                AND cv.kind = 'channel'
-                AND cv.id::text = CASE WHEN e.target_type = 'conversation' THEN e.target_id ELSE e.meta->>'conversationId' END
           -- Index audit_events_meta_workspace_id_idx: keep this expression and this exact target_type list in step with it.
           WHERE e.target_type IN ('conversation', 'message', 'flow') AND e.meta->>'workspaceId' = ${ws} ${older}
           ORDER BY e.id DESC LIMIT ${take})

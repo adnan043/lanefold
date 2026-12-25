@@ -92,7 +92,7 @@ export async function softCheck(
  * swept after a day with the sign-in rows (jobs/sweeps.ts); the auth core never counts these kinds.
  *
  * Costs a billed transaction per call: keep it for limits that guard something worth more than that (a message other
- * people receive, an edit that every open chat reloads, a costly search), not for cheap idempotent writes.
+ * people receive, a costly search), not for cheap idempotent writes.
  */
 export async function dbLimited(db: PrismaClient, userId: number, name: string, max: number, windowSec: number): Promise<boolean> {
   const kind = `rl:${name}`.slice(0, 16);
