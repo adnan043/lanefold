@@ -101,14 +101,28 @@ out as two separate things.
 - Test: `tests/card-comment-images-live.test.ts`.
 
 ### PR 2, `feat/trello-board-polish`: words, backgrounds, panel, menus, clean-up
-- "lane" → "list" in all 20 catalogs (decision 6).
+Built so far (2026-12-25):
+- "lane" → "list" in all 20 catalogs (decision 6), in the server's error messages and in two blog posts. Placeholders
+  stay `{lane}` (a list's name, not a word). Each language uses its own word for a Trello list (ja リスト, ko 목록,
+  hi सूची, sw orodha, vi danh sách…).
+- Card panel: 1080 px wide (set in `design.css`'s `:root .cd-dialog .cd-panel`, the rule that wins; two weaker width
+  rules in `trello-card.css` that never applied are gone). The list pill wears the list's colour, with black or white
+  text from `readableOn()`; an uncoloured list keeps the grey button look. Quick actions stay outlined: Trello's current
+  card back uses outlined buttons, not the filled chips of its older one.
+- List menu: "Add card" first, opening that list's composer (the rest already matched Trello's layout). "Add a list"
+  stays open after a save, ready for the next name, like Trello.
+- Settings > Appearance: "Card labels", names or colour bars, by keyboard (radio cards); saved in this browser like the
+  click on a card's label. Reset now goes back to light (decision 1), names and shortcuts on.
+- Right to left: the double chevrons (collapse a list, the sidebar toggle, move all cards) mirror like single ones.
+- Dead CSS deleted: the floating toolbar (`.lf-board-head`), the old filter row (`.lf-board-top`) and the drag grip
+  (`.lf-grip`, no element has it any more) in `app.css`, `design.css`, `responsive.css`, `polish.css`, `a11y.css`,
+  `trello.css` and `views.css`. The coarse-pointer 44 px rule now targets the new header (`.lf-bh`).
+- Test: `tests/trello-board-polish.test.ts`.
+
+Still to do:
 - Background picker: gradients first, 8 to 12 free-licence photos (decision 7; each photo's licence and source recorded
   in `public/backgrounds/LICENSES.md`; downloading them needs the owner's OK).
-- Card panel: filled neutral action chips, list pill in the list's colour, 12 px section heads, 1080 px wide.
-- List menu laid out like Trello's (title, sections, colour swatches); list-shaped skeletons.
-- Delete the dead board rules in `app.css`, `design.css`, `polish.css`, `responsive.css` (`.lf-board-head`,
-  `.lf-board-top` and the dark-glass lane rules) so `trello.css` is the one board sheet.
-- A keyboard way to switch labels between text and bars (Settings > Appearance).
+- The remaining dark-glass lane rules in `design.css`, now overridden by `trello.css`; list-shaped skeletons.
 - The public site's hero board picture in the new look.
 
 ## Not in scope
