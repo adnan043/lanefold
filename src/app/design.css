@@ -184,74 +184,6 @@ button.app-nav-link {
 .app-shell .lf-board .lf-cal-grid {
   color: var(--ink);
 }
-.app-shell .lf-board-head {
-  gap: 0.25rem;
-  padding: 0.25rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: color-mix(in srgb, var(--card) 92%, transparent);
-  backdrop-filter: blur(8px);
-  /* Floats at the bottom centre of the board, like Trello. */
-  position: absolute;
-  inset-inline: 0.75rem;
-  inset-block-end: 0.875rem;
-  margin-inline: auto;
-  z-index: 15;
-  box-shadow: var(--shadow-md, var(--shadow-sm));
-}
-/* The filter bar's row is ONE card: filters on the left, the board's members at its right end. */
-.app-shell .lf-board-top {
-  position: relative;
-  z-index: 20; /* above the lanes, so the filter panel that drops from it is never covered */
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding-inline-end: 0.75rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  /* Solid, no backdrop-filter: a filter would become the containing block of the members' fixed popover and clip it. */
-  background: var(--card);
-  box-shadow: var(--shadow-sm);
-  /* PERF-2 (CLS 0.105): one height for this row, a control (--control-h) plus the filter bar's padding and border, which
-     the board skeleton's row has too, so the lanes do not jump down when the board paints. */
-  min-block-size: calc(var(--control-h) + 1rem + 2px);
-}
-.app-shell .lf-board-top > .lf-fb {
-  flex: 1 1 auto;
-  min-inline-size: 0;
-  border: 0;
-  background: transparent;
-  backdrop-filter: none;
-  box-shadow: none;
-}
-.app-shell .lf-board-top > .lf-board-members {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex-shrink: 0;
-  color: var(--ink);
-}
-.app-shell .lf-board-top > .lf-board-members:empty {
-  display: none;
-}
-.app-shell .lf-board-head .btn,
-.app-shell .lf-board-head button {
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
-  font-weight: 500;
-}
-.app-shell .lf-board-head .btn:hover,
-.app-shell .lf-board-head button:hover {
-  background: var(--hover);
-}
-/* Chat open / settings drawer open: the same active fill as the selected view (the star keeps its own look). */
-.app-shell .lf-board-head .button:is([aria-pressed='true'], [aria-expanded='true']),
-.app-shell .lf-board-head .button:is([aria-pressed='true'], [aria-expanded='true']):hover {
-  background: var(--accent);
-  color: var(--accent-ink);
-}
-
 .app-shell .lf-lanes {
   gap: 0.75rem;
   padding-block-end: 1rem;
@@ -338,8 +270,7 @@ button.app-nav-link {
   margin-block-end: 0.375rem;
 }
 .app-shell .lf-card-labels > *,
-.app-shell .lf-card-labels .badge,
-.app-shell .lf-label {
+.app-shell .lf-card-labels .badge {
   padding: 0.0625rem 0.4375rem;
   border-radius: 6px;
   font-size: 0.6875rem;
@@ -356,15 +287,12 @@ button.app-nav-link {
 }
 /* Quiet controls until the card is hovered or focused (touch keeps them visible). */
 @media (hover: hover) {
-  .app-shell .lf-card .menu-trigger,
-  .app-shell .lf-card .lf-grip {
+  .app-shell .lf-card .menu-trigger {
     opacity: 0;
     transition: opacity 0.12s ease;
   }
   .app-shell .lf-card:hover .menu-trigger,
-  .app-shell .lf-card:hover .lf-grip,
-  .app-shell .lf-card:is(:focus-visible, :has(:focus-visible)) .menu-trigger,
-  .app-shell .lf-card:is(:focus-visible, :has(:focus-visible)) .lf-grip {
+  .app-shell .lf-card:is(:focus-visible, :has(:focus-visible)) .menu-trigger {
     opacity: 1;
   }
 }
@@ -419,23 +347,6 @@ button.app-nav-link {
 }
 .app-shell .btn-primary {
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), var(--shadow-sm);
-}
-
-/* ---------- phones ---------- */
-@media (max-width: 640px) {
-  :root .app-shell .lf-board {
-    padding-inline: 0.75rem;
-  }
-  :root .app-shell .lf-board-head {
-    inset-block-end: calc(4.75rem + env(safe-area-inset-bottom));
-    max-inline-size: calc(100% - 1.5rem);
-    overflow-x: auto;
-    flex-wrap: nowrap;
-    scrollbar-width: none;
-  }
-  :root .app-shell .lf-board-head > * {
-    flex-shrink: 0;
-  }
 }
 
 /* ---------- desktop icon rail: icons only, opens on hover / focus or when pinned by the arrow ---------- */

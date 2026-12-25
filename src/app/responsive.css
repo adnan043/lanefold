@@ -33,18 +33,13 @@
   overflow-wrap: anywhere;
 }
 
-/* Drag: panning stays possible on the grip and cards until a drag really starts. */
-:root .lf-grip {
-  touch-action: manipulation;
-}
-.lf-card,
-:root .lf-grip {
+/* Drag: panning stays possible on the cards until a drag really starts. */
+.lf-card {
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
 }
 .lf-card[data-dragging],
-.lf-lane[data-dragging] .lf-grip,
 .lf-lane[data-dragging] {
   touch-action: none;
 }
@@ -106,8 +101,8 @@
   :root .lane-menu .lm-section {
     min-inline-size: 0;
   }
-  /* The board toolbar (Filter, Share, Select, the view switcher): 44px boxes. */
-  :root .app-shell .lf-board-head :is(.button, .button-sm, .btn, .lf-view-btn) {
+  /* The board header (Filter, Share, the view switcher, the menu): 44px boxes. */
+  :root .app-shell .lf-bh :is(.button, .button-sm, .btn, .icon-btn, .lf-view-btn, .menu-trigger):not(.popover *):not(.lf-fp *) {
     min-inline-size: 44px;
     min-block-size: 44px;
   }
@@ -132,16 +127,9 @@
 
 /* ---------- Phones and tablets, browser-checked at 360, 390, 768 and 1024 px wide ---------- */
 
-/* Tablets and phones (the dock is shown): the board's floating toolbar sits above the dock instead of behind it,
-   the lanes stop above both, and the filter panel ends above the dock. */
+/* Tablets and phones (the dock is shown): the filter panel ends above the dock. (The board itself stops above the dock
+   in boards/trello.css.) */
 @media (max-width: 960px) {
-  :root .app-shell .lf-board-head {
-    inset-block-end: calc(4.75rem + env(safe-area-inset-bottom));
-    max-inline-size: calc(100% - 1.5rem);
-  }
-  :root .app-shell .lf-board {
-    padding-block-end: calc(8.5rem + env(safe-area-inset-bottom));
-  }
   :root .lf-fp {
     max-block-size: calc(100dvh - 17rem - env(safe-area-inset-bottom));
   }
@@ -156,25 +144,6 @@
   :root .app-shell .app-topbar {
     gap: 0.25rem;
     padding-inline: 0.5rem;
-  }
-
-  /* Board toolbar: icons only, so every action fits on one row (the words stay for screen readers). */
-  :root .app-shell .lf-board-head .lf-head-label {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  :root .app-shell .lf-board-head {
-    gap: 0.125rem;
-    padding: 0.25rem;
-  }
-  :root .app-shell .lf-board-head :is(.button, .lf-view-btn) {
-    min-inline-size: 44px;
-    justify-content: center;
-    padding-inline: 0.625rem;
   }
 
   /* My Day: the title gets the full row; priority and due date move under it. */

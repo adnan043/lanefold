@@ -225,20 +225,6 @@
   background: var(--surface);
   overflow: hidden;
 }
-.lf-board-head {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.25rem 0.5rem;
-  border-radius: var(--radius-sm);
-  /* The scrim: the header and lanes stay readable on any background colour. */
-  background: color-mix(in srgb, var(--card) 80%, transparent);
-  width: fit-content;
-  max-width: 100%;
-}
-.lf-board-head-spacer {
-  flex: 1;
-}
 .lf-lanes {
   flex: 1;
   min-height: 0;
@@ -358,14 +344,6 @@
   color: var(--muted);
   text-align: center;
 }
-.lf-grip {
-  cursor: grab;
-  touch-action: none;
-  color: var(--muted);
-}
-.lf-grip:active {
-  cursor: grabbing;
-}
 
 /* ---- cards ---- */
 .lf-card {
@@ -433,18 +411,14 @@
   stroke: var(--card, var(--bg));
   stroke-width: 2.5;
 }
-.lf-card .lf-grip,
 .lf-card .menu-trigger {
   opacity: 0;
 }
-.lf-card:hover .lf-grip,
 .lf-card:hover .menu-trigger,
-.lf-card:is(:focus-visible, :has(:focus-visible)) .lf-grip,
 .lf-card:is(:focus-visible, :has(:focus-visible)) .menu-trigger {
   opacity: 1;
 }
 @media (hover: none) {
-  .lf-card .lf-grip,
   .lf-card .menu-trigger {
     opacity: 1;
   }
