@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 
-import {barParts, filterToPerson, laneBreakdown, maxOpen, splitEstimate} from '../src/app/boards/views/workload-logic';
+import {filterToPerson, heatLevel, heatMax, shownLanes, splitEstimate} from '../src/app/boards/views/workload-logic';
 import {isBoardView} from '../src/app/boards/views/view-logic';
 import {shapeWorkload} from '../src/server/routes/board-workload';
 
@@ -9,17 +9,24 @@ const row = (user_id: number | null, lane_id: number, open: number, overdue = 0,
 describe('workload view logic', () => {
   it('is a known board view', () => expect(isBoardView('workload')).toBe(true));
 
-  it('bar segments are relative to the busiest row and never exceed it', () => {
-    expect(barParts({open: 4, overdue: 1}, 8)).toEqual({overduePct: 12.5, restPct: 37.5});
-    expect(barParts({open: 8, overdue: 8}, 8)).toEqual({overduePct: 100, restPct: 0});
-    expect(barParts({open: 2, overdue: 5}, 4)).toEqual({overduePct: 50, restPct: 0}); // overdue is clamped to open
-    expect(barParts({open: 0, overdue: 0}, 4)).toEqual({overduePct: 0, restPct: 0});
-    expect(barParts({open: 3, overdue: 0}, 0)).toEqual({overduePct: 0, restPct: 0});
+  const t = (open: number, lanes: {laneId: number; count: number}[] = []) => ({open, overdue: 0, dueSoon: 0, estimateMinutes: 0, lanes});
+
+  it('the heat map\'s fullest cell counts people and the unassigned row, and is at least 1', () => {
+    expect(heatMax({people: [], unassigned: null})).toBe(1);
+    expect(heatMax({people: [{id: 1, name: 'A', ...t(5, [{laneId: 1, count: 2}, {laneId: 2, count: 3}])}], unassigned: t(7, [{laneId: 1, count: 7}])})).toBe(7);
   });
 
-  it('the maximum counts people and the unassigned row, and is at least 1', () => {
-    expect(maxOpen({people: [], unassigned: null})).toBe(1);
-    expect(maxOpen({people: [{id: 1, name: 'A', open: 3, overdue: 0, dueSoon: 0, estimateMinutes: 0, lanes: []}], unassigned: {open: 7, overdue: 0, dueSoon: 0, estimateMinutes: 0, lanes: []}})).toBe(7);
+  it('shades a cell in four even steps of the fullest cell, and none for zero', () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 8].map(n => heatLevel(n, 8))).toEqual([0, 1, 1, 2, 2, 3, 3, 4, 4]);
+    expect(heatLevel(1, 100)).toBe(1); // a single card is never invisible
+    expect(heatLevel(3, 0)).toBe(0);
+  });
+
+  it('gives a column only to lists with open cards, in board order', () => {
+    const lanes = [{id: 1, name: 'To do'}, {id: 2, name: 'Doing'}, {id: 3, name: 'Done'}];
+    const people = [{id: 1, name: 'A', ...t(2, [{laneId: 2, count: 2}, {laneId: 3, count: 0}])}];
+    expect(shownLanes({lanes, people, unassigned: t(1, [{laneId: 1, count: 1}])}).map(l => l.id)).toEqual([1, 2]);
+    expect(shownLanes({lanes, people: [], unassigned: null})).toEqual([]);
   });
 
   it('splits estimates into hours and minutes', () => {
@@ -27,14 +34,6 @@ describe('workload view logic', () => {
     expect(splitEstimate(90)).toEqual({hours: 1, minutes: 30});
     expect(splitEstimate(125.4)).toEqual({hours: 2, minutes: 5});
     expect(splitEstimate(-5)).toEqual({hours: 0, minutes: 0});
-  });
-
-  it('lists a row\'s lanes in board order and skips lanes that are gone or empty', () => {
-    const lanes = [{id: 1, name: 'To do'}, {id: 2, name: 'Doing'}, {id: 3, name: 'Done'}];
-    expect(laneBreakdown({lanes: [{laneId: 2, count: 2}, {laneId: 1, count: 3}, {laneId: 99, count: 1}]}, lanes)).toEqual([
-      {laneId: 1, name: 'To do', count: 3},
-      {laneId: 2, name: 'Doing', count: 2},
-    ]);
   });
 
   it('filtering to a person keeps the other criteria and replaces the members', () => {

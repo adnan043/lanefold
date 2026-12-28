@@ -5,28 +5,29 @@ export type WorkloadTotals = {open: number; overdue: number; dueSoon: number; es
 export type WorkloadPerson = WorkloadTotals & {id: number; name: string};
 export type WorkloadData = {lanes: WorkloadLane[]; people: WorkloadPerson[]; unassigned: WorkloadTotals | null; truncated: boolean};
 
-/** The bar's two segments as percentages of the busiest row: overdue first, then the rest of the open cards. */
-export function barParts(row: Pick<WorkloadTotals, 'open' | 'overdue'>, maxOpen: number): {overduePct: number; restPct: number} {
-  if (maxOpen <= 0 || row.open <= 0) return {overduePct: 0, restPct: 0};
-  const overdue = Math.min(row.overdue, row.open);
-  const unit = 100 / maxOpen;
-  return {overduePct: overdue * unit, restPct: (row.open - overdue) * unit};
+/** The rows of the heat map: the people, then the unassigned row when there is one. */
+const rowsOf = (data: Pick<WorkloadData, 'people' | 'unassigned'>): WorkloadTotals[] => [...data.people, ...(data.unassigned ? [data.unassigned] : [])];
+
+/** The fullest cell (one person, one list) of the heat map: at least 1, so an empty board never divides by zero. */
+export const heatMax = (data: Pick<WorkloadData, 'people' | 'unassigned'>): number =>
+  Math.max(1, ...rowsOf(data).flatMap(r => r.lanes.map(l => l.count)));
+
+/** A cell's shade: 0 for none, then 1 to 4 in even steps of the fullest cell. */
+export function heatLevel(count: number, max: number): 0 | 1 | 2 | 3 | 4 {
+  if (count <= 0 || max <= 0) return 0;
+  return Math.min(4, Math.max(1, Math.ceil((count / max) * 4))) as 1 | 2 | 3 | 4;
 }
 
-/** The busiest row's open count (at least 1, so an empty board never divides by zero). */
-export const maxOpen = (data: Pick<WorkloadData, 'people' | 'unassigned'>): number =>
-  Math.max(1, ...data.people.map(p => p.open), data.unassigned?.open ?? 0);
+/** The lists that get a column: those where someone (or nobody) has an open card, in the board's list order. */
+export function shownLanes(data: Pick<WorkloadData, 'lanes' | 'people' | 'unassigned'>): WorkloadLane[] {
+  const used = new Set(rowsOf(data).flatMap(r => r.lanes.filter(l => l.count > 0).map(l => l.laneId)));
+  return data.lanes.filter(l => used.has(l.id));
+}
 
 /** Estimate as whole hours and leftover minutes (the view formats them with its own words). */
 export function splitEstimate(minutes: number): {hours: number; minutes: number} {
   const m = Math.max(0, Math.round(minutes));
   return {hours: Math.floor(m / 60), minutes: m % 60};
-}
-
-/** "To do 3 · Doing 2": the row's open cards per lane in the board's lane order (lanes that are gone are skipped). */
-export function laneBreakdown(row: Pick<WorkloadTotals, 'lanes'>, lanes: WorkloadLane[]): {laneId: number; name: string; count: number}[] {
-  const counts = new Map(row.lanes.map(l => [l.laneId, l.count]));
-  return lanes.flatMap(l => (counts.get(l.id) ? [{laneId: l.id, name: l.name, count: counts.get(l.id)!}] : []));
 }
 
 /** Filtering the board to one person keeps the other criteria and replaces the member choice. */
