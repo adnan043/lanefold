@@ -267,6 +267,37 @@ export function useBoardActions(boardId: number) {
         });
     };
 
+    /**
+     * Start / due day (and a due time moved with its day) from the Timeline: shown at once, saved through
+     * PATCH /cards/:id/details (write access and the date order are checked there), put back with a message on
+     * failure. The Undoable sends the card's old dates back.
+     */
+    type Dates = {startDate?: string | null; dueDate?: string | null; dueAt?: string | null};
+    const setDates = (cardId: number, patch: Dates): Undoable => {
+      const data = get();
+      const at = data && findCard(data.lanes, cardId);
+      if (!data || !at || isTemp(cardId) || !Object.keys(patch).length) return null;
+      const before = data.lanes.find(l => l.id === at.laneId)!.cards[at.index]!;
+      const old: Dates = {startDate: before.startDate ?? null, dueDate: before.dueDate, dueAt: before.dueAt ?? null};
+      const after: Dates = {...old, ...patch};
+      const token = {};
+      const save = (body: Dates, undoing: boolean) => {
+        setLanes(lanes => patchCard(lanes, cardId, body));
+        tracked(() => call<{card: CardT}>('PATCH', `/cards/${cardId}/details`, body))
+          .then(res => {
+            setLanes(lanes => patchCard(lanes, cardId, {startDate: res.card.startDate ?? null, dueDate: res.card.dueDate, dueAt: res.card.dueAt ?? null}));
+            void queryClient.invalidateQueries({queryKey: ['card', cardId]});
+          })
+          .catch(error => {
+            if (!undoing) setFailedToken(token);
+            setLanes(lanes => patchCard(lanes, cardId, undoing ? after : old));
+            rollback(error, undefined);
+          });
+      };
+      save(patch, false);
+      return {token, run: () => save(old, true)};
+    };
+
     /** The lane shows at once (negative id), then the saved one replaces it; a failure removes it and offers "Retry". */
     const addLane = async (name: string): Promise<void> => {
       const id = --tempId.current;
@@ -458,7 +489,7 @@ export function useBoardActions(boardId: number) {
       return res.cardId;
     };
 
-    return {moveCard, moveCardToBoard, copyCardToBoard, moveCardAfter, moveLane, addCards, archiveCard, updateCard, addLane, updateLane, archiveLane, lanes, copyLane, moveLaneCards, archiveLaneCards, bulkCards, undoBulk, sortLane, setLanePrefs, loadLane, updateBoard, uploadBackground, removeBackground, toggleStar};
+    return {moveCard, moveCardToBoard, copyCardToBoard, moveCardAfter, moveLane, addCards, archiveCard, updateCard, setDates, addLane, updateLane, archiveLane, lanes, copyLane, moveLaneCards, archiveLaneCards, bulkCards, undoBulk, sortLane, setLanePrefs, loadLane, updateBoard, uploadBackground, removeBackground, toggleStar};
   }, [get, set, setLanes, rollback, rollbackWithRetry, boardId, queryClient, key, navigate, toast, errorMessage]);
   return useMemo(() => ({...api, failure, clearFailure, failedToken, failedLanes}), [api, failure, clearFailure, failedToken, failedLanes]);
 }
