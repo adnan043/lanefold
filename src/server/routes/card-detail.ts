@@ -17,6 +17,7 @@ import {HEX_RE, idOf, intField, invalid, likeEscape, objectOf, queryText, stored
 import {afterResponse, notifyAfterResponse, type WithExecutionCtx} from '../after-response';
 import {cardWithAccess, workspaceReadOnly} from '../board-access-via';
 import {CARD_ESTIMATE} from '../../lib/rules';
+import {type CoverColor, isCoverColor} from '../../lib/card-cover';
 import {FILE_CEILING_BYTES, FILE_CEILING_LABEL} from '../../lib/file-limits';
 import {WRITE_TX} from './boards';
 import {lockNamed} from '../soft-limit';
@@ -144,6 +145,8 @@ const cardCols = {
   attachmentCount: true,
   archivedAt: true,
   updatedRev: true,
+  coverColor: true,
+  coverFull: true,
 } as const;
 type CardRow = Prisma.CardGetPayload<{select: typeof cardCols}>;
 const dayOf = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
@@ -166,6 +169,8 @@ const summary = (r: CardRow) => ({
   attachmentCount: r.attachmentCount,
   archived: r.archivedAt !== null,
   rev: String(r.updatedRev),
+  coverColor: r.coverColor,
+  coverFull: r.coverFull,
 });
 
 /** Stamp the card (rev, counters), write the activity row, return the fresh summary. Call LAST in the transaction. */
@@ -528,10 +533,29 @@ const renameBody = body(v => {
   return t.ok ? {ok: true, value: {name: t.value.replace(/[\\/"\u0000-\u001f\u007f]/g, '_')}} : errAt('name', t.error);
 });
 
+/**
+ * The card's cover, exactly one of: `{attachmentId}` an image on the card, `{color, full?}` a colour cover
+ * (src/lib/card-cover.ts), or `{attachmentId: null}` / `{color: null}` no cover. One cover at a time
+ * (docs/product/features/card-covers-aging.md).
+ */
+type CoverInput = {kind: 'none'} | {kind: 'image'; attachmentId: number} | {kind: 'color'; color: CoverColor; full: boolean};
 const coverBody = body(v => {
-  if (v.attachmentId === null) return {ok: true, value: {attachmentId: null as number | null}};
-  const id = typeof v.attachmentId === 'number' && Number.isSafeInteger(v.attachmentId) && v.attachmentId > 0 ? v.attachmentId : null;
-  return id ? {ok: true, value: {attachmentId: id as number | null}} : errAt('attachmentId', {code: 'invalid', message: 'Pick an image attachment.'});
+  const hasImage = v.attachmentId !== undefined;
+  const hasColor = v.color !== undefined;
+  if (hasImage === hasColor) return errAt('color', {code: 'invalid', message: 'Pick one cover: a colour or an image.'});
+  if (hasImage) {
+    if (v.full !== undefined) return errAt('full', {code: 'invalid', message: 'Only a colour cover can fill the card.'});
+    if (v.attachmentId === null) return {ok: true, value: {kind: 'none'} as CoverInput};
+    const id = typeof v.attachmentId === 'number' && Number.isSafeInteger(v.attachmentId) && v.attachmentId > 0 && v.attachmentId <= 2_147_483_647 ? v.attachmentId : null;
+    return id ? {ok: true, value: {kind: 'image', attachmentId: id} as CoverInput} : errAt('attachmentId', {code: 'invalid', message: 'Pick an image attachment.'});
+  }
+  if (v.color === null) {
+    if (v.full !== undefined) return errAt('full', {code: 'invalid', message: 'Only a colour cover can fill the card.'});
+    return {ok: true, value: {kind: 'none'} as CoverInput};
+  }
+  if (!isCoverColor(v.color)) return errAt('color', {code: 'invalid', message: 'Pick a colour from the list.'});
+  if (v.full !== undefined && typeof v.full !== 'boolean') return errAt('full', {code: 'invalid', message: 'Choose on or off.'});
+  return {ok: true, value: {kind: 'color', color: v.color, full: v.full === true} as CoverInput};
 });
 
 const pageQuery = validator('query', value => ({
@@ -1401,7 +1425,8 @@ export const cardDetailRoutes = new Hono()
         // Like Trello: the first image on a card becomes its cover (one conditional UPDATE, so two uploads never race).
         let coverAttachmentId: number | null = null;
         if (IMAGE_COVER_TYPES.has(row.contentType.split(';')[0]!.trim())) {
-          const covered = await tx.card.updateMany({where: {id: ctx.cardId, workspaceId: ctx.workspaceId, coverFileId: null}, data: {coverFileId: row.fileId}});
+          // Only a card with no cover at all takes its first image as the cover: a colour cover stays (one cover at a time).
+          const covered = await tx.card.updateMany({where: {id: ctx.cardId, workspaceId: ctx.workspaceId, coverFileId: null, coverColor: null}, data: {coverFileId: row.fileId}});
           if (covered.count > 0) coverAttachmentId = row.id;
         }
         const saved = await tx.attachment.findFirst({where: {id: row.id, workspaceId: ctx.workspaceId}, select: attachmentCols});
@@ -1491,19 +1516,24 @@ export const cardDetailRoutes = new Hono()
     const userId = c.var.viewer.id!;
     const ctx = await cardCtx(db, userId, idOf(c.req.param('id')), 'write');
     if (refused(ctx)) return send(c, ctx);
-    const {attachmentId} = c.req.valid('json') as {attachmentId: number | null};
+    const input = c.req.valid('json') as CoverInput;
+    const attachmentId = input.kind === 'image' ? input.attachmentId : null;
     const out = await atomically(db, async tx => {
       let fileId: string | null = null;
-      if (attachmentId !== null) {
+      if (input.kind === 'image') {
         const file = await tx.attachment.findFirst({
-          where: {id: attachmentId, workspaceId: ctx.workspaceId, cardId: ctx.cardId, ready: true, fileId: {not: null}},
+          where: {id: input.attachmentId, workspaceId: ctx.workspaceId, cardId: ctx.cardId, ready: true, fileId: {not: null}},
           select: {fileId: true, contentType: true},
         });
         if (!file || !IMAGE_COVER_TYPES.has(file.contentType)) return 'image' as const;
         fileId = file.fileId;
       }
       const rev = await bumpRev(tx, ctx.boardId, ctx.workspaceId);
-      return finish(tx, ctx, userId, rev, 'card.cover', {attachmentId}, {coverFileId: fileId});
+      // One cover at a time: an image clears the colour, a colour clears the image, "none" clears both.
+      const color = input.kind === 'color' ? input.color : null;
+      const full = input.kind === 'color' && input.full;
+      const meta = input.kind === 'color' ? {color, full} : {attachmentId};
+      return finish(tx, ctx, userId, rev, 'card.cover', meta, {coverFileId: fileId, coverColor: color, coverFull: full});
     });
     if (out === 'image') return invalid(c, {attachmentId: {code: 'invalid', message: 'Pick an image attachment.'}});
     return out ? c.json({...out, coverAttachmentId: attachmentId}) : notFound(c, 'card');

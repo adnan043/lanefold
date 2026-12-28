@@ -92,6 +92,9 @@ const cardCols = {
   attachmentCount: true,
   archivedAt: true,
   updatedRev: true,
+  coverColor: true,
+  coverFull: true,
+  laneEnteredAt: true,
 } as const;
 
 type CardRow = {
@@ -113,6 +116,10 @@ type CardRow = {
   attachmentCount: number;
   archivedAt?: Date | null;
   updatedRev?: bigint;
+  /** Colour cover (src/lib/card-cover.ts) and its size; when the card came into its list (card aging). */
+  coverColor?: string | null;
+  coverFull?: boolean;
+  laneEnteredAt?: Date;
 };
 
 const dayOf = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
@@ -136,6 +143,9 @@ function cardShape(r: CardRow) {
     attachmentCount: r.attachmentCount,
     archived: r.archivedAt != null,
     rev: r.updatedRev === undefined ? undefined : String(r.updatedRev),
+    coverColor: r.coverColor === undefined ? undefined : r.coverColor,
+    coverFull: r.coverFull,
+    laneEnteredAt: r.laneEnteredAt?.toISOString(),
   };
 }
 
@@ -143,10 +153,11 @@ function cardShape(r: CardRow) {
 async function cardsAfter(db: PrismaClient, workspaceId: number, laneId: number, cursor: {position: string; id: number}) {
   const rows = await db.$queryRaw<
     {id: number; number: number | null; lane_id: number; title: string; position: string; priority: string; start_date: Date | null; due_date: Date | null; due_at: Date | null; created_at: Date; completed_at: Date | null;
-     checklist_total: number; checklist_done: number; comment_count: number; attachment_count: number; archived_at: Date | null; updated_rev: bigint}[]
+     checklist_total: number; checklist_done: number; comment_count: number; attachment_count: number; archived_at: Date | null; updated_rev: bigint;
+     cover_color: string | null; cover_full: boolean; lane_entered_at: Date}[]
   >`
     SELECT id, number, lane_id, title, position, priority, start_date, due_date, due_at, created_at, completed_at, checklist_total, checklist_done,
-           comment_count, attachment_count, archived_at, updated_rev
+           comment_count, attachment_count, archived_at, updated_rev, cover_color, cover_full, lane_entered_at
     FROM cards
     WHERE workspace_id = ${workspaceId} AND lane_id = ${laneId} AND archived_at IS NULL
       AND (position, id) > (${cursor.position}::text COLLATE "C", ${cursor.id}::int)
@@ -156,6 +167,7 @@ async function cardsAfter(db: PrismaClient, workspaceId: number, laneId: number,
     id: r.id, number: r.number, laneId: r.lane_id, title: r.title, position: r.position, priority: r.priority, startDate: r.start_date, dueDate: r.due_date, dueAt: r.due_at, createdAt: r.created_at,
     completedAt: r.completed_at, checklistTotal: r.checklist_total, checklistDone: r.checklist_done,
     commentCount: r.comment_count, attachmentCount: r.attachment_count, archivedAt: r.archived_at, updatedRev: r.updated_rev,
+    coverColor: r.cover_color, coverFull: r.cover_full, laneEnteredAt: r.lane_entered_at,
   }));
 }
 
@@ -247,6 +259,8 @@ type NewBoard = {
   bgPattern?: string;
   /** Edit only: show card numbers on the board's cards. */
   cardNumbers?: boolean;
+  /** Edit only: card aging (cards that sit in one list fade). */
+  cardAging?: boolean;
   lanes: string[];
 };
 
@@ -288,6 +302,10 @@ function boardBody(partial: boolean) {
     if (partial && v.cardNumbers !== undefined) {
       if (typeof v.cardNumbers === 'boolean') out.cardNumbers = v.cardNumbers;
       else errors.cardNumbers = {code: 'invalid', message: 'Choose on or off.'};
+    }
+    if (partial && v.cardAging !== undefined) {
+      if (typeof v.cardAging === 'boolean') out.cardAging = v.cardAging;
+      else errors.cardAging = {code: 'invalid', message: 'Choose on or off.'};
     }
     if (partial && v.archived !== undefined) {
       if (typeof v.archived === 'boolean') out.archived = v.archived;
@@ -821,15 +839,15 @@ export const boardRoutes = new Hono()
     const cards = lanes.length
       ? await db.$queryRaw<
           {id: number; number: number | null; lane_id: number; title: string; position: string; priority: string; start_date: Date | null; due_date: Date | null; due_at: Date | null; created_at: Date; completed_at: Date | null;
-           checklist_total: number; checklist_done: number; comment_count: number; attachment_count: number}[]
+           checklist_total: number; checklist_done: number; comment_count: number; attachment_count: number; cover_color: string | null; cover_full: boolean; lane_entered_at: Date}[]
         >`
           SELECT id, number, lane_id, title, position, priority, start_date, due_date, due_at, created_at, completed_at, checklist_total, checklist_done,
-                 comment_count, attachment_count
+                 comment_count, attachment_count, cover_color, cover_full, lane_entered_at
           FROM (
             ${Prisma.join(
               lanes.map(
                 (l, i) => Prisma.sql`(SELECT ${i}::int AS ord, id, number, lane_id, title, position, priority, start_date, due_date, due_at, created_at, completed_at, checklist_total, checklist_done,
-                      comment_count, attachment_count
+                      comment_count, attachment_count, cover_color, cover_full, lane_entered_at
                     FROM cards
                     WHERE workspace_id = ${workspaceId} AND board_id = ${ctx.boardId} AND lane_id = ${l.id} AND archived_at IS NULL
                     ORDER BY position COLLATE "C", id
@@ -864,6 +882,9 @@ export const boardRoutes = new Hono()
           checklistDone: r.checklist_done,
           commentCount: r.comment_count,
           attachmentCount: r.attachment_count,
+          coverColor: r.cover_color,
+          coverFull: r.cover_full,
+          laneEnteredAt: r.lane_entered_at,
         })
       );
       byLane.set(r.lane_id, list);
@@ -884,6 +905,7 @@ export const boardRoutes = new Hono()
         bgPattern: access.bgPattern,
         bgImage: bgImageUrl(ctx.boardId, access.bgFileId),
         cardNumbers: access.cardNumbers,
+        cardAging: access.cardAging,
         archived: access.archived,
         rev: String(access.rev),
         starred: star !== null,
@@ -1000,6 +1022,7 @@ export const boardRoutes = new Hono()
         bgPattern: board.bgPattern,
         bgImage: bgImageUrl(ctx.boardId, board.bgFileId),
         cardNumbers: board.cardNumbers,
+        cardAging: board.cardAging,
         role: ctx.access.boardRole,
         canWrite: ctx.access.canWrite,
         canAdmin: ctx.access.canAdmin,

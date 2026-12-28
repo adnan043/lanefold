@@ -223,7 +223,7 @@ export const cardMoveBoardRoutes = new Hono()
     const [target, src] = await Promise.all([targetFor(db, userId, ctx.workspaceId, boardId, laneId), db.card.findFirst({
       where: {id: ctx.cardId, boardId: ctx.boardId, workspaceId, archivedAt: null},
       select: {
-        title: true, descriptionMd: true, priority: true, estimateMinutes: true, startDate: true, dueDate: true,
+        title: true, descriptionMd: true, priority: true, estimateMinutes: true, startDate: true, dueDate: true, coverColor: true, coverFull: true,
         labels: {select: {label: {select: {name: true}}}, take: 50},
         members: {select: {userId: true}, take: 50},
         checklists: {orderBy: [{position: 'asc'}, {id: 'asc'}], take: 20, select: {title: true, position: true, items: {orderBy: [{position: 'asc'}, {id: 'asc'}], take: 100, select: {text: true, position: true}}}},
@@ -240,7 +240,7 @@ export const cardMoveBoardRoutes = new Hono()
 const stale = (c: {json: (b: unknown, s: 409) => Response}) => c.json(problem('stale', 'That changed while you were working. Reloading the board.'), 409);
 
 type CopySource = {
-  title: string; descriptionMd: string; priority: string; estimateMinutes: number | null; startDate: Date | null; dueDate: Date | null;
+  title: string; descriptionMd: string; priority: string; estimateMinutes: number | null; startDate: Date | null; dueDate: Date | null; coverColor: string | null; coverFull: boolean;
   labels: {label: {name: string}}[]; members: {userId: number}[];
   checklists: {title: string; position: string; items: {text: string; position: string}[]}[];
 };
@@ -281,6 +281,7 @@ async function copyInto(tx: Tx, a: {workspaceId: number; userId: number; sourceC
       number,
       boardId: target.boardId, laneId: target.laneId, workspaceId, title,
       descriptionMd: src.descriptionMd, priority: src.priority, estimateMinutes: src.estimateMinutes, startDate: src.startDate, dueDate: src.dueDate,
+      coverColor: src.coverColor, coverFull: src.coverFull,
       position: generateKeyBetween(last?.position ?? null, null),
       checklistTotal: items, checklistDone: 0, updatedRev: rev, createdBy: userId,
     },
