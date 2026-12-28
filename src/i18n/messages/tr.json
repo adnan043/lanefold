@@ -1861,5 +1861,8 @@
   "bx.archive.undone": "Yeniden arşivlendi.",
   "bx.list.newHeading": "Yeni pano başlat",
   "bx.list.newHint": "Her biri listeleri hazır yeni bir pano açar.",
-  "bx.list.archivedNone": "Yok"
+  "bx.list.archivedNone": "Yok",
+  "boards.menuFor": "{name} için işlemler",
+  "boards.copyLink": "Bağlantıyı kopyala",
+  "boards.linkCopyFailed": "Tarayıcı kopyalamayı engelledi. Panoyu açıp adresini kopyalayın."
 }

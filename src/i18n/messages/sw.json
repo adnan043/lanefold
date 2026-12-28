@@ -1861,5 +1861,8 @@
   "bx.archive.undone": "Imehifadhiwa tena.",
   "bx.list.newHeading": "Anzisha ubao mpya",
   "bx.list.newHint": "Kila moja hufungua ubao mpya wenye orodha tayari.",
-  "bx.list.archivedNone": "Hakuna"
+  "bx.list.archivedNone": "Hakuna",
+  "boards.menuFor": "Vitendo vya {name}",
+  "boards.copyLink": "Nakili kiungo",
+  "boards.linkCopyFailed": "Kivinjari kimezuia kunakili. Fungua ubao kisha nakili anwani yake."
 }

@@ -1861,5 +1861,8 @@
   "bx.archive.undone": "دوبارہ آرکائیو ہو گیا۔",
   "bx.list.newHeading": "نیا بورڈ شروع کریں",
   "bx.list.newHint": "ہر ایک تیار فہرستوں کے ساتھ ایک نیا بورڈ کھولتا ہے۔",
-  "bx.list.archivedNone": "کوئی نہیں"
+  "bx.list.archivedNone": "کوئی نہیں",
+  "boards.menuFor": "{name} کے اقدامات",
+  "boards.copyLink": "لنک کاپی کریں",
+  "boards.linkCopyFailed": "براؤزر نے کاپی روک دی۔ بورڈ کھولیں اور اس کا پتا کاپی کریں۔"
 }

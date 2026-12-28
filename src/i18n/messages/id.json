@@ -1848,5 +1848,8 @@
   "bx.archive.undone": "Diarsipkan lagi.",
   "bx.list.newHeading": "Mulai papan baru",
   "bx.list.newHint": "Masing-masing membuka papan baru dengan daftar yang sudah siap.",
-  "bx.list.archivedNone": "Tidak ada"
+  "bx.list.archivedNone": "Tidak ada",
+  "boards.menuFor": "Tindakan untuk {name}",
+  "boards.copyLink": "Salin tautan",
+  "boards.linkCopyFailed": "Browser memblokir penyalinan. Buka papan lalu salin alamatnya."
 }

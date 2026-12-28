@@ -1861,5 +1861,8 @@
   "bx.archive.undone": "Archived again.",
   "bx.list.newHeading": "Start a new board",
   "bx.list.newHint": "Each one opens a new board with its lists ready.",
-  "bx.list.archivedNone": "None"
+  "bx.list.archivedNone": "None",
+  "boards.menuFor": "Actions for {name}",
+  "boards.copyLink": "Copy link",
+  "boards.linkCopyFailed": "Copying was blocked by the browser. Open the board and copy its address instead."
 }

@@ -1913,5 +1913,8 @@
   "bx.archive.undone": "أُرشفت مجددًا.",
   "bx.list.newHeading": "ابدأ لوحة جديدة",
   "bx.list.newHint": "كل قالب يفتح لوحة جديدة بقوائم جاهزة.",
-  "bx.list.archivedNone": "لا شيء"
+  "bx.list.archivedNone": "لا شيء",
+  "boards.menuFor": "إجراءات {name}",
+  "boards.copyLink": "نسخ الرابط",
+  "boards.linkCopyFailed": "منع المتصفح النسخ. افتح اللوحة وانسخ عنوانها."
 }

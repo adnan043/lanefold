@@ -1874,5 +1874,8 @@
   "bx.archive.undone": "Archivée à nouveau.",
   "bx.list.newHeading": "Commencer un nouveau tableau",
   "bx.list.newHint": "Chacun ouvre un nouveau tableau avec ses listes prêtes.",
-  "bx.list.archivedNone": "Aucun"
+  "bx.list.archivedNone": "Aucun",
+  "boards.menuFor": "Actions pour {name}",
+  "boards.copyLink": "Copier le lien",
+  "boards.linkCopyFailed": "Le navigateur a bloqué la copie. Ouvrez le tableau et copiez son adresse."
 }

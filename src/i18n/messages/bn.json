@@ -1861,5 +1861,8 @@
   "bx.archive.undone": "আবার আর্কাইভ করা হয়েছে।",
   "bx.list.newHeading": "নতুন বোর্ড শুরু করুন",
   "bx.list.newHint": "প্রতিটি তৈরি তালিকাসহ একটি নতুন বোর্ড খোলে।",
-  "bx.list.archivedNone": "কিছু নেই"
+  "bx.list.archivedNone": "কিছু নেই",
+  "boards.menuFor": "{name}-এর জন্য কাজ",
+  "boards.copyLink": "লিংক কপি করুন",
+  "boards.linkCopyFailed": "ব্রাউজার কপি করা আটকে দিয়েছে। বোর্ডটি খুলে তার ঠিকানা কপি করুন।"
 }

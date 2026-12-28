@@ -1861,5 +1861,8 @@
   "bx.archive.undone": "Wieder archiviert.",
   "bx.list.newHeading": "Neues Board starten",
   "bx.list.newHint": "Jede Vorlage öffnet ein neues Board mit fertigen Listen.",
-  "bx.list.archivedNone": "Keine"
+  "bx.list.archivedNone": "Keine",
+  "boards.menuFor": "Aktionen für {name}",
+  "boards.copyLink": "Link kopieren",
+  "boards.linkCopyFailed": "Der Browser hat das Kopieren blockiert. Öffne das Board und kopiere seine Adresse."
 }

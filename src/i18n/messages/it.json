@@ -1874,5 +1874,8 @@
   "bx.archive.undone": "Archiviata di nuovo.",
   "bx.list.newHeading": "Inizia una nuova bacheca",
   "bx.list.newHint": "Ognuna apre una nuova bacheca con le liste già pronte.",
-  "bx.list.archivedNone": "Nessuna"
+  "bx.list.archivedNone": "Nessuna",
+  "boards.menuFor": "Azioni per {name}",
+  "boards.copyLink": "Copia link",
+  "boards.linkCopyFailed": "Il browser ha bloccato la copia. Apri la bacheca e copia il suo indirizzo."
 }

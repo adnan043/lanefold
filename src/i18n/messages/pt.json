@@ -1874,5 +1874,8 @@
   "bx.archive.undone": "Arquivado de novo.",
   "bx.list.newHeading": "Começar um novo quadro",
   "bx.list.newHint": "Cada um abre um novo quadro com as listas prontas.",
-  "bx.list.archivedNone": "Nenhum"
+  "bx.list.archivedNone": "Nenhum",
+  "boards.menuFor": "Ações para {name}",
+  "boards.copyLink": "Copiar link",
+  "boards.linkCopyFailed": "O navegador bloqueou a cópia. Abra o quadro e copie o endereço."
 }

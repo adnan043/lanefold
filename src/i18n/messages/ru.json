@@ -1887,5 +1887,8 @@
   "bx.archive.undone": "Снова в архиве.",
   "bx.list.newHeading": "Начать новую доску",
   "bx.list.newHint": "Каждый шаблон открывает новую доску с готовыми списками.",
-  "bx.list.archivedNone": "Нет"
+  "bx.list.archivedNone": "Нет",
+  "boards.menuFor": "Действия для {name}",
+  "boards.copyLink": "Копировать ссылку",
+  "boards.linkCopyFailed": "Браузер запретил копирование. Откройте доску и скопируйте её адрес."
 }

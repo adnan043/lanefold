@@ -1848,5 +1848,8 @@
   "bx.archive.undone": "เก็บถาวรอีกครั้งแล้ว",
   "bx.list.newHeading": "เริ่มบอร์ดใหม่",
   "bx.list.newHint": "แต่ละแบบจะเปิดบอร์ดใหม่พร้อมรายการที่เตรียมไว้",
-  "bx.list.archivedNone": "ไม่มี"
+  "bx.list.archivedNone": "ไม่มี",
+  "boards.menuFor": "การทำงานสำหรับ {name}",
+  "boards.copyLink": "คัดลอกลิงก์",
+  "boards.linkCopyFailed": "เบราว์เซอร์บล็อกการคัดลอก เปิดบอร์ดแล้วคัดลอกที่อยู่แทน"
 }

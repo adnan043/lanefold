@@ -1861,5 +1861,8 @@
   "bx.archive.undone": "फिर से संग्रहीत किया गया।",
   "bx.list.newHeading": "नया बोर्ड शुरू करें",
   "bx.list.newHint": "हर एक तैयार सूचियों के साथ नया बोर्ड खोलता है।",
-  "bx.list.archivedNone": "कोई नहीं"
+  "bx.list.archivedNone": "कोई नहीं",
+  "boards.menuFor": "{name} के लिए कार्य",
+  "boards.copyLink": "लिंक कॉपी करें",
+  "boards.linkCopyFailed": "ब्राउज़र ने कॉपी करना रोक दिया। बोर्ड खोलें और उसका पता कॉपी करें।"
 }

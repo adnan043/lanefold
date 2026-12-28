@@ -1848,5 +1848,8 @@
   "bx.archive.undone": "再びアーカイブしました。",
   "bx.list.newHeading": "新しいボードを始める",
   "bx.list.newHint": "それぞれリストが用意された新しいボードを開きます。",
-  "bx.list.archivedNone": "なし"
+  "bx.list.archivedNone": "なし",
+  "boards.menuFor": "{name} の操作",
+  "boards.copyLink": "リンクをコピー",
+  "boards.linkCopyFailed": "ブラウザーがコピーをブロックしました。ボードを開いてアドレスをコピーしてください。"
 }

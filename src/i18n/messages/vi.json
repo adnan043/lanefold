@@ -1848,5 +1848,8 @@
   "bx.archive.undone": "Đã lưu trữ lại.",
   "bx.list.newHeading": "Bắt đầu bảng mới",
   "bx.list.newHint": "Mỗi mẫu mở một bảng mới với các danh sách sẵn sàng.",
-  "bx.list.archivedNone": "Không có"
+  "bx.list.archivedNone": "Không có",
+  "boards.menuFor": "Thao tác cho {name}",
+  "boards.copyLink": "Sao chép liên kết",
+  "boards.linkCopyFailed": "Trình duyệt đã chặn sao chép. Hãy mở bảng và sao chép địa chỉ của nó."
 }

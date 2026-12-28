@@ -1848,5 +1848,8 @@
   "bx.archive.undone": "已再次归档。",
   "bx.list.newHeading": "新建看板",
   "bx.list.newHint": "每个模板都会打开一个列表已就绪的新看板。",
-  "bx.list.archivedNone": "无"
+  "bx.list.archivedNone": "无",
+  "boards.menuFor": "{name} 的操作",
+  "boards.copyLink": "复制链接",
+  "boards.linkCopyFailed": "浏览器阻止了复制。请打开看板并复制其地址。"
 }
