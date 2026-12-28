@@ -1940,5 +1940,20 @@
   "ba.board.removed": "{name} นำ {person} ออกจากบอร์ดนี้",
   "ba.board.joined": "{name} เข้าร่วมบอร์ดนี้",
   "ba.board.left": "{name} ออกจากบอร์ดนี้",
-  "ba.other": "{name} เปลี่ยนแปลงบางอย่าง"
+  "ba.other": "{name} เปลี่ยนแปลงบางอย่าง",
+  "sw.groupBy": "จัดกลุ่มตาม",
+  "sw.groupedBy": "กลุ่ม: {value}",
+  "sw.by.none": "ไม่จัดกลุ่ม",
+  "sw.by.assignee": "ผู้รับผิดชอบ",
+  "sw.by.label": "ป้ายกำกับ",
+  "sw.by.priority": "ลำดับความสำคัญ",
+  "sw.hideEmpty": "ซ่อนแถวว่าง",
+  "sw.showEmpty": "แสดงแถวว่าง",
+  "sw.noOne": "ยังไม่ได้มอบหมาย",
+  "sw.noLabel": "ไม่มีป้ายกำกับ",
+  "sw.noPriority": "ไม่มีลำดับความสำคัญ",
+  "sw.empty": "ไม่มีแถวให้แสดง แสดงแถวว่างหรือล้างตัวกรอง",
+  "sw.changed": "ย้ายการ์ดแล้ว",
+  "sw.dnd.over": "{title} อยู่เหนือ {row}, {list}",
+  "sw.dnd.dropped": "วาง {title} ใน {row}, {list} แล้ว"
 }

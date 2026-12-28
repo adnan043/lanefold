@@ -33,6 +33,7 @@ import {AccessRequestsButton, RequestAccess} from './access-request';
 import {useMe} from '../../portal/shared';
 import {filterToPerson} from './views/workload-logic';
 import {useBoardView, ViewSwitcher} from './views/view-switcher';
+import {GroupByMenu, useGroupChoice} from './swimlane-menu';
 import viewsCss from './views/views.css?url';
 import dashboardCss from './views/dashboard.css?url';
 import trelloCss from './trello.css?url';
@@ -50,6 +51,8 @@ const TableView = lazy(withStyles(() => import('./views/table-view').then(m => (
 const CalendarView = lazy(withStyles(() => import('./views/calendar-view').then(m => ({default: m.CalendarView}))));
 const DashboardView = lazy(withStyles(() => import('./views/dashboard').then(m => ({default: m.DashboardView}))));
 const WorkloadView = lazy(withStyles(() => import('./views/workload').then(m => ({default: m.WorkloadView}))));
+// The Board view as rows loads only once a board is grouped (swimlanes.tsx).
+const Swimlanes = lazy(withStyles(() => import('./swimlanes').then(m => ({default: m.Swimlanes}))));
 // Dialogs and drawers: mounted on first open (then kept, so they animate closed and return focus), fetched when the
 // browser is idle after the board shows. A failed chunk never takes the board down (`lazy.ts`).
 const moveCardWidget = lazyWithRetry(() => import('./move-card').then(m => m.MoveCardDialog));
@@ -120,6 +123,8 @@ export function BoardScreen() {
   const [moveCard, setMoveCard] = useState<CardT | null>(null);
   const meId = useMe().data?.viewer.id ?? null;
   const [view, setView] = useBoardView(meId, boardId);
+  const [group, setGroup] = useGroupChoice(meId, boardId);
+  const grouped = view === 'board' && group.by !== 'none';
   const [filter, setFilter] = useBoardFilter(meId, boardId);
   const clearFilter = useCallback(() => setFilter({}), [setFilter]);
   // A Dashboard or Workload number opens its cards: the Board view, filtered (the banner shows it and clears it).
@@ -250,7 +255,8 @@ export function BoardScreen() {
     [boardId] // eslint-disable-line react-hooks/exhaustive-deps
   );
   // Another view starts with nothing ticked (the bulk bar lives in the Board and Table views only).
-  useEffect(() => selection.reset(), [view, selection]);
+  // Ticking cards is a flat-board tool: switching view or grouping the board ends it.
+  useEffect(() => selection.reset(), [view, grouped, selection]);
   // A card that left the board (archived, moved, removed by someone else's sync) leaves the selection too.
   useEffect(() => {
     if (data) selection.prune(new Set(data.lanes.flatMap(l => l.cards.map(c => c.id))));
@@ -393,7 +399,8 @@ export function BoardScreen() {
         </div>
         <div className="lf-bh-end">
           <FilterBar boardId={board.id} filter={filter} onChange={setFilter} labels={facets.labels} members={facets.members} canSave={!board.archived} collapseEmpty={collapseEmpty} onCollapseEmpty={setCollapseEmpty} shown={counts.shown} total={counts.total} lanes={data.lanes} />
-          {view === 'board' && board.canWrite && !board.archived && <SelectToggle selection={selection} />}
+          {view === 'board' && <GroupByMenu by={group.by} hideEmpty={group.hideEmpty} onChange={setGroup} />}
+          {view === 'board' && !grouped && board.canWrite && !board.archived && <SelectToggle selection={selection} />}
           <div className="lf-board-members">
             <BoardPeople boardId={board.id} />
             <JoinBoardButton board={board} />
@@ -413,7 +420,7 @@ export function BoardScreen() {
           </button>
         </div>
       )}
-      {(view === 'board' || view === 'table') && <BulkBarHost boardId={board.id} lanes={data.lanes} actions={actions} selection={selection} onUndoable={showUndo} />}
+      {((view === 'board' && !grouped) || view === 'table') && <BulkBarHost boardId={board.id} lanes={data.lanes} actions={actions} selection={selection} onUndoable={showUndo} />}
       {board.archived && (
         <Notice
           tone="warning"
@@ -428,7 +435,7 @@ export function BoardScreen() {
         </Notice>
       )}
       {!board.canWrite && !board.archived && <Notice tone="info">{t('boards.readOnly')}</Notice>}
-      <RegionBoundary region="board" key={view}>
+      <RegionBoundary region="board" key={grouped ? `${view}-rows` : view}>
       <Suspense fallback={<LoadingBlock rows={6} />}>
       {view === 'table' ? (
         <TableView data={data} match={matchFn} userId={meId} actions={actions} onOpenCard={handlers.onEditCard} onUndoable={showUndo} onClearFilter={clearFilter} />
@@ -445,6 +452,8 @@ export function BoardScreen() {
           onFilter={showFiltered}
           onBack={() => setView('board')}
         />
+      ) : grouped && group.by !== 'none' ? (
+        <Swimlanes data={data} by={group.by} hideEmpty={group.hideEmpty} actions={actions} handlers={handlers} onUndoable={showUndo} match={matchFn} />
       ) : (
         <BoardCanvas
           data={data}

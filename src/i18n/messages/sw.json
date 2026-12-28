@@ -1953,5 +1953,20 @@
   "ba.board.removed": "{name} amemwondoa {person} kwenye ubao huu",
   "ba.board.joined": "{name} amejiunga na ubao huu",
   "ba.board.left": "{name} ameondoka kwenye ubao huu",
-  "ba.other": "{name} amefanya badiliko"
+  "ba.other": "{name} amefanya badiliko",
+  "sw.groupBy": "Panga kwa",
+  "sw.groupedBy": "Kundi: {value}",
+  "sw.by.none": "Bila kupanga",
+  "sw.by.assignee": "Mhusika",
+  "sw.by.label": "Lebo",
+  "sw.by.priority": "Kipaumbele",
+  "sw.hideEmpty": "Ficha safu tupu",
+  "sw.showEmpty": "Onyesha safu tupu",
+  "sw.noOne": "Hakuna aliyepewa",
+  "sw.noLabel": "Bila lebo",
+  "sw.noPriority": "Bila kipaumbele",
+  "sw.empty": "Hakuna safu za kuonyesha. Onyesha safu tupu au futa kichujio.",
+  "sw.changed": "Kadi imehamishwa",
+  "sw.dnd.over": "{title} iko juu ya {row}, {list}.",
+  "sw.dnd.dropped": "{title} imewekwa katika {row}, {list}."
 }

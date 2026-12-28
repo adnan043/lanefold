@@ -2005,5 +2005,20 @@
   "ba.board.removed": "أزال {name} {person} من هذه اللوحة",
   "ba.board.joined": "انضم {name} إلى هذه اللوحة",
   "ba.board.left": "غادر {name} هذه اللوحة",
-  "ba.other": "أجرى {name} تغييرًا"
+  "ba.other": "أجرى {name} تغييرًا",
+  "sw.groupBy": "تجميع حسب",
+  "sw.groupedBy": "التجميع: {value}",
+  "sw.by.none": "بلا تجميع",
+  "sw.by.assignee": "المكلَّف",
+  "sw.by.label": "التسمية",
+  "sw.by.priority": "الأولوية",
+  "sw.hideEmpty": "إخفاء الصفوف الفارغة",
+  "sw.showEmpty": "إظهار الصفوف الفارغة",
+  "sw.noOne": "لا أحد مكلَّف",
+  "sw.noLabel": "بلا تسمية",
+  "sw.noPriority": "بلا أولوية",
+  "sw.empty": "لا توجد صفوف لعرضها. أظهر الصفوف الفارغة أو امسح عامل التصفية.",
+  "sw.changed": "تم نقل البطاقة",
+  "sw.dnd.over": "{title} فوق {row}، {list}.",
+  "sw.dnd.dropped": "تم إفلات {title} في {row}، {list}."
 }

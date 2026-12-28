@@ -1940,5 +1940,20 @@
   "ba.board.removed": "{name} 将 {person} 从此看板移除",
   "ba.board.joined": "{name} 加入了此看板",
   "ba.board.left": "{name} 离开了此看板",
-  "ba.other": "{name} 做了更改"
+  "ba.other": "{name} 做了更改",
+  "sw.groupBy": "分组依据",
+  "sw.groupedBy": "分组：{value}",
+  "sw.by.none": "不分组",
+  "sw.by.assignee": "负责人",
+  "sw.by.label": "标签",
+  "sw.by.priority": "优先级",
+  "sw.hideEmpty": "隐藏空行",
+  "sw.showEmpty": "显示空行",
+  "sw.noOne": "未分配",
+  "sw.noLabel": "无标签",
+  "sw.noPriority": "无优先级",
+  "sw.empty": "没有可显示的行。请显示空行或清除筛选。",
+  "sw.changed": "卡片已移动",
+  "sw.dnd.over": "{title} 位于 {row}，{list} 上方。",
+  "sw.dnd.dropped": "已将 {title} 放到 {row}，{list}。"
 }

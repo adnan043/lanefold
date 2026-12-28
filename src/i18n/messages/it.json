@@ -1966,5 +1966,20 @@
   "ba.board.removed": "{name} ha rimosso {person} da questa bacheca",
   "ba.board.joined": "{name} si è unito a questa bacheca",
   "ba.board.left": "{name} ha lasciato questa bacheca",
-  "ba.other": "{name} ha fatto una modifica"
+  "ba.other": "{name} ha fatto una modifica",
+  "sw.groupBy": "Raggruppa per",
+  "sw.groupedBy": "Gruppo: {value}",
+  "sw.by.none": "Nessun raggruppamento",
+  "sw.by.assignee": "Assegnatario",
+  "sw.by.label": "Etichetta",
+  "sw.by.priority": "Priorità",
+  "sw.hideEmpty": "Nascondi righe vuote",
+  "sw.showEmpty": "Mostra righe vuote",
+  "sw.noOne": "Nessun assegnatario",
+  "sw.noLabel": "Nessuna etichetta",
+  "sw.noPriority": "Nessuna priorità",
+  "sw.empty": "Nessuna riga da mostrare. Mostra le righe vuote o cancella il filtro.",
+  "sw.changed": "Scheda spostata",
+  "sw.dnd.over": "{title} è sopra {row}, {list}.",
+  "sw.dnd.dropped": "{title} rilasciata in {row}, {list}."
 }

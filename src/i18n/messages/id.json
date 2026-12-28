@@ -1940,5 +1940,20 @@
   "ba.board.removed": "{name} mengeluarkan {person} dari papan ini",
   "ba.board.joined": "{name} bergabung ke papan ini",
   "ba.board.left": "{name} keluar dari papan ini",
-  "ba.other": "{name} membuat perubahan"
+  "ba.other": "{name} membuat perubahan",
+  "sw.groupBy": "Kelompokkan menurut",
+  "sw.groupedBy": "Grup: {value}",
+  "sw.by.none": "Tanpa pengelompokan",
+  "sw.by.assignee": "Penanggung jawab",
+  "sw.by.label": "Label",
+  "sw.by.priority": "Prioritas",
+  "sw.hideEmpty": "Sembunyikan baris kosong",
+  "sw.showEmpty": "Tampilkan baris kosong",
+  "sw.noOne": "Belum ditugaskan",
+  "sw.noLabel": "Tanpa label",
+  "sw.noPriority": "Tanpa prioritas",
+  "sw.empty": "Tidak ada baris untuk ditampilkan. Tampilkan baris kosong atau hapus filter.",
+  "sw.changed": "Kartu dipindahkan",
+  "sw.dnd.over": "{title} berada di atas {row}, {list}.",
+  "sw.dnd.dropped": "{title} dilepas di {row}, {list}."
 }

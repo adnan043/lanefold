@@ -1979,5 +1979,20 @@
   "ba.board.removed": "{name} убрал(а) пользователя {person} с этой доски",
   "ba.board.joined": "{name} присоединился(-ась) к этой доске",
   "ba.board.left": "{name} покинул(а) эту доску",
-  "ba.other": "{name} внёс(ла) изменение"
+  "ba.other": "{name} внёс(ла) изменение",
+  "sw.groupBy": "Группировать по",
+  "sw.groupedBy": "Группа: {value}",
+  "sw.by.none": "Без группировки",
+  "sw.by.assignee": "Исполнитель",
+  "sw.by.label": "Метка",
+  "sw.by.priority": "Приоритет",
+  "sw.hideEmpty": "Скрыть пустые строки",
+  "sw.showEmpty": "Показать пустые строки",
+  "sw.noOne": "Никто не назначен",
+  "sw.noLabel": "Без метки",
+  "sw.noPriority": "Без приоритета",
+  "sw.empty": "Нет строк для показа. Покажите пустые строки или сбросьте фильтр.",
+  "sw.changed": "Карточка перемещена",
+  "sw.dnd.over": "{title} над {row}, {list}.",
+  "sw.dnd.dropped": "{title} перемещена в {row}, {list}."
 }

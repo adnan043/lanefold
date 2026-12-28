@@ -358,14 +358,14 @@ describe('page titles and descriptions', () => {
   it('public copy promises no removed feature (CODE-1 / REQ-9 / FE-5)', () => {
     // Removed 2026-11-30: swimlanes, the Timeline view, time tracking, the board Export menu (export lives in Board
     // settings). The board views that exist are BOARD_VIEWS; a claim comes back here only with the feature (the
-    // Table view came back with roadmap item 2, so public copy may name it again).
+    // Table view came back with roadmap item 2 and swimlanes with roadmap item 4, so public copy may name them again).
     expect(BOARD_VIEWS).toContain('table');
     expect(BOARD_VIEWS).not.toContain('timeline');
     const blog = readdirSync(join(root, 'src/content/blog')).map(f => `src/content/blog/${f}`);
     const files = ['src/content/site.ts', 'src/pages/index.astro', 'src/pages/features.astro', 'src/pages/pricing.astro', 'src/pages/privacy.astro', 'src/pages/terms.astro', ...blog];
     for (const f of files) {
       const words = read(f).replace(/art: '\w+'|icon: '\w+'|view\.art === '\w+'/g, '');
-      expect(words, f).not.toMatch(/swimlane|timeline view|time tracking|time entr|export menu/i);
+      expect(words, f).not.toMatch(/timeline view|time tracking|time entr|export menu/i);
     }
   });
 

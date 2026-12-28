@@ -1953,5 +1953,20 @@
   "ba.board.removed": "{name} removed {person} from this board",
   "ba.board.joined": "{name} joined this board",
   "ba.board.left": "{name} left this board",
-  "ba.other": "{name} made a change"
+  "ba.other": "{name} made a change",
+  "sw.groupBy": "Group by",
+  "sw.groupedBy": "Group: {value}",
+  "sw.by.none": "No grouping",
+  "sw.by.assignee": "Assignee",
+  "sw.by.label": "Label",
+  "sw.by.priority": "Priority",
+  "sw.hideEmpty": "Hide empty rows",
+  "sw.showEmpty": "Show empty rows",
+  "sw.noOne": "No one assigned",
+  "sw.noLabel": "No label",
+  "sw.noPriority": "No priority",
+  "sw.empty": "No rows to show. Show empty rows or clear the filter.",
+  "sw.changed": "Card moved",
+  "sw.dnd.over": "{title} is over {row}, {list}.",
+  "sw.dnd.dropped": "Dropped {title} in {row}, {list}."
 }

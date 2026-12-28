@@ -1953,5 +1953,20 @@
   "ba.board.removed": "{name} hat {person} von diesem Board entfernt",
   "ba.board.joined": "{name} ist diesem Board beigetreten",
   "ba.board.left": "{name} hat dieses Board verlassen",
-  "ba.other": "{name} hat eine Änderung vorgenommen"
+  "ba.other": "{name} hat eine Änderung vorgenommen",
+  "sw.groupBy": "Gruppieren nach",
+  "sw.groupedBy": "Gruppe: {value}",
+  "sw.by.none": "Keine Gruppierung",
+  "sw.by.assignee": "Zuständige Person",
+  "sw.by.label": "Label",
+  "sw.by.priority": "Priorität",
+  "sw.hideEmpty": "Leere Zeilen ausblenden",
+  "sw.showEmpty": "Leere Zeilen einblenden",
+  "sw.noOne": "Niemand zugewiesen",
+  "sw.noLabel": "Kein Label",
+  "sw.noPriority": "Keine Priorität",
+  "sw.empty": "Keine Zeilen zum Anzeigen. Blende leere Zeilen ein oder setze den Filter zurück.",
+  "sw.changed": "Karte verschoben",
+  "sw.dnd.over": "{title} ist über {row}, {list}.",
+  "sw.dnd.dropped": "{title} in {row}, {list} abgelegt."
 }
