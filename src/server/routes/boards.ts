@@ -15,7 +15,7 @@ import {runFlows} from '../flows/engine';
 import {ownedWorkspaceCapReached, workspaceCapMessage} from '../workspace-cap';
 import {BOARD_LOCK_TIMEOUT, BoardGone, bumpRev} from '../board-rev';
 import {noteBoardChanged} from '../live';
-import {boardAccess, membership, notFound, rankOf, type BoardAccess, boardReachable} from '../workspaces';
+import {boardAccess, membership, notFound, rankOf, resolveBoardRole, type BoardAccess, type BoardRole, boardReachable} from '../workspaces';
 import {bgImageUrl} from '../bg-image';
 import {HEX_RE, idOf, intField, invalid, objectOf, textField, type FieldError} from '../validation';
 import {afterResponse} from '../after-response';
@@ -701,22 +701,39 @@ export const boardRoutes = new Hono()
       where: {workspaceId, archivedAt: null, inboxOf: null, ...(before ? {id: {lt: before}} : {}), ...seeableBoards(userId, member.rank)},
       orderBy: {id: 'desc'},
       take: BOARDS_PAGE + 1,
-      select: {...boardCols, boardStars: {where: {userId}, select: {userId: true}, take: 1}},
+      select: {
+        ...boardCols,
+        boardStars: {where: {userId}, select: {userId: true}, take: 1},
+        // My seat on the board, if any: with my workspace role it decides what the board's menu offers (below).
+        boardMembers: {where: {userId}, select: {role: true}, take: 1},
+      },
     });
     const page = rows.slice(0, BOARDS_PAGE);
+    // The sidebar's board menu shows only what the routes allow; the routes still check on every call.
+    // canAdmin: archive (PATCH /boards/:id, boardFor 'admin'/'revoke'); canCopy: duplicate (board writer, workspace member+).
+    const roleOn = (b: (typeof page)[number]) => {
+      const seat = b.boardMembers[0]?.role;
+      const override = seat === 'admin' || seat === 'member' || seat === 'viewer' ? (seat as BoardRole) : null;
+      return resolveBoardRole(member.role, b.visibility, override);
+    };
     return c.json({
-      items: page.map(b => ({
-        id: b.id,
-        name: b.name,
-        visibility: b.visibility,
-        bgKind: b.bgKind,
-        bgColor1: b.bgColor1,
-        bgColor2: b.bgColor2,
-        bgAngle: b.bgAngle,
-        bgPattern: b.bgPattern,
-        bgImage: bgImageUrl(b.id, b.bgFileId),
-        starred: b.boardStars.length > 0,
-      })),
+      items: page.map(b => {
+        const role = roleOn(b);
+        return {
+          id: b.id,
+          name: b.name,
+          visibility: b.visibility,
+          bgKind: b.bgKind,
+          bgColor1: b.bgColor1,
+          bgColor2: b.bgColor2,
+          bgAngle: b.bgAngle,
+          bgPattern: b.bgPattern,
+          bgImage: bgImageUrl(b.id, b.bgFileId),
+          starred: b.boardStars.length > 0,
+          canAdmin: role === 'admin',
+          canCopy: (role === 'admin' || role === 'member') && member.rank >= 2,
+        };
+      }),
       nextBefore: rows.length > BOARDS_PAGE ? page.at(-1)!.id : null,
     });
   })

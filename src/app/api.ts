@@ -105,6 +105,9 @@ export type BoardSummary = {
   /** The uploaded background photo's address (`/site-api/boards/:id/background?v=`), or null. Shown when `bgKind` is `image`. */
   bgImage?: string | null;
   starred: boolean;
+  /** From the workspace's board list: may I archive it (board admin) / duplicate it (writer, workspace member+)? */
+  canAdmin?: boolean;
+  canCopy?: boolean;
 };
 export type CardT = {
   id: number;

@@ -40,6 +40,28 @@ describe.skipIf(!DATABASE_URL)('board extras (integration, real Postgres)', () =
     expect((await bob.post(`/site-api/cards/${card}/restore`)).status).toBe(404);
   });
 
+  it("the board list says what each board's menu may offer, and the routes agree", async () => {
+    const flags = async (who: Browser) => {
+      const items = (await who.get(`/site-api/workspaces/${wsA}/boards`)).json.items as J[];
+      const b = items.find(x => x.id === boardA)!;
+      return [b.canAdmin, b.canCopy];
+    };
+    // The owner may archive and duplicate; a workspace viewer may do neither.
+    expect(await flags(ann)).toEqual([true, true]);
+    expect(await flags(viewer)).toEqual([false, false]);
+    const vic = await db.user.findUniqueOrThrow({where: {email: 'vic@example.test'}, select: {id: true}});
+    // A workspace member: may duplicate, not archive (no admin seat on the board) ...
+    await db.workspaceMember.update({where: {workspaceId_userId: {workspaceId: wsA, userId: vic.id}}, data: {role: 'member'}});
+    expect(await flags(viewer)).toEqual([false, true]);
+    expect((await viewer.request('PATCH', `/site-api/boards/${boardA}`, {archived: true})).status).toBe(403);
+    // ... a board-level viewer seat takes duplicate away; an admin seat gives archive.
+    await db.boardMember.create({data: {boardId: boardA, workspaceId: wsA, userId: vic.id, role: 'viewer'}});
+    expect(await flags(viewer)).toEqual([false, false]);
+    await db.boardMember.updateMany({where: {boardId: boardA, userId: vic.id}, data: {role: 'admin'}});
+    expect(await flags(viewer)).toEqual([true, true]);
+    expect((await viewer.request('PATCH', `/site-api/boards/${boardA}`, {archived: true})).status).toBe(200);
+  });
+
   it('requires sign-in', async () => {
     const anon = new Browser(app);
     expect((await anon.get(`/site-api/boards/${boardA}/archived-cards`)).status).toBe(401);
