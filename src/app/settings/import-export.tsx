@@ -1,6 +1,6 @@
 import {useQueryClient} from '@tanstack/react-query';
 import {Link} from '../nav';
-import {useEffect, useRef, useState, type ChangeEvent} from 'react';
+import {useEffect, useRef, useState, type ChangeEvent, type DragEvent} from 'react';
 
 import {useI18n, useT, type MessageKey} from '../../i18n';
 import {
@@ -11,12 +11,12 @@ import {
   type ImportSummary,
   type ImportWarning,
 } from '../../lib/trello-import';
-import {Button, Card, DataTable, EmptyState, Field, LoadingBlock, Notice, PageHeader, ProgressBar, useToast} from '../../portal/ui';
+import {Button, buttonClass, DataTable, EmptyState, Icon, LoadingBlock, Notice, ProgressBar, useToast} from '../../portal/ui';
 import {ApiError, call} from '../api';
 import {dryRunMatches} from './import-binding';
 import {useWriteCooldown} from '../write-cooldown';
 import {useWorkspace} from '../workspace';
-import {SettingsNav} from './nav';
+import {SettingsPage, SettingsRow, SettingsSection} from './parts';
 
 type DryRun = {canImport: boolean; problems: {code: string; limit?: number; value?: number}[]};
 type Loaded = {workspaceId: number; fileName: string; plan: ImportPlan; summary: ImportSummary; warnings: ImportWarning[]; dry: DryRun; importId: string};
@@ -65,10 +65,27 @@ export function ImportExport() {
   }, [stale]);
   const busy = stage === 'checking' || stage === 'importing';
 
-  const pick = async (event: ChangeEvent<HTMLInputElement>) => {
+  const pick = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (!file || !current) return;
+    if (file) void load(file);
+  };
+  // A file dropped on the drop area goes the same way as one picked (one file; a second one is ignored).
+  const [dragging, setDragging] = useState(false);
+  const onDrag = (event: DragEvent<HTMLDivElement>) => {
+    if (busy || !event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    setDragging(event.type !== 'dragleave');
+  };
+  const onDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setDragging(false);
+    const file = event.dataTransfer.files[0];
+    if (file && !busy) void load(file);
+  };
+
+  const load = async (file: File) => {
+    if (!current) return;
     setFileError(null);
     setFailure(null);
     setResult(null);
@@ -181,10 +198,9 @@ export function ImportExport() {
       ]
     : [];
 
+  const idle = stage === 'idle' || stage === 'checking';
   return (
-    <div className="app-page">
-      <SettingsNav />
-      <PageHeader title={t('importExport.title')} description={t('importExport.description')} />
+    <SettingsPage title={t('importExport.title')} description={t('importExport.description')}>
       {pending ? (
         <LoadingBlock rows={3} />
       ) : !current ? (
@@ -192,22 +208,51 @@ export function ImportExport() {
       ) : !canImport ? (
         <Notice tone="info">{t('importExport.viewerOnly')}</Notice>
       ) : (
-        <Card title={t('importExport.card.title')} description={t('importExport.card.description')}>
-          <div className="lf-form">
-            <Field id="f-trello-file" label={t('importExport.file.label')} hint={t('importExport.file.hint')} error={fileError ?? undefined}>
-              <input
-                ref={input}
-                id="f-trello-file"
-                type="file"
-                accept="application/json,.json"
-                disabled={busy}
-                aria-invalid={fileError ? true : undefined}
-                aria-describedby={fileError ? 'f-trello-file-error' : 'f-trello-file-hint'}
-                onChange={e => void pick(e)}
-              />
-            </Field>
-            {stage === 'checking' && <p className="muted" role="status">{t('importExport.file.checking')}</p>}
-
+        <SettingsSection title={t('importExport.card.title')} description={t('importExport.card.short')}>
+          {/* Always mounted: "Choose another file" opens it after the drop area has gone. */}
+          <input
+            ref={input}
+            id="f-trello-file"
+            className="visually-hidden"
+            type="file"
+            accept="application/json,.json"
+            disabled={busy}
+            aria-label={t('importExport.file.label')}
+            aria-invalid={fileError ? true : undefined}
+            aria-describedby={fileError ? 'f-trello-file-error' : 'f-trello-file-hint'}
+            onChange={pick}
+          />
+          {idle && (
+            <div className="lf-io-import">
+              <div className="lf-io-steps">
+                <p className="lf-set-row-label">{t('importExport.steps.title')}</p>
+                <ol>
+                  <li>{t('importExport.steps.one')}</li>
+                  <li>{t('importExport.steps.two')}</li>
+                  <li>{t('importExport.steps.three')}</li>
+                </ol>
+              </div>
+              <div className="lf-io-drop" data-dragging={dragging || undefined} data-invalid={fileError ? '' : undefined} onDragEnter={onDrag} onDragOver={onDrag} onDragLeave={onDrag} onDrop={onDrop}>
+                <span className="lf-io-drop-icon" aria-hidden="true">
+                  {stage === 'checking' ? <span className="spinner" /> : <Icon name="file" size={20} />}
+                </span>
+                <p className="lf-io-drop-title" aria-live="polite">{stage === 'checking' ? t('importExport.file.checking') : t('importExport.drop.title')}</p>
+                <label htmlFor="f-trello-file" className={`${buttonClass({variant: 'secondary', size: 'sm'})} lf-io-drop-choose`} aria-hidden="true" data-disabled={busy || undefined}>
+                  <Icon name="paperclip" size={16} />
+                  {t('importExport.drop.choose')}
+                </label>
+                <p id="f-trello-file-hint" className="lf-io-drop-hint">
+                  {t('importExport.file.hint')}
+                </p>
+                {fileError && (
+                  <p id="f-trello-file-error" className="field-error" role="alert">
+                    {fileError}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+          <div className="lf-set-pad lf-io-flow" hidden={idle}>
             {loaded && stage !== 'done' && (
               <>
                 <h3>{t('importExport.preview.title')}</h3>
@@ -281,8 +326,18 @@ export function ImportExport() {
               )}
             </div>
           </div>
-        </Card>
+        </SettingsSection>
       )}
-    </div>
+      {current && (
+        <SettingsSection title={t('importExport.export.title')}>
+          <SettingsRow label={t('importExport.export.rowTitle')} description={t('importExport.export.body')}>
+            <Link to="/boards" className="lf-ws-link">
+              {t('boards.all')}
+              <Icon name="chevron-right" size={14} />
+            </Link>
+          </SettingsRow>
+        </SettingsSection>
+      )}
+    </SettingsPage>
   );
 }

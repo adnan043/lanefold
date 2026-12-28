@@ -1,8 +1,8 @@
 import {useCallback, useEffect, useRef, useState, type KeyboardEvent} from 'react';
 
 import {useT, type MessageKey} from '../../i18n';
-import {PageHeader, RadioCards, Card, Button, Icon, Switch, useConfirm, useToast} from '../../portal/ui';
-import {SettingsNav} from './nav';
+import {Button, Icon, SegmentedControl, Switch, useConfirm, useToast} from '../../portal/ui';
+import {SettingsPage, SettingsRow, SettingsSection} from './parts';
 import {applyLabelMode, type LabelMode, storedLabelMode} from '../boards/label-mode';
 import {
   ACCENTS,
@@ -114,6 +114,7 @@ function AccentPicker({
           role="radio"
           className="lf-swatch"
           data-accent={accent}
+          title={t(`appearance.accent.${accent}` as MessageKey)}
           aria-checked={value === accent}
           tabIndex={value === accent || (value === 'custom' && index === 0) ? 0 : -1}
           onClick={() => onChange(accent)}
@@ -121,12 +122,56 @@ function AccentPicker({
           <span className="lf-swatch-dot" aria-hidden="true">
             {value === accent && <Icon name="check" size={14} />}
           </span>
-          {t(`appearance.accent.${accent}` as MessageKey)}
+          <span className="visually-hidden">{t(`appearance.accent.${accent}` as MessageKey)}</span>
         </button>
       ))}
       </div>
       <CustomSwatch value={custom} checked={value === 'custom'} onPick={onCustom} onDone={onCustomDone} />
     </div>
+  );
+}
+
+/** The four modes as tiles, each with a small drawing of the app in that mode (native radios: arrow keys move). */
+function ThemeTiles({value, onChange}: {value: ThemeMode; onChange: (mode: ThemeMode) => void}) {
+  const t = useT();
+  const pane = (look: string) => (
+    <span className="lf-theme-pane" data-look={look}>
+      <span className="lf-theme-side" />
+      <span className="lf-theme-lines">
+        <i />
+        <i />
+        <i />
+      </span>
+    </span>
+  );
+  return (
+    <fieldset className="lf-themes">
+      <legend className="visually-hidden">{t('appearance.mode.title')}</legend>
+      {THEMES.map(mode => (
+        <label key={mode} className="lf-theme">
+          <input type="radio" name="theme" value={mode} checked={value === mode} onChange={() => onChange(mode)} />
+          <span className="lf-theme-art" aria-hidden="true">
+            {mode === 'system' ? (
+              <>
+                {pane('light')}
+                {pane('dark')}
+              </>
+            ) : (
+              pane(mode)
+            )}
+          </span>
+          <span className="lf-theme-foot">
+            <span className="lf-theme-text">
+              <span className="lf-theme-name">{t(`appearance.mode.${mode}`)}</span>
+              <span className="lf-theme-desc">{t(`appearance.mode.${mode}Description`)}</span>
+            </span>
+            <span className="lf-theme-tick" aria-hidden="true">
+              <Icon name="check" size={12} />
+            </span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
   );
 }
 
@@ -233,93 +278,70 @@ export function Appearance() {
   };
 
   return (
-    <div className="app-page">
-      <SettingsNav />
-      <PageHeader title={t('appearance.title')} description={t('appearance.description')} />
-      <Card title={t('appearance.mode.title')}>
-        <RadioCards
-          legend={t('appearance.mode.title')}
-          name="theme"
-          columns={2}
-          value={theme}
-          onChange={pickTheme}
-          options={THEMES.map(mode => ({
-            value: mode,
-            title: t(`appearance.mode.${mode}`),
-            description: t(`appearance.mode.${mode}Description`),
-          }))}
-        />
-      </Card>
-      <Card title={t('appearance.accent.title')} description={t('appearance.accent.description')}>
-        <AccentPicker value={accent} onChange={pickAccent} custom={customAccent} onCustom={pickCustomAccent} onCustomDone={customAccentDone} />
-      </Card>
-      <Card title={t('appearance.fontScale.title')} description={t('appearance.fontScale.description')}>
-        <RadioCards
-          legend={t('appearance.fontScale.title')}
-          name="font"
-          columns={4}
-          value={font}
-          onChange={pickFont}
-          options={FONT_SCALES.map(value => ({value, title: t(FONT_LABEL[value])}))}
-        />
-      </Card>
-      <Card title={t('appearance.radius.title')} description={t('appearance.radius.description')}>
-        <RadioCards
-          legend={t('appearance.radius.title')}
-          name="radius"
-          columns={3}
-          value={radius}
-          onChange={pickRadius}
-          options={RADII.map(value => ({value, title: t(`appearance.radius.${value}` as MessageKey)}))}
-        />
-      </Card>
-      <Card title={t('appearance.density.title')} description={t('appearance.density.description')}>
-        <RadioCards
-          legend={t('appearance.density.title')}
-          name="density"
-          columns={3}
-          value={density}
-          onChange={pickDensity}
-          options={DENSITIES.map(value => ({value, title: t(`appearance.density.${value}`)}))}
-        />
-      </Card>
-      <Card title={t('appearance.labels.title')} description={t('appearance.labels.description')}>
-        <RadioCards
-          legend={t('appearance.labels.title')}
-          name="labels"
-          columns={2}
-          value={labels}
-          onChange={pickLabels}
-          options={[
-            {value: 'text', title: t('appearance.labels.text')},
-            {value: 'bars', title: t('appearance.labels.bars')},
-          ]}
-        />
-      </Card>
-      <Card>
-        <Switch label={t('appearance.motion.title')} description={t('appearance.motion.description')} checked={reduce} onChange={pickMotion} />
-      </Card>
-      <Card>
-        <Switch label={t('appearance.shortcuts.title')} description={t('appearance.shortcuts.description')} checked={shortcuts} onChange={pickShortcuts} />
-      </Card>
-      <Card title={t('appearance.preview.title')} description={t('appearance.preview.description')}>
-        <ul className="lf-cards lf-density-preview">
-          {[0, 1].map(i => (
-            <li key={i} className="lf-card">
-              <span className="lf-card-title">{t('appearance.preview.card')}</span>
-            </li>
-          ))}
-        </ul>
-        <div className="lf-form-actions">
-          <Button>{t('appearance.preview.primary')}</Button>
-          <Button variant="secondary">{t('appearance.preview.secondary')}</Button>
+    <SettingsPage title={t('appearance.title')} description={t('appearance.description')} wide>
+      <div className="lf-appearance">
+        <div className="lf-appearance-main">
+          <SettingsSection title={t('appearance.theme')} plain>
+            <ThemeTiles value={theme} onChange={pickTheme} />
+            <div className="lf-set-card">
+              <SettingsRow label={t('appearance.accent.title')} description={t('appearance.accent.description')} align="stack">
+                <AccentPicker value={accent} onChange={pickAccent} custom={customAccent} onCustom={pickCustomAccent} onCustomDone={customAccentDone} />
+              </SettingsRow>
+            </div>
+          </SettingsSection>
+          <SettingsSection title={t('appearance.layout')}>
+            <SettingsRow label={t('appearance.fontScale.title')} description={t('appearance.fontScale.description')}>
+              <SegmentedControl label={t('appearance.fontScale.title')} value={font} onChange={pickFont} options={FONT_SCALES.map(value => ({value, label: t(FONT_LABEL[value])}))} />
+            </SettingsRow>
+            <SettingsRow label={t('appearance.radius.title')} description={t('appearance.radius.description')}>
+              <SegmentedControl label={t('appearance.radius.title')} value={radius} onChange={pickRadius} options={RADII.map(value => ({value, label: t(`appearance.radius.${value}` as MessageKey)}))} />
+            </SettingsRow>
+            <SettingsRow label={t('appearance.density.title')} description={t('appearance.density.description')}>
+              <SegmentedControl label={t('appearance.density.title')} value={density} onChange={pickDensity} options={DENSITIES.map(value => ({value, label: t(`appearance.density.${value}`)}))} />
+            </SettingsRow>
+            <SettingsRow label={t('appearance.labels.title')} description={t('appearance.labels.description')}>
+              <SegmentedControl<LabelMode>
+                label={t('appearance.labels.title')}
+                value={labels}
+                onChange={pickLabels}
+                options={[
+                  {value: 'text', label: t('appearance.labels.text')},
+                  {value: 'bars', label: t('appearance.labels.bars')},
+                ]}
+              />
+            </SettingsRow>
+          </SettingsSection>
+          <SettingsSection title={t('appearance.behavior')}>
+            <Switch label={t('appearance.motion.title')} description={t('appearance.motion.description')} checked={reduce} onChange={pickMotion} />
+            <Switch label={t('appearance.shortcuts.title')} description={t('appearance.shortcuts.description')} checked={shortcuts} onChange={pickShortcuts} />
+          </SettingsSection>
         </div>
-      </Card>
-      <div>
-        <Button variant="secondary" icon="refresh" onClick={() => void reset()}>
-          {t('appearance.reset')}
-        </Button>
+        <aside className="lf-appearance-side" aria-labelledby="lf-preview-title">
+          <p className="lf-set-eyebrow" id="lf-preview-title">
+            {t('appearance.preview.title')}
+          </p>
+          <div className="lf-set-card lf-preview">
+            <div className="lf-preview-lane">
+              <ul className="lf-cards lf-density-preview">
+                {[0, 1].map(i => (
+                  <li key={i} className="lf-card">
+                    <span className="lf-card-title">{t('appearance.preview.card')}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="lf-preview-actions">
+              <Button size="sm">{t('appearance.preview.primary')}</Button>
+              <Button size="sm" variant="secondary">
+                {t('appearance.preview.secondary')}
+              </Button>
+            </div>
+          </div>
+          <Button variant="ghost" size="sm" icon="refresh" onClick={() => void reset()}>
+            {t('appearance.reset')}
+          </Button>
+        </aside>
       </div>
-    </div>
+    </SettingsPage>
   );
 }

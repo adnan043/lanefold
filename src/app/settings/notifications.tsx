@@ -1,9 +1,9 @@
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 
 import {useT} from '../../i18n';
-import {Card, Field, LoadingBlock, Notice, PageHeader, Select, useToast} from '../../portal/ui';
+import {Icon, LoadingBlock, Notice, RadioCards, Select, useToast} from '../../portal/ui';
 import {type ApiError, call} from '../api';
-import {SettingsNav} from './nav';
+import {SettingsPage, SettingsRow, SettingsSection} from './parts';
 
 type Mode = 'off' | 'digest' | 'immediate';
 type State = {mode: Mode};
@@ -39,16 +39,21 @@ function DigestCard() {
   const data = query.data;
   const value = save.isPending ? save.variables ?? null : data?.hour ?? null;
   return (
-    <Card title={t('digest.title')} description={t('digest.description')}>
+    <SettingsSection title={t('digest.title')} description={t('digest.description')}>
       {query.isPending ? (
-        <LoadingBlock rows={2} />
+        <div className="lf-set-pad">
+          <LoadingBlock rows={2} />
+        </div>
       ) : query.error || !data ? (
-        <Notice tone="danger">{query.error ? (query.error as ApiError).message : t('errors.unknown')}</Notice>
+        <div className="lf-set-pad">
+          <Notice tone="danger">{query.error ? (query.error as ApiError).message : t('errors.unknown')}</Notice>
+        </div>
       ) : (
-        <div className="lf-form">
-          <Field id="f-digest-hour" label={t('digest.label')} hint={t('digest.hint')}>
+        <>
+          <SettingsRow label={t('digest.label')} description={t('digest.hint')} labelId="f-digest-hour-label" align="start">
             <Select
               id="f-digest-hour"
+              aria-labelledby="f-digest-hour-label"
               value={value === null ? 'off' : String(value)}
               disabled={save.isPending}
               aria-busy={save.isPending}
@@ -58,21 +63,26 @@ function DigestCard() {
                 save.mutate(next === 'off' ? null : Number(next));
               }}
             />
-          </Field>
-          {value !== null && !data.emailOn && <p className="muted">{t('digest.emailOff')}</p>}
+          </SettingsRow>
           {save.isPending && (
-            <p className="muted" role="status">
+            <p className="lf-set-foot" role="status">
               {t('notifEmail.saving')}
             </p>
           )}
           {save.isError && !save.isPending && (
-            <div role="alert">
+            <div role="alert" className="lf-set-pad">
               <Notice tone="danger">{(save.error as ApiError).message || t('errors.unknown')}</Notice>
             </div>
           )}
-        </div>
+          {value !== null && !data.emailOn && !save.isPending && (
+            <p className="lf-set-foot">
+              <Icon name="info" size={16} />
+              {t('digest.emailOff')}
+            </p>
+          )}
+        </>
       )}
-    </Card>
+    </SettingsSection>
   );
 }
 
@@ -92,48 +102,57 @@ export function NotificationSettings() {
     onError: () => undefined, // shown next to the field below
   });
   const data = query.data;
+  const mode = data ? (save.isPending ? (save.variables ?? data.mode) : data.mode) : 'off';
   return (
-    <div className="app-page">
-      <SettingsNav />
-      <PageHeader title={t('notifEmail.title')} description={t('notifEmail.description')} />
-      <Card>
+    <SettingsPage title={t('notif.title')} description={t('notifSettings.description')}>
+      <SettingsSection title={t('notifSettings.email')} description={t('notifEmail.description')}>
         {query.isPending ? (
-          <LoadingBlock rows={2} />
+          <div className="lf-set-pad">
+            <LoadingBlock rows={2} />
+          </div>
         ) : query.error || !data ? (
-          <Notice tone="danger">{query.error ? (query.error as ApiError).message : t('errors.unknown')}</Notice>
+          <div className="lf-set-pad">
+            <Notice tone="danger">{query.error ? (query.error as ApiError).message : t('errors.unknown')}</Notice>
+          </div>
         ) : (
-          <div className="lf-form">
-            <Field id="f-notif-email" label={t('notifEmail.label')} hint={t('notifEmail.hint')}>
-              <Select
-                id="f-notif-email"
-                value={save.isPending ? (save.variables ?? data.mode) : data.mode}
-                disabled={save.isPending}
-                aria-busy={save.isPending}
-                options={[
-                  {value: 'off', label: t('notifEmail.off')},
-                  {value: 'digest', label: t('notifEmail.digest')},
-                  {value: 'immediate', label: t('notifEmail.immediate')},
-                ]}
-                onChange={event => {
-                  const next = event.target.value as Mode;
-                  if (next === 'off' || next === 'digest' || next === 'immediate') save.mutate(next);
+          <>
+            <div className="lf-set-pad lf-notif-modes" aria-busy={save.isPending || undefined}>
+              <RadioCards
+                legend={t('notifEmail.label')}
+                name="notif-email"
+                columns={3}
+                value={mode}
+                onChange={next => {
+                  if (next !== mode) save.mutate(next);
                 }}
+                options={(
+                  [
+                    ['off', 'notifEmail.off', 'notifEmail.offHint'],
+                    ['digest', 'notifEmail.digest', 'notifEmail.digestHint'],
+                    ['immediate', 'notifEmail.immediateShort', 'notifEmail.immediateHint'],
+                  ] as const
+                ).map(([value, title, hint]) => ({value, title: t(title), description: t(hint), disabled: save.isPending}))}
               />
-            </Field>
-            {save.isPending && (
-              <p className="muted" role="status">
+            </div>
+            {save.isPending ? (
+              <p className="lf-set-foot" role="status">
                 {t('notifEmail.saving')}
+              </p>
+            ) : (
+              <p className="lf-set-foot">
+                <Icon name="mail" size={16} />
+                {t('notifEmail.hint')}
               </p>
             )}
             {save.isError && !save.isPending && (
-              <div role="alert">
+              <div role="alert" className="lf-set-pad">
                 <Notice tone="danger">{(save.error as ApiError).message || t('errors.unknown')}</Notice>
               </div>
             )}
-          </div>
+          </>
         )}
-      </Card>
+      </SettingsSection>
       <DigestCard />
-    </div>
+    </SettingsPage>
   );
 }

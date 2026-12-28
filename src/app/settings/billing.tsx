@@ -3,13 +3,13 @@ import {useState} from 'react';
 
 import {useI18n, useT} from '../../i18n';
 import {formatBytes} from '../../portal/billing-shared';
-import {Badge, Button, Card, Drawer, EmptyState, LoadingBlock, Notice, PageHeader, ProgressBar, RadioCards, useConfirm, useToast} from '../../portal/ui';
+import {Badge, Button, Drawer, EmptyState, Icon, type IconName, LoadingBlock, Notice, ProgressBar, RadioCards, useConfirm, useToast} from '../../portal/ui';
 import {api, type ApiError, call, type MembershipT} from '../api';
 import {membershipsQuery} from '../queries';
 import {useWorkspace} from '../workspace';
 import {useWriteCooldown} from '../write-cooldown';
-import {SettingsNav} from './nav';
-import {billingQuery, type Plan, upgradeOffered, type WorkspaceBilling} from './billing-query';
+import {SettingsPage, SettingsRow, SettingsSection} from './parts';
+import {billingQuery, type Plan, upgradeOffered, usageTone, type WorkspaceBilling} from './billing-query';
 
 type Checkout = {choose: true; gateways: {slug: string; name: string}[]} | {choose: false; redirectUrl: string};
 
@@ -27,23 +27,38 @@ function TestMode({mode}: {mode: 'test' | 'live' | null | undefined}) {
   );
 }
 
-/** One limit and its use; an unlimited one shows the count only (no bar). */
-function Usage({label, used, limit, text}: {label: string; used: number; limit: number | null; text: string}) {
+/** One limit and its use, as a tile: the count, "of N", a bar and what is left. An unlimited one shows the count only. */
+function Meter({icon, label, used, limit}: {icon: IconName; label: string; used: number; limit: number | null}) {
+  const t = useT();
+  const {formatNumber} = useI18n();
+  const tone = usageTone(used, limit);
   return (
-    <div className="lf-usage">
-      <div className="lf-usage-head">
-        <span>{label}</span>
-        <span className="muted">{text}</span>
-      </div>
-      {limit !== null && <ProgressBar label={label} value={used} max={Math.max(1, limit)} />}
-    </div>
+    <li className="lf-usage-tile" data-tone={tone}>
+      <span className="lf-usage-label">
+        <Icon name={icon} size={16} />
+        {label}
+      </span>
+      <span className="lf-usage-count">
+        <strong>{formatNumber(used)}</strong>
+        <span>{limit === null ? t('billing.unlimited') : t('billing.ofLimit', {limit: formatNumber(limit)})}</span>
+      </span>
+      {limit !== null && (
+        <>
+          <ProgressBar label={label} value={used} max={Math.max(1, limit)} />
+          <span className="lf-usage-left">
+            {tone !== 'ok' && <Icon name="warning" size={14} />}
+            {t('billing.left', {count: formatNumber(Math.max(0, limit - used))})}
+          </span>
+        </>
+      )}
+    </li>
   );
 }
 
 /** `/app/settings/billing`: plan, usage against limits, and the upgrade drawer (sandbox checkout). */
 export function Billing() {
   const t = useT();
-  const {formatNumber, formatDate} = useI18n();
+  const {formatDate} = useI18n();
   const {current, pending: loadingWorkspace} = useWorkspace();
   const billing = useQuery({...billingQuery(current?.id ?? 0), enabled: current !== null});
   const [open, setOpen] = useState(false);
@@ -51,19 +66,7 @@ export function Billing() {
   const biggerPlans = data ? bigger(data) : [];
 
   return (
-    <div className="app-page">
-      <SettingsNav />
-      <PageHeader
-        title={t('billing.title')}
-        description={t('billing.description')}
-        actions={
-          upgradeOffered(data) && data!.canManage ? (
-            <Button icon="zap" onClick={() => setOpen(true)} disabled={biggerPlans.length === 0}>
-              {t('billing.changePlan')}
-            </Button>
-          ) : undefined
-        }
-      />
+    <SettingsPage title={t('billing.title')} description={t('billing.description')}>
       {loadingWorkspace || (current && billing.isPending) ? (
         <LoadingBlock rows={4} />
       ) : !current ? (
@@ -81,42 +84,56 @@ export function Billing() {
             <Notice tone="warning">{t('billing.grace', {date: formatDate(data.entitlements.graceUntil)})}</Notice>
           )}
           {!data.entitlements.upgradeUi && <Notice tone="info">{t('billing.freeForAll')}</Notice>}
-          <Card title={t('billing.currentPlan')} actions={<Badge tone="brand">{planName(t, data.entitlements.plan)}</Badge>}>
-            <div className="lf-form">
-              {(
-                [
-                  ['billing.members', data.entitlements.usage.members, data.entitlements.unlimited.members ? null : data.entitlements.limits.maxMembers],
-                  ['billing.boards', data.entitlements.usage.boards, data.entitlements.unlimited.boards ? null : data.entitlements.limits.maxBoards],
-                  ['billing.flowRuns', data.entitlements.usage.flowRuns, data.entitlements.limits.flowRunsPerMonth],
-                ] as const
-              ).map(([key, used, limit]) => (
-                <Usage
-                  key={key}
-                  label={t(key)}
-                  used={used}
-                  limit={limit}
-                  text={
-                    limit === null
-                      ? t('billing.usedUnlimited', {used: formatNumber(used)})
-                      : t('billing.usedOf', {used: formatNumber(used), limit: formatNumber(limit)})
-                  }
-                />
-              ))}
-              <dl className="lf-settings-list">
-                <dt>{t('billing.maxFile')}</dt>
-                <dd>{formatBytes(data.entitlements.limits.maxFileBytes)}</dd>
-                <dt>{t('billing.auditLog')}</dt>
-                <dd>{data.entitlements.features.auditLog ? t('common.on') : t('common.off')}</dd>
-              </dl>
+          <section className="lf-plan" aria-labelledby="lf-plan-name">
+            <div className="lf-plan-text">
+              <p className="lf-set-eyebrow lf-plan-eyebrow">{t('billing.currentPlan')}</p>
+              <p className="lf-plan-name">
+                <strong id="lf-plan-name">{planName(t, data.entitlements.plan)}</strong>
+                {data.entitlements.upgradeUi && data.payments?.mode !== 'live' && <Badge tone="warning">{t('billing.testMode')}</Badge>}
+              </p>
+              <p className="lf-plan-summary">{planSummary(t, data.entitlements)}</p>
             </div>
-          </Card>
+            {upgradeOffered(data) && data.canManage && (
+              <div className="lf-plan-action">
+                <Button icon="zap" onClick={() => setOpen(true)} disabled={biggerPlans.length === 0}>
+                  {t('billing.changePlan')}
+                </Button>
+                {data.payments?.mode !== 'live' && <span className="lf-plan-hint">{t('billing.testModeHint')}</span>}
+              </div>
+            )}
+          </section>
+          <SettingsSection title={t('billing.usage')} plain>
+            <ul className="lf-usage-tiles">
+              <Meter icon="users" label={t('billing.members')} used={data.entitlements.usage.members} limit={data.entitlements.unlimited.members ? null : data.entitlements.limits.maxMembers} />
+              <Meter icon="layout-kanban" label={t('billing.boards')} used={data.entitlements.usage.boards} limit={data.entitlements.unlimited.boards ? null : data.entitlements.limits.maxBoards} />
+              <Meter icon="zap" label={t('billing.flowRuns')} used={data.entitlements.usage.flowRuns} limit={data.entitlements.limits.flowRunsPerMonth} />
+            </ul>
+          </SettingsSection>
+          <SettingsSection title={t('billing.included')}>
+            <SettingsRow label={t('billing.maxFile')}>
+              <strong className="lf-plan-value">{formatBytes(data.entitlements.limits.maxFileBytes)}</strong>
+            </SettingsRow>
+            <SettingsRow label={t('billing.auditLog')}>
+              <Badge tone={data.entitlements.features.auditLog ? 'success' : 'neutral'}>{data.entitlements.features.auditLog ? t('common.on') : t('common.off')}</Badge>
+            </SettingsRow>
+          </SettingsSection>
           {data.canManage && data.entitlements.upgradeUi && <Subscription workspaceId={current.id} />}
           {data.entitlements.upgradeUi && !data.canManage && <Notice tone="info">{t('billing.adminOnly')}</Notice>}
           <UpgradeDrawer open={open} onClose={() => setOpen(false)} workspaceId={current.id} data={data} />
         </>
       )}
-    </div>
+    </SettingsPage>
   );
+}
+
+/** "10 members, 10 boards, 10 MB files, 250 automation runs a month" for the current plan's limits. */
+function planSummary(t: ReturnType<typeof useT>, e: WorkspaceBilling['entitlements']) {
+  return t('billing.planSummary', {
+    members: e.unlimited.members ? t('billing.unlimited') : e.limits.maxMembers,
+    boards: e.unlimited.boards ? t('billing.unlimited') : e.limits.maxBoards,
+    file: formatBytes(e.limits.maxFileBytes),
+    runs: e.limits.flowRunsPerMonth ?? t('billing.unlimited'),
+  });
 }
 
 function bigger(data: WorkspaceBilling): Plan[] {
@@ -279,20 +296,27 @@ function Subscription({workspaceId}: {workspaceId: number}) {
   };
 
   return (
-    <Card
-      title={t('billing.subscription')}
-      actions={
-        // Only the owner, or the admin who bought it, may cancel (the server refuses anyone else).
-        ending || !row.canCancel ? undefined : (
-          <Button variant="danger" icon="x" onClick={() => void ask()} pending={cancel.isPending} pendingLabel={t('billing.cancelling')} disabled={cancel.isPending || cooldown.blocked}>
+    <SettingsSection>
+      <SettingsRow
+        label={t('billing.subscription')}
+        description={
+          <>
+            {date ? t(ending ? 'billing.accessUntil' : 'billing.renewsOn', {date: formatDate(date)}) : planName(t, row.priceKey)}
+            {!ending && !row.canCancel && (
+              <>
+                <br />
+                {t('billing.cancelOwnerOnly')}
+              </>
+            )}
+          </>
+        }>
+        {/* Only the owner, or the admin who bought it, may cancel (the server refuses anyone else). */}
+        {ending || !row.canCancel ? undefined : (
+          <Button variant="danger" size="sm" icon="x" onClick={() => void ask()} pending={cancel.isPending} pendingLabel={t('billing.cancelling')} disabled={cancel.isPending || cooldown.blocked}>
             {t('billing.cancelPlan')}
           </Button>
-        )
-      }>
-      <p>
-        {date ? t(ending ? 'billing.accessUntil' : 'billing.renewsOn', {date: formatDate(date)}) : planName(t, row.priceKey)}
-      </p>
-      {!ending && !row.canCancel && <p className="muted">{t('billing.cancelOwnerOnly')}</p>}
-    </Card>
+        )}
+      </SettingsRow>
+    </SettingsSection>
   );
 }
