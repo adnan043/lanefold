@@ -1,4 +1,4 @@
-import {useQuery} from '@tanstack/react-query';
+import {useInfiniteQuery, useQuery} from '@tanstack/react-query';
 import {Outlet, useMatches, useRouterState} from '@tanstack/react-router';
 import {Link, useNavigate} from './nav';
 import {useEffect, useMemo, useRef, useState} from 'react';
@@ -19,7 +19,8 @@ import {Shortcuts} from './shortcuts';
 import {NotificationBell} from './notifications/bell';
 import {useLiveShell} from './live';
 import {TitleSetter, useWorkspace, WorkspaceProvider} from './workspace';
-import {guestBoardsQuery} from './queries';
+import {boardsQuery, guestBoardsQuery} from './queries';
+import {backgroundStyle} from './boards/background';
 
 // Heavy, rarely used: loaded on first open, on hover/focus of the search button, or when the browser is idle.
 // A failed chunk never reaches the router's error screen (`lazy.ts`): the widget just does not open.
@@ -57,6 +58,54 @@ function BoardViewLinks({boardId}: {boardId: number}) {
           <span className="app-nav-text">{t(`views.${v}` as 'views.board')}</span>
         </button>
       ))}
+    </>
+  );
+}
+
+/**
+ * The workspace's boards in the sidebar panel: starred first, then the rest. The same read (and cache) as the boards
+ * screen, first page only unless that screen loaded more; a swatch shows the board's colour, never its photo (a full
+ * photo for an 18px square would be a wasted download per board).
+ */
+function SidebarBoards({workspaceId}: {workspaceId: number}) {
+  const t = useT();
+  const boards = useInfiniteQuery({...boardsQuery(workspaceId), enabled: workspaceId > 0, staleTime: 60_000});
+  if (workspaceId <= 0 || boards.isError) return null;
+  if (boards.isPending) {
+    return (
+      <div className="lf-panel-skel" aria-hidden="true">
+        <span className="skeleton" />
+        <span className="skeleton" />
+        <span className="skeleton" />
+      </div>
+    );
+  }
+  const items = boards.data.pages.flatMap(page => page.items);
+  const starred = items.filter(b => b.starred);
+  const rest = items.filter(b => !b.starred);
+  const row = (b: (typeof items)[number]) => (
+    <Link key={b.id} to="/b/$boardId" params={{boardId: String(b.id)}} className="app-nav-link lf-panel-board" title={b.name} preload="intent">
+      <span
+        className="lf-panel-swatch"
+        aria-hidden="true"
+        ref={node => backgroundStyle(node, {...b, bgKind: b.bgKind === 'image' ? 'solid' : b.bgKind, bgImage: null})}
+      />
+      <span className="app-nav-text"><bdi>{b.name}</bdi></span>
+    </Link>
+  );
+  return (
+    <>
+      {starred.length > 0 && (
+        <div className="app-nav-group">
+          <p className="app-nav-label">{t('boards.starred')}</p>
+          {starred.map(row)}
+        </div>
+      )}
+      <div className="app-nav-group">
+        <p className="app-nav-label">{t('nav.boards')}</p>
+        {rest.map(row)}
+        {items.length === 0 && <p className="lf-panel-empty">{t('boards.emptyTitle')}</p>}
+      </div>
     </>
   );
 }
@@ -137,8 +186,9 @@ function WorkspaceSwitcher() {
 }
 
 /**
- * The Lanefold shell: sidebar (workspace switcher, Boards / My Day / Members), top bar (the screen's
- * `<h1>`, account menu), a bottom dock on phones, a drawer with a scrim for the sidebar. Toasts and
+ * The Lanefold shell: a fixed sidebar (an icon rail for My Day / Boards / Members / Settings, and a workspace panel
+ * with the switcher, new board and the boards: sidebar.css), top bar (the screen's `<h1>`, search, account menu), a
+ * bottom dock on phones, where the sidebar is a drawer with a scrim. Toasts and
  * confirmations are mounted here. It reuses the dashboard's shell classes (`app.css`) plus `lf-*` (`app.css` here).
  */
 export function Root() {
@@ -187,30 +237,33 @@ function Shell() {
   const title = override ?? (titleKey ? t(titleKey) : (siteName ?? ''));
   const {heading, resolved} = useNavigationFocus(title, siteName);
   const [open, setOpen] = useState(false);
-  // Desktop rail: icons only until hovered/focused; the arrow pins it open (remembered in this browser).
-  const [pinned, setPinned] = useState(() => {
+  // Desktop sidebar: the icon rail is always there; the workspace panel beside it is open unless folded away with
+  // its arrow (remembered in this browser). On phones the whole sidebar is the drawer and the panel always shows.
+  const [panelOpen, setPanelOpen] = useState(() => {
     try {
-      return window.localStorage.getItem('lf-rail-pinned') === '1';
+      return window.localStorage.getItem('lf-panel') !== '0';
     } catch {
-      return false;
+      return true;
     }
   });
-  // After the arrow collapses the rail the pointer is still over it: keep it closed until the pointer leaves.
-  const [locked, setLocked] = useState(false);
-  const togglePinned = () => {
-    if (pinned) {
-      setLocked(true);
-      (document.activeElement as HTMLElement | null)?.blur();
-    }
-    setPinned(value => {
+  // The arrow that was pressed disappears with the panel (or appears with it): focus goes to the one that replaced it.
+  const panelToggled = useRef(false);
+  const togglePanel = () => {
+    panelToggled.current = true;
+    setPanelOpen(value => {
       try {
-        window.localStorage.setItem('lf-rail-pinned', value ? '0' : '1');
+        window.localStorage.setItem('lf-panel', value ? '0' : '1');
       } catch {
         /* storage blocked: the choice just is not remembered */
       }
       return !value;
     });
   };
+  useEffect(() => {
+    if (!panelToggled.current) return;
+    panelToggled.current = false;
+    document.querySelector<HTMLElement>(panelOpen ? '.lf-panel-collapse' : '.lf-rail-expand')?.focus({preventScroll: true});
+  }, [panelOpen]);
   const [signingOut, setSigningOut] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const archiveOpened = useRef(false);
@@ -222,7 +275,7 @@ function Shell() {
   const routeMatches = useMatches();
   const boardParam = (routeMatches.find(m => (m.routeId as string) === '/b/$boardId')?.params as {boardId?: string} | undefined)?.boardId;
   const currentBoardId = boardParam ? Number(boardParam) : null;
-  // On a board the sidebar is out of the way (Trello): the menu button opens it as a drawer, at every width.
+  // On a board the screen title is the board header's; the sidebar stays (it is fixed, as everywhere else).
   const onBoard = currentBoardId !== null && Number.isInteger(currentBoardId);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -260,7 +313,7 @@ function Shell() {
   useEffect(() => {
     if (!open) return;
     // The drawer is a modal-like layer on phones: move focus into it, and give it back to the menu button on Esc.
-    const phone = onBoard || window.matchMedia('(max-width: 960px)').matches;
+    const phone = window.matchMedia('(max-width: 960px)').matches;
     if (phone) document.querySelector<HTMLElement>('.app-sidebar .app-nav-link')?.focus({preventScroll: true});
     const onKey = (event: KeyboardEvent) => {
       // Already handled (a menu, a dialog) or a modal is on screen: that Esc is not ours.
@@ -270,7 +323,7 @@ function Shell() {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [open, onBoard]);
+  }, [open]);
   // No workspace yet: the only thing to do is make one; unless the person is a guest on someone's board (they open
   // those from the board list), or is on a board or invite page right now.
   const noWorkspace = !pending && !!workspaces && workspaces.length === 0;
@@ -307,44 +360,76 @@ function Shell() {
   ];
 
   return (
-    <div className="app-shell" data-nav-open={open ? '' : undefined} data-rail={pinned || onBoard ? 'pinned' : 'collapsed'} data-rail-lock={locked && !pinned ? '' : undefined} data-on-board={onBoard ? '' : undefined} data-locale={locale} dir={dir}>
-      <aside className="app-sidebar" data-locked={locked && !pinned ? '' : undefined} onMouseLeave={() => setLocked(false)} aria-label={t('shell.rail')}>
-        <a className="app-brand" href="/" title={name}>
+    <div className="app-shell lf-shell" data-nav-open={open ? '' : undefined} data-panel={panelOpen ? 'open' : 'closed'} data-on-board={onBoard ? '' : undefined} data-locale={locale} dir={dir}>
+      {/* A fixed sidebar in two parts: the icon rail (each home with its name under it) and the workspace panel beside
+          it (switcher, new board, the boards). The arrow folds the panel away; the rail stays. */}
+      <aside className="app-sidebar lf-sidebar" aria-label={t('shell.rail')}>
+        <a className="app-brand lf-sidebar-brand" href="/" title={name}>
           <span className="app-brand-mark">{logo ? <img src={logo} alt="" /> : <img className="app-brand-default" src="/logo.svg" alt="" />}</span>
           <span className="app-brand-name">{name}</span>
         </a>
-        {!onBoard && <button type="button" className="app-rail-toggle" aria-pressed={pinned} aria-label={pinned ? t('nav.collapseSidebar') : t('nav.expandSidebar')} title={pinned ? t('nav.collapseSidebar') : t('nav.expandSidebar')} onClick={togglePinned}>
-          <Icon name={pinned ? 'chevrons-left' : 'chevrons-right'} size={16} />
-        </button>}
-        <WorkspaceSwitcher />
-        <nav
-          className="app-nav"
-          aria-label={t('nav.primary')}
-          onClick={event => {
-            // Collapsed rail: a mouse click on an item closes it again (the clicked link would otherwise keep focus and
-            // hold it open through :focus-within). Keyboard activation (detail 0) keeps focus where it is.
-            if (pinned || event.detail === 0 || !(event.target as HTMLElement).closest('.app-nav-link')) return;
-            setLocked(true);
-            (document.activeElement as HTMLElement | null)?.blur();
-          }}
-        >
-          <div className="app-nav-group">
-            <p className="app-nav-label">{t('nav.workspace')}</p>
-            {NAV.map(item => (
-              <Link key={item.to} to={item.to} className="app-nav-link" title={t(item.label)} activeOptions={{exact: false}}>
-                <Icon name={item.icon} size={18} />
-                <span className="app-nav-text">{t(item.label)}</span>
-              </Link>
-            ))}
-            {currentBoardId !== null && Number.isInteger(currentBoardId) && <BoardViewLinks boardId={currentBoardId} />}
-            {currentBoardId !== null && Number.isInteger(currentBoardId) && (
-              <button type="button" className="app-nav-link" title={t('bx.archive.cards')} onPointerEnter={archivedWidget.preload} onFocus={archivedWidget.preload} onClick={() => setArchiveOpen(true)}>
-                <Icon name="archive" size={18} />
-                <span className="app-nav-text">{t('bx.archive.cards')}</span>
-              </button>
+        <nav className="lf-rail" aria-label={t('nav.primary')}>
+          {!panelOpen && (
+            <button type="button" className="lf-rail-expand" aria-expanded={false} aria-controls="lf-panel" aria-label={t('nav.expandSidebar')} title={t('nav.expandSidebar')} onClick={togglePanel}>
+              <Icon name="chevrons-right" size={16} />
+            </button>
+          )}
+          {NAV.map(item => (
+            <Link
+              key={item.to}
+              to={item.to}
+              // A board is part of Boards: that home stays lit while one is open.
+              className={item.to === '/boards' && onBoard ? 'lf-rail-link active' : 'lf-rail-link'}
+              title={t(item.label)}
+              activeOptions={{exact: false}}>
+              <span className="lf-rail-icon"><Icon name={item.icon} size={20} /></span>
+              <span className="lf-rail-text">{t(item.dock)}</span>
+            </Link>
+          ))}
+          <span className="lf-rail-sep" aria-hidden="true" />
+          <Link to="/settings/appearance" className="lf-rail-link lf-rail-end" title={t('nav.settings')} activeOptions={{exact: false}}>
+            <span className="lf-rail-icon"><Icon name="settings" size={20} /></span>
+            <span className="lf-rail-text">{t('nav.settings')}</span>
+          </Link>
+        </nav>
+        <div className="lf-panel" id="lf-panel">
+          <div className="lf-panel-head">
+            <p className="lf-panel-title">{t('nav.workspace')}</p>
+            <IconButton icon="search" size="sm" label={t('shell.search')} onPointerEnter={() => void loadPalette()} onFocus={() => void loadPalette()} onClick={() => setPaletteOpen(true)} />
+            <IconButton className="lf-panel-collapse" icon="chevrons-left" size="sm" label={t('nav.collapseSidebar')} aria-expanded={true} aria-controls="lf-panel" onClick={togglePanel} />
+          </div>
+          <div className="lf-panel-switch">
+            <WorkspaceSwitcher />
+            {canCreate && (
+              <IconButton icon="plus" size="sm" variant="secondary" label={t('boards.new')} onPointerEnter={newBoardWidget.preload} onFocus={newBoardWidget.preload} onClick={() => setCreating(true)} />
             )}
           </div>
-        </nav>
+          <nav className="app-nav lf-panel-nav" aria-label={t('nav.workspace')}>
+            <div className="app-nav-group">
+              <Link to="/boards" className="app-nav-link" title={t('boards.all')} activeOptions={{exact: true}}>
+                <Icon name="layers" size={18} />
+                <span className="app-nav-text">{t('boards.all')}</span>
+              </Link>
+            </div>
+            {onBoard && currentBoardId !== null && (
+              <div className="app-nav-group">
+                <p className="app-nav-label">{t('nav.board')}</p>
+                <BoardViewLinks boardId={currentBoardId} />
+                <button type="button" className="app-nav-link" title={t('bx.archive.cards')} onPointerEnter={archivedWidget.preload} onFocus={archivedWidget.preload} onClick={() => setArchiveOpen(true)}>
+                  <Icon name="archive" size={18} />
+                  <span className="app-nav-text">{t('bx.archive.cards')}</span>
+                </button>
+              </div>
+            )}
+            {current && <SidebarBoards workspaceId={current.id} />}
+          </nav>
+          <div className="lf-panel-foot">
+            <button type="button" className="app-nav-link" onPointerEnter={() => void loadShortcutsDialog()} onFocus={() => void loadShortcutsDialog()} onClick={() => setShortcutsOpen(true)}>
+              <Icon name="command" size={18} />
+              <span className="app-nav-text">{t('shortcuts.menu')}</span>
+            </button>
+          </div>
+        </div>
       </aside>
       {archiveOpened.current && currentBoardId !== null && Number.isInteger(currentBoardId) && (
         <ArchivedCardsDrawer
