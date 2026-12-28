@@ -35,6 +35,8 @@ const loadShortcutsDialog = shortcutsWidget.preload;
 // The board's archived cards: off the first load, fetched on hover/focus of its link or first open, then kept mounted.
 const archivedWidget = lazyWithRetry(() => import('./boards/archive-panel').then(m => m.ArchivedCardsDrawer));
 const ArchivedCardsDrawer = archivedWidget.Component;
+const activityWidget = lazyWithRetry(() => import('./boards/activity-panel').then(m => m.BoardActivityDrawer));
+const BoardActivityDrawer = activityWidget.Component;
 // The top bar's "Create" (a new board): the boards list's own dialog, fetched on hover/focus or first press.
 const newBoardWidget = lazyWithRetry(() => import('./boards/board-list').then(m => m.NewBoardModal));
 const NewBoardModal = newBoardWidget.Component;
@@ -275,6 +277,9 @@ function Shell() {
   const [archiveOpen, setArchiveOpen] = useState(false);
   const archiveOpened = useRef(false);
   if (archiveOpen) archiveOpened.current = true;
+  const [activityOpen, setActivityOpen] = useState(false);
+  const activityOpened = useRef(false);
+  if (activityOpen) activityOpened.current = true;
   const [creating, setCreating] = useState(false);
   const createOpened = useRef(false);
   if (creating) createOpened.current = true;
@@ -432,6 +437,10 @@ function Shell() {
                     <Icon name="archive" size={18} />
                     <span className="app-nav-text">{t('bx.archive.cards')}</span>
                   </button>
+                  <button type="button" className="app-nav-link" title={t('ba.title')} onPointerEnter={activityWidget.preload} onFocus={activityWidget.preload} onClick={() => setActivityOpen(true)}>
+                    <Icon name="activity" size={18} />
+                    <span className="app-nav-text">{t('ba.title')}</span>
+                  </button>
                 </div>
               )}
               {current && <SidebarBoards workspaceId={current.id} />}
@@ -454,6 +463,18 @@ function Shell() {
           active={archiveOpen}
           onLoadError={() => {
             setArchiveOpen(false);
+            toast.danger(t('shell.loadFailed'));
+          }}
+        />
+      )}
+      {activityOpened.current && currentBoardId !== null && Number.isInteger(currentBoardId) && (
+        <BoardActivityDrawer
+          boardId={currentBoardId}
+          open={activityOpen}
+          onClose={() => setActivityOpen(false)}
+          active={activityOpen}
+          onLoadError={() => {
+            setActivityOpen(false);
             toast.danger(t('shell.loadFailed'));
           }}
         />
