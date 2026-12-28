@@ -652,7 +652,6 @@
   "shortcuts.board": "Auf einem Board",
   "shortcuts.selectCard": "Fokussierte Karte auswählen oder abwählen",
   "shortcuts.then": "dann",
-  "tpl.strip": "Mit einer Vorlage starten",
   "tpl.blank": "Leeres Board",
   "tpl.blank.desc": "Starte leer und füge eigene Listen hinzu.",
   "tpl.sprint": "Sprint",
@@ -1859,5 +1858,11 @@
   "bx.archive.listArchived": "Die Liste {lane} ist archiviert: stelle zuerst die Liste wieder her.",
   "bx.archive.restoreList": "Liste wiederherstellen",
   "bx.archive.backIn": "{title} ist wieder in {lane}.",
-  "bx.archive.undone": "Wieder archiviert."
+  "bx.archive.undone": "Wieder archiviert.",
+  "bx.list.newHeading": "Neues Board starten",
+  "bx.list.newHint": "Jede Vorlage öffnet ein neues Board mit fertigen Listen.",
+  "bx.list.archivedNone": "Keine",
+  "boards.menuFor": "Aktionen für {name}",
+  "boards.copyLink": "Link kopieren",
+  "boards.linkCopyFailed": "Der Browser hat das Kopieren blockiert. Öffne das Board und kopiere seine Adresse."
 }

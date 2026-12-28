@@ -21,6 +21,7 @@ import {useLiveShell} from './live';
 import {TitleSetter, useWorkspace, WorkspaceProvider} from './workspace';
 import {boardsQuery, guestBoardsQuery} from './queries';
 import {backgroundStyle} from './boards/background';
+import {BoardRowMenu} from './boards/board-menu';
 
 // Heavy, rarely used: loaded on first open, on hover/focus of the search button, or when the browser is idle.
 // A failed chunk never reaches the router's error screen (`lazy.ts`): the widget just does not open.
@@ -83,15 +84,19 @@ function SidebarBoards({workspaceId}: {workspaceId: number}) {
   const items = boards.data.pages.flatMap(page => page.items);
   const starred = items.filter(b => b.starred);
   const rest = items.filter(b => !b.starred);
+  // A row is the board's link plus its ⋯ menu beside it (a button never sits inside a link).
   const row = (b: (typeof items)[number]) => (
-    <Link key={b.id} to="/b/$boardId" params={{boardId: String(b.id)}} className="app-nav-link lf-panel-board" title={b.name} preload="intent">
-      <span
-        className="lf-panel-swatch"
-        aria-hidden="true"
-        ref={node => backgroundStyle(node, {...b, bgKind: b.bgKind === 'image' ? 'solid' : b.bgKind, bgImage: null})}
-      />
-      <span className="app-nav-text"><bdi>{b.name}</bdi></span>
-    </Link>
+    <div key={b.id} className="lf-panel-row">
+      <Link to="/b/$boardId" params={{boardId: String(b.id)}} className="app-nav-link lf-panel-board" title={b.name} preload="intent">
+        <span
+          className="lf-panel-swatch"
+          aria-hidden="true"
+          ref={node => backgroundStyle(node, {...b, bgKind: b.bgKind === 'image' ? 'solid' : b.bgKind, bgImage: null})}
+        />
+        <span className="app-nav-text"><bdi>{b.name}</bdi></span>
+      </Link>
+      <BoardRowMenu board={b} workspaceId={workspaceId} />
+    </div>
   );
   return (
     <>

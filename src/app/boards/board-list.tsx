@@ -1,24 +1,24 @@
-import {useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData} from '@tanstack/react-query';
+import {useInfiniteQuery, useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import {Link, useNavigate} from '../nav';
-import {useRef, useState} from 'react';
+import {useState} from 'react';
 
 import {useI18n, useT} from '../../i18n';
 import {rules} from '../../lib/rules';
 import {Badge, Button, Card, Checkbox, EmptyState, ErrorNote, Field, Icon, IconButton, LoadingBlock, Modal, PageHeader, RadioCards, SearchInput, useForm, useToast} from '../../portal/ui';
-import {ApiError, type BoardData, type BoardSummary, call} from '../api';
+import {ApiError, type BoardSummary, call} from '../api';
 import {useDraft} from '../use-draft';
 import {boardsQuery, guestBoardsQuery} from '../queries';
 import {useWorkspace} from '../workspace';
 import {backgroundStyle} from './background';
+import {countLabel} from './archive-logic';
 import {ArchivedBoardsSection, TemplatesStrip} from './board-list-parts';
+import {useStarBoard} from './board-menu';
 import settingsCss from './settings.css?url';
 import shareBoardCss from './share-board.css?url';
 import {loadStyles} from '../styles';
 
 // This module's CSS loads with its chunk, not in the /app host page (styles.ts).
 void loadStyles(settingsCss, shareBoardCss);
-
-type Page = {items: BoardSummary[]; nextBefore: number | null};
 
 /** The "New board" dialog: the boards list and the top bar's Create button (shell.tsx) both open it. */
 export function NewBoardModal({workspaceId, open, onClose}: {workspaceId: number; open: boolean; onClose: () => void}) {
@@ -112,9 +112,6 @@ export function NewBoardModal({workspaceId, open, onClose}: {workspaceId: number
 export function BoardList() {
   const t = useT();
   const {current, pending: workspacePending} = useWorkspace();
-  const toast = useToast();
-  const {errorMessage} = useI18n();
-  const queryClient = useQueryClient();
   const [creating, setCreating] = useState(false);
   const [filter, setFilter] = useState('');
   const workspaceId = current?.id ?? 0;
@@ -123,33 +120,26 @@ export function BoardList() {
   const items = boards.data?.pages.flatMap(page => page.items);
   const sorted = items ? [...items.filter(b => b.starred), ...items.filter(b => !b.starred)] : undefined;
 
-  // Star writes run one after the other (a quick double click never lands PUT and DELETE out of order); the list
-  // AND an open board's cache are patched at once and each failure puts back only its own board.
-  const starChain = useRef<Promise<unknown>>(Promise.resolve());
-  const patchStar = (id: number, starred: boolean) => {
-    queryClient.setQueryData<InfiniteData<Page>>(['boards', workspaceId], data =>
-      data && {...data, pages: data.pages.map(p => ({...p, items: p.items.map(b => (b.id === id ? {...b, starred} : b))}))}
-    );
-    queryClient.setQueryData<BoardData>(['board', id], data => (data ? {...data, board: {...data.board, starred}} : data));
-  };
-  const star = useMutation({
-    mutationFn: ({id, starred}: {id: number; starred: boolean}) => {
-      const run = starChain.current.then(() => call(starred ? 'PUT' : 'DELETE', `/boards/${id}/star`, starred ? {} : undefined));
-      starChain.current = run.catch(() => undefined);
-      return run;
-    },
-    onMutate: ({id, starred}) => patchStar(id, starred),
-    onError: (error, {id, starred}) => {
-      patchStar(id, !starred);
-      toast.danger(errorMessage(error));
-    },
-  });
+  const star = useStarBoard(workspaceId);
 
   const newBoard = canCreate ? (
     <Button icon="plus" data-shortcut="new" onClick={() => setCreating(true)}>
       {t('boards.new')}
     </Button>
   ) : undefined;
+  // The filter box sits in the header beside New board, once there are boards to filter.
+  const hasBoards = !!sorted && sorted.length > 0;
+  const headerActions =
+    hasBoards || newBoard ? (
+      <>
+        {hasBoards && (
+          <div className="lf-bl-search">
+            <SearchInput label={t('bx.list.search')} placeholder={t('bx.list.search')} value={filter} onChange={event => setFilter(event.target.value)} autoComplete="off" />
+          </div>
+        )}
+        {newBoard}
+      </>
+    ) : undefined;
 
   const needle = filter.trim().toLowerCase();
   const visible = sorted?.filter(b => !needle || b.name.toLowerCase().includes(needle));
@@ -184,7 +174,7 @@ export function BoardList() {
 
   return (
     <div className="app-page screen-boards">
-      <PageHeader title={t('boards.title')} description={t('boards.description')} actions={newBoard} />
+      <PageHeader title={t('boards.title')} description={t('boards.description')} actions={headerActions} />
       {workspacePending || boards.isPending ? (
         workspacePending || workspaceId > 0 ? <LoadingBlock rows={3} /> : null
       ) : boards.error ? (
@@ -205,19 +195,20 @@ export function BoardList() {
         </>
       ) : (
         <>
-          <div className="lf-list-tools">
-            <SearchInput label={t('bx.list.search')} placeholder={t('bx.list.search')} value={filter} onChange={event => setFilter(event.target.value)} autoComplete="off" />
-          </div>
           {visible && visible.length === 0 && <p className="lf-settings-sub" role="status">{t('bx.list.noMatch', {query: filter.trim()})}</p>}
           {starredList.length > 0 && (
             <section className="lf-list-section" aria-labelledby="lf-starred-title">
-              <h2 id="lf-starred-title">{t('boards.starred')}</h2>
+              <h2 id="lf-starred-title">
+                {t('boards.starred')} <span className="lf-bl-count">{starredList.length}</span>
+              </h2>
               {grid(starredList)}
             </section>
           )}
           {restList.length > 0 && (
             <section className="lf-list-section" aria-labelledby="lf-all-title">
-              <h2 id="lf-all-title">{t('boards.all')}</h2>
+              <h2 id="lf-all-title">
+                {t('boards.all')} <span className="lf-bl-count">{countLabel(restList.length, !needle && boards.hasNextPage)}</span>
+              </h2>
               {grid(restList)}
             </section>
           )}
@@ -228,6 +219,7 @@ export function BoardList() {
               </Button>
             </div>
           )}
+          {canCreate && workspaceId > 0 && <TemplatesStrip workspaceId={workspaceId} />}
         </>
       )}
       {workspaceId > 0 && !boards.isPending && <ArchivedBoardsSection workspaceId={workspaceId} />}

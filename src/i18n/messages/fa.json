@@ -652,7 +652,6 @@
   "shortcuts.board": "در برد",
   "shortcuts.selectCard": "انتخاب یا لغو انتخاب کارت فعال",
   "shortcuts.then": "سپس",
-  "tpl.strip": "شروع از یک قالب",
   "tpl.blank": "بورد خالی",
   "tpl.blank.desc": "خالی شروع کنید و فهرست‌های خودتان را اضافه کنید.",
   "tpl.sprint": "اسپرینت",
@@ -1859,5 +1858,11 @@
   "bx.archive.listArchived": "فهرست {lane} بایگانی شده است: اول فهرست را بازگردانید.",
   "bx.archive.restoreList": "بازگردانی فهرست",
   "bx.archive.backIn": "{title} به {lane} برگشت.",
-  "bx.archive.undone": "دوباره بایگانی شد."
+  "bx.archive.undone": "دوباره بایگانی شد.",
+  "bx.list.newHeading": "شروع یک تخته تازه",
+  "bx.list.newHint": "هر کدام یک تخته تازه با فهرست‌های آماده باز می‌کند.",
+  "bx.list.archivedNone": "هیچ",
+  "boards.menuFor": "کارهای {name}",
+  "boards.copyLink": "کپی پیوند",
+  "boards.linkCopyFailed": "مرورگر جلوی کپی را گرفت. تخته را باز کنید و نشانی آن را کپی کنید."
 }

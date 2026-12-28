@@ -648,7 +648,6 @@
   "shortcuts.board": "ในบอร์ด",
   "shortcuts.selectCard": "เลือกหรือยกเลิกการเลือกการ์ดที่โฟกัสอยู่",
   "shortcuts.then": "แล้ว",
-  "tpl.strip": "เริ่มจากเทมเพลต",
   "tpl.blank": "บอร์ดว่าง",
   "tpl.blank.desc": "เริ่มจากว่างเปล่าแล้วเพิ่มรายการของคุณเอง",
   "tpl.sprint": "สปรินต์",
@@ -1846,5 +1845,11 @@
   "bx.archive.listArchived": "รายการ {lane} ถูกเก็บถาวร: กู้คืนรายการก่อน",
   "bx.archive.restoreList": "กู้คืนรายการ",
   "bx.archive.backIn": "{title} กลับมาอยู่ใน {lane} แล้ว",
-  "bx.archive.undone": "เก็บถาวรอีกครั้งแล้ว"
+  "bx.archive.undone": "เก็บถาวรอีกครั้งแล้ว",
+  "bx.list.newHeading": "เริ่มบอร์ดใหม่",
+  "bx.list.newHint": "แต่ละแบบจะเปิดบอร์ดใหม่พร้อมรายการที่เตรียมไว้",
+  "bx.list.archivedNone": "ไม่มี",
+  "boards.menuFor": "การทำงานสำหรับ {name}",
+  "boards.copyLink": "คัดลอกลิงก์",
+  "boards.linkCopyFailed": "เบราว์เซอร์บล็อกการคัดลอก เปิดบอร์ดแล้วคัดลอกที่อยู่แทน"
 }

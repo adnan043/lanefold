@@ -660,7 +660,6 @@
   "shortcuts.board": "На доске",
   "shortcuts.selectCard": "Выбрать карточку в фокусе или снять выбор",
   "shortcuts.then": "затем",
-  "tpl.strip": "Начать с шаблона",
   "tpl.blank": "Пустая доска",
   "tpl.blank.desc": "Начните с чистого листа и добавьте свои списки.",
   "tpl.sprint": "Спринт",
@@ -1885,5 +1884,11 @@
   "bx.archive.listArchived": "Список {lane} в архиве: сначала восстановите список.",
   "bx.archive.restoreList": "Восстановить список",
   "bx.archive.backIn": "{title} снова в списке {lane}.",
-  "bx.archive.undone": "Снова в архиве."
+  "bx.archive.undone": "Снова в архиве.",
+  "bx.list.newHeading": "Начать новую доску",
+  "bx.list.newHint": "Каждый шаблон открывает новую доску с готовыми списками.",
+  "bx.list.archivedNone": "Нет",
+  "boards.menuFor": "Действия для {name}",
+  "boards.copyLink": "Копировать ссылку",
+  "boards.linkCopyFailed": "Браузер запретил копирование. Откройте доску и скопируйте её адрес."
 }

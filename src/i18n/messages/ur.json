@@ -652,7 +652,6 @@
   "shortcuts.board": "بورڈ پر",
   "shortcuts.selectCard": "فوکس والا کارڈ منتخب کریں یا انتخاب ہٹائیں",
   "shortcuts.then": "پھر",
-  "tpl.strip": "ٹیمپلیٹ سے شروع کریں",
   "tpl.blank": "خالی بورڈ",
   "tpl.blank.desc": "خالی شروع کریں اور اپنی فہرستیں شامل کریں۔",
   "tpl.sprint": "اسپرنٹ",
@@ -1859,5 +1858,11 @@
   "bx.archive.listArchived": "فہرست {lane} آرکائیو ہے: پہلے فہرست بحال کریں۔",
   "bx.archive.restoreList": "فہرست بحال کریں",
   "bx.archive.backIn": "{title} دوبارہ {lane} میں ہے۔",
-  "bx.archive.undone": "دوبارہ آرکائیو ہو گیا۔"
+  "bx.archive.undone": "دوبارہ آرکائیو ہو گیا۔",
+  "bx.list.newHeading": "نیا بورڈ شروع کریں",
+  "bx.list.newHint": "ہر ایک تیار فہرستوں کے ساتھ ایک نیا بورڈ کھولتا ہے۔",
+  "bx.list.archivedNone": "کوئی نہیں",
+  "boards.menuFor": "{name} کے اقدامات",
+  "boards.copyLink": "لنک کاپی کریں",
+  "boards.linkCopyFailed": "براؤزر نے کاپی روک دی۔ بورڈ کھولیں اور اس کا پتا کاپی کریں۔"
 }

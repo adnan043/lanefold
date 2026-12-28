@@ -648,7 +648,6 @@
   "shortcuts.board": "Di papan",
   "shortcuts.selectCard": "Pilih atau batalkan pilihan kartu yang sedang difokuskan",
   "shortcuts.then": "lalu",
-  "tpl.strip": "Mulai dari template",
   "tpl.blank": "Board kosong",
   "tpl.blank.desc": "Mulai kosong dan tambahkan daftar Anda sendiri.",
   "tpl.sprint": "Sprint",
@@ -1846,5 +1845,11 @@
   "bx.archive.listArchived": "Daftar {lane} diarsipkan: pulihkan daftarnya dulu.",
   "bx.archive.restoreList": "Pulihkan daftar",
   "bx.archive.backIn": "{title} kembali di {lane}.",
-  "bx.archive.undone": "Diarsipkan lagi."
+  "bx.archive.undone": "Diarsipkan lagi.",
+  "bx.list.newHeading": "Mulai papan baru",
+  "bx.list.newHint": "Masing-masing membuka papan baru dengan daftar yang sudah siap.",
+  "bx.list.archivedNone": "Tidak ada",
+  "boards.menuFor": "Tindakan untuk {name}",
+  "boards.copyLink": "Salin tautan",
+  "boards.linkCopyFailed": "Browser memblokir penyalinan. Buka papan lalu salin alamatnya."
 }

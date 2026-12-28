@@ -1,0 +1,47 @@
+/* The boards list (/app/boards): bigger tiles in a grid that fills the width, "Start a new board" with a preview of
+   each template's lists, and archived boards as one slim row. docs/product/features/boards-page.md. Tokens only;
+   logical properties only (RTL); scoped to .screen-boards. */
+
+/* The header carries the filter box beside New board (one row less). */
+.screen-boards .page-header-actions { flex-wrap: wrap; gap: 0.625rem; }
+.screen-boards .lf-bl-search { inline-size: 16rem; max-inline-size: 100%; }
+
+.screen-boards .lf-list-section { display: flex; flex-direction: column; gap: 0.875rem; margin-block-end: 2rem; }
+.screen-boards .lf-list-section > h2,
+.screen-boards .lf-bl-head h2 { display: flex; align-items: baseline; gap: 0.5rem; margin: 0; font-size: 1rem; font-weight: 600; letter-spacing: -0.01em; }
+.screen-boards .lf-bl-count { color: var(--subtle); font-weight: 500; font-variant-numeric: tabular-nums; }
+.screen-boards .lf-bl-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.875rem; }
+.screen-boards .lf-bl-hint { margin: 0; color: var(--muted); font-size: 0.8125rem; }
+
+/* Tiles: four across on a laptop, a taller cover. */
+.screen-boards .lf-board-grid { grid-template-columns: repeat(auto-fill, minmax(14.5rem, 1fr)); gap: 1rem; }
+.screen-boards .lf-board-link { grid-template-rows: 7rem auto; gap: 0.625rem; padding: 0.5rem; }
+.screen-boards .lf-board-name { padding: 0 0.375rem 0.25rem; font-size: 0.875rem; }
+
+/* Start a new board: a card per template, its lists drawn as small columns. */
+.screen-boards .lf-tpl-strip { grid-template-columns: repeat(auto-fill, minmax(14.5rem, 1fr)); gap: 1rem; }
+.screen-boards .lf-tpl-strip > li { display: flex; }
+.screen-boards .lf-tpl-card { align-content: start; gap: 0.75rem; padding: 0.75rem; }
+.lf-tpl-preview { display: flex; align-items: flex-start; gap: 0.3125rem; block-size: 3.625rem; padding: 0.375rem; border-radius: 8px; background: var(--hover); overflow: hidden; }
+.lf-tpl-lane { flex: 1; display: flex; flex-direction: column; gap: 0.25rem; min-inline-size: 0; padding: 0.3125rem; border-radius: 6px; background: var(--card); }
+.lf-tpl-lane > i { display: block; block-size: 0.4375rem; border-radius: 3px; background: var(--line-strong); }
+.lf-tpl-blank { flex: 1; align-self: stretch; display: grid; place-items: center; border: 1px dashed var(--line-strong); border-radius: 6px; color: var(--subtle); }
+.lf-tpl-text { display: flex; flex-direction: column; gap: 0.1875rem; }
+.lf-tpl-card:hover:not(:disabled) .lf-tpl-preview { background: var(--accent-soft); }
+
+/* Archived boards: one row; it opens the list. */
+.lf-bl-arch { border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+.lf-bl-arch-toggle { display: flex; align-items: center; gap: 0.625rem; inline-size: 100%; min-block-size: 3rem; padding-block: 0.5rem; padding-inline: 1rem; border: 0; border-radius: var(--radius); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.lf-bl-arch-toggle:hover { background: var(--hover); }
+.lf-bl-arch-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lf-bl-arch-toggle > .icon:first-child { color: var(--muted); }
+.lf-bl-arch-name { font-weight: 600; }
+.lf-bl-arch-count { color: var(--subtle); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+/* chevron-down turned to point at the end edge while closed (right in LTR, left in RTL), down when open. */
+.lf-bl-arch-chev { margin-inline-start: auto; color: var(--subtle); rotate: -90deg; transition: rotate 0.15s ease; }
+.lf-bl-arch-chev:dir(rtl) { rotate: 90deg; }
+.lf-bl-arch-toggle[aria-expanded='true'] .lf-bl-arch-chev { rotate: 0deg; }
+.lf-bl-arch-body { padding-block: 0 1rem; padding-inline: 1rem; }
+@media (prefers-reduced-motion: reduce) { .lf-bl-arch-chev { transition: none; } }
+@media (pointer: coarse) { .lf-bl-arch-toggle { min-block-size: 44px; } }
+@media (max-width: 40rem) { .screen-boards .lf-bl-search { inline-size: 100%; } .screen-boards .page-header-actions { inline-size: 100%; } }

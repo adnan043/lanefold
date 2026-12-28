@@ -648,7 +648,6 @@
   "shortcuts.board": "ボード上",
   "shortcuts.selectCard": "フォーカス中のカードを選択または選択解除",
   "shortcuts.then": "次に",
-  "tpl.strip": "テンプレートから始める",
   "tpl.blank": "空のボード",
   "tpl.blank.desc": "空の状態から始めて、自分でリストを追加します。",
   "tpl.sprint": "スプリント",
@@ -1846,5 +1845,11 @@
   "bx.archive.listArchived": "リスト {lane} はアーカイブされています:先にリストを復元してください。",
   "bx.archive.restoreList": "リストを復元",
   "bx.archive.backIn": "{title} が {lane} に戻りました。",
-  "bx.archive.undone": "再びアーカイブしました。"
+  "bx.archive.undone": "再びアーカイブしました。",
+  "bx.list.newHeading": "新しいボードを始める",
+  "bx.list.newHint": "それぞれリストが用意された新しいボードを開きます。",
+  "bx.list.archivedNone": "なし",
+  "boards.menuFor": "{name} の操作",
+  "boards.copyLink": "リンクをコピー",
+  "boards.linkCopyFailed": "ブラウザーがコピーをブロックしました。ボードを開いてアドレスをコピーしてください。"
 }

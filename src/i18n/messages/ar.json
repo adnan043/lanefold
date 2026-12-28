@@ -668,7 +668,6 @@
   "shortcuts.board": "داخل لوحة",
   "shortcuts.selectCard": "تحديد البطاقة المركّز عليها أو إلغاء تحديدها",
   "shortcuts.then": "ثم",
-  "tpl.strip": "ابدأ من قالب",
   "tpl.blank": "لوحة فارغة",
   "tpl.blank.desc": "ابدأ فارغًا وأضف قوائمك الخاصة.",
   "tpl.sprint": "سبرنت",
@@ -1911,5 +1910,11 @@
   "bx.archive.listArchived": "القائمة {lane} مؤرشفة: استعد القائمة أولًا.",
   "bx.archive.restoreList": "استعادة القائمة",
   "bx.archive.backIn": "عادت {title} إلى {lane}.",
-  "bx.archive.undone": "أُرشفت مجددًا."
+  "bx.archive.undone": "أُرشفت مجددًا.",
+  "bx.list.newHeading": "ابدأ لوحة جديدة",
+  "bx.list.newHint": "كل قالب يفتح لوحة جديدة بقوائم جاهزة.",
+  "bx.list.archivedNone": "لا شيء",
+  "boards.menuFor": "إجراءات {name}",
+  "boards.copyLink": "نسخ الرابط",
+  "boards.linkCopyFailed": "منع المتصفح النسخ. افتح اللوحة وانسخ عنوانها."
 }

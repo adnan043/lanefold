@@ -652,7 +652,6 @@
   "shortcuts.board": "On a board",
   "shortcuts.selectCard": "Select or unselect the focused card",
   "shortcuts.then": "then",
-  "tpl.strip": "Start from a template",
   "tpl.blank": "Blank board",
   "tpl.blank.desc": "Start empty and add your own lists.",
   "tpl.sprint": "Sprint",
@@ -1859,5 +1858,11 @@
   "bx.archive.listArchived": "The list {lane} is archived: restore the list first.",
   "bx.archive.restoreList": "Restore list",
   "bx.archive.backIn": "{title} is back in {lane}.",
-  "bx.archive.undone": "Archived again."
+  "bx.archive.undone": "Archived again.",
+  "bx.list.newHeading": "Start a new board",
+  "bx.list.newHint": "Each one opens a new board with its lists ready.",
+  "bx.list.archivedNone": "None",
+  "boards.menuFor": "Actions for {name}",
+  "boards.copyLink": "Copy link",
+  "boards.linkCopyFailed": "Copying was blocked by the browser. Open the board and copy its address instead."
 }

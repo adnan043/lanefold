@@ -399,6 +399,13 @@ const ICONS = {
       <path d="M18 5v14" />
     </>
   ),
+  'more-vertical': (
+    <>
+      <circle cx="12" cy="12" r="1" />
+      <circle cx="12" cy="5" r="1" />
+      <circle cx="12" cy="19" r="1" />
+    </>
+  ),
   'more-horizontal': (
     <>
       <circle cx="12" cy="12" r="1" />

@@ -652,7 +652,6 @@
   "shortcuts.board": "বোর্ডে",
   "shortcuts.selectCard": "ফোকাস করা কার্ড বাছাই করুন বা বাছাই তুলে দিন",
   "shortcuts.then": "তারপর",
-  "tpl.strip": "টেমপ্লেট থেকে শুরু করুন",
   "tpl.blank": "ফাঁকা বোর্ড",
   "tpl.blank.desc": "ফাঁকা থেকে শুরু করে নিজের তালিকা যোগ করুন।",
   "tpl.sprint": "স্প্রিন্ট",
@@ -1859,5 +1858,11 @@
   "bx.archive.listArchived": "তালিকা {lane} আর্কাইভ করা আছে: আগে তালিকাটি পুনরুদ্ধার করুন।",
   "bx.archive.restoreList": "তালিকা পুনরুদ্ধার করুন",
   "bx.archive.backIn": "{title} আবার {lane}-এ ফিরেছে।",
-  "bx.archive.undone": "আবার আর্কাইভ করা হয়েছে।"
+  "bx.archive.undone": "আবার আর্কাইভ করা হয়েছে।",
+  "bx.list.newHeading": "নতুন বোর্ড শুরু করুন",
+  "bx.list.newHint": "প্রতিটি তৈরি তালিকাসহ একটি নতুন বোর্ড খোলে।",
+  "bx.list.archivedNone": "কিছু নেই",
+  "boards.menuFor": "{name}-এর জন্য কাজ",
+  "boards.copyLink": "লিংক কপি করুন",
+  "boards.linkCopyFailed": "ব্রাউজার কপি করা আটকে দিয়েছে। বোর্ডটি খুলে তার ঠিকানা কপি করুন।"
 }

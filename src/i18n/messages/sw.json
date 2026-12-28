@@ -652,7 +652,6 @@
   "shortcuts.board": "Kwenye ubao",
   "shortcuts.selectCard": "Chagua au ondoa uteuzi wa kadi iliyolengwa",
   "shortcuts.then": "kisha",
-  "tpl.strip": "Anza na kiolezo",
   "tpl.blank": "Bodi tupu",
   "tpl.blank.desc": "Anza tupu na ongeza orodha zako mwenyewe.",
   "tpl.sprint": "Mbio fupi",
@@ -1859,5 +1858,11 @@
   "bx.archive.listArchived": "Orodha {lane} imehifadhiwa: rejesha orodha kwanza.",
   "bx.archive.restoreList": "Rejesha orodha",
   "bx.archive.backIn": "{title} imerudi kwenye {lane}.",
-  "bx.archive.undone": "Imehifadhiwa tena."
+  "bx.archive.undone": "Imehifadhiwa tena.",
+  "bx.list.newHeading": "Anzisha ubao mpya",
+  "bx.list.newHint": "Kila moja hufungua ubao mpya wenye orodha tayari.",
+  "bx.list.archivedNone": "Hakuna",
+  "boards.menuFor": "Vitendo vya {name}",
+  "boards.copyLink": "Nakili kiungo",
+  "boards.linkCopyFailed": "Kivinjari kimezuia kunakili. Fungua ubao kisha nakili anwani yake."
 }

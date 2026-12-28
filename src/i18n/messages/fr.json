@@ -656,7 +656,6 @@
   "shortcuts.board": "Sur un tableau",
   "shortcuts.selectCard": "Sélectionner ou désélectionner la carte active",
   "shortcuts.then": "puis",
-  "tpl.strip": "Partir d’un modèle",
   "tpl.blank": "Tableau vide",
   "tpl.blank.desc": "Partez de zéro et ajoutez vos propres listes.",
   "tpl.sprint": "Sprint",
@@ -1872,5 +1871,11 @@
   "bx.archive.listArchived": "La liste {lane} est archivée : restaurez d'abord la liste.",
   "bx.archive.restoreList": "Restaurer la liste",
   "bx.archive.backIn": "{title} est de retour dans {lane}.",
-  "bx.archive.undone": "Archivée à nouveau."
+  "bx.archive.undone": "Archivée à nouveau.",
+  "bx.list.newHeading": "Commencer un nouveau tableau",
+  "bx.list.newHint": "Chacun ouvre un nouveau tableau avec ses listes prêtes.",
+  "bx.list.archivedNone": "Aucun",
+  "boards.menuFor": "Actions pour {name}",
+  "boards.copyLink": "Copier le lien",
+  "boards.linkCopyFailed": "Le navigateur a bloqué la copie. Ouvrez le tableau et copiez son adresse."
 }

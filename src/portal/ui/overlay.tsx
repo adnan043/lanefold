@@ -398,6 +398,7 @@ export function Menu({
   header,
   disabled,
   align = 'end',
+  icon = 'more',
 }: {
   items: MenuItem[];
   /** Shown at the top, not focusable (the user menu: who is signed in). */
@@ -408,6 +409,8 @@ export function Menu({
   trigger?: ReactNode;
   disabled?: boolean;
   align?: 'start' | 'end';
+  /** The default trigger's icon: ⋯ (`more`), or ⋮ (`more-vertical`, the sidebar's board rows). */
+  icon?: IconName;
 }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -497,7 +500,7 @@ export function Menu({
             setOpen(true);
           }
         }}>
-        {trigger ?? <Icon name="more" size={16} />}
+        {trigger ?? <Icon name={icon} size={16} />}
       </button>
       {/* In the body, not next to the trigger: an ancestor with backdrop-filter/transform (the top bar has one) makes a
           `position: fixed` child position against itself instead of the window, and the menu then jumps. */}

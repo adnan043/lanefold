@@ -284,6 +284,17 @@ export function ArchivedCardsDrawer({boardId, open, onClose}: {boardId: number; 
   );
 }
 
+/** The workspace's archived boards (keyset, 30 a page). The boards list's slim row reads the same cache for its count. */
+export const useArchivedBoards = (workspaceId: number, enabled: boolean) =>
+  useInfiniteQuery({
+    queryKey: ['archived-boards', workspaceId],
+    queryFn: ({pageParam}) => call<BoardsPage>('GET', `/workspaces/${workspaceId}/boards/archived?before=${pageParam}`),
+    initialPageParam: 0,
+    getNextPageParam: (last: BoardsPage) => last.nextBefore ?? undefined,
+    enabled: enabled && workspaceId > 0,
+    gcTime: 0,
+  });
+
 /** Archived boards of a workspace, with Restore (board admins); opened from the boards list. */
 export function ArchivedBoards({workspaceId, open}: {workspaceId: number; open: boolean}) {
   const t = useT();
@@ -291,14 +302,7 @@ export function ArchivedBoards({workspaceId, open}: {workspaceId: number; open: 
   const toast = useToast();
   const queryClient = useQueryClient();
   const [busyId, setBusyId] = useState<number | null>(null);
-  const query = useInfiniteQuery({
-    queryKey: ['archived-boards', workspaceId],
-    queryFn: ({pageParam}) => call<BoardsPage>('GET', `/workspaces/${workspaceId}/boards/archived?before=${pageParam}`),
-    initialPageParam: 0,
-    getNextPageParam: (last: BoardsPage) => last.nextBefore ?? undefined,
-    enabled: open && workspaceId > 0,
-    gcTime: 0,
-  });
+  const query = useArchivedBoards(workspaceId, open);
   const cooldown = useWriteCooldown();
   const restore = useMutation({
     mutationFn: (id: number) => call('PATCH', `/boards/${id}`, {archived: false}),
