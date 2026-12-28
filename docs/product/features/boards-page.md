@@ -31,3 +31,22 @@ No new data and no new route: the page shows the board's name, background, Priva
 - Tests: `tests/boards-page.test.ts`.
 - Strings: `bx.list.newHeading`, `bx.list.newHint` and `bx.list.archivedNone` in all 20 languages. `tpl.strip` is
   removed, because nothing reads it any more.
+
+## Board menu in the sidebar (⋯)
+
+Each board in the sidebar's Starred and Boards lists has a ⋯ menu. It shows when you hover over the row, when the row
+has keyboard focus, or while the menu is open, and always on touch screens. It offers:
+
+- **Star board / Remove star**: for anyone who can see the board. It uses the same write chain as the boards page
+  (`useStarBoard`).
+- **Copy link**: `/app/b/<id>`, with the board's id only.
+- **Duplicate board**: for board writers who are workspace members or above. It makes "<name> (copy)" and opens it, as
+  board settings does.
+- **Archive board**: for board admins, after a confirm. Archiving the board that is open goes back to the boards list.
+
+The workspace's board list (`GET /workspaces/:id/boards`) now says per board `canAdmin` and `canCopy`. They are worked
+out from my workspace role and my seat on the board, with the same `resolveBoardRole` the board routes use, in the same
+single query (one more nested select of my own seat). The routes still check every call. The integration test
+`board extras › the board list says what each board's menu may offer` keeps the flags and the routes in step.
+Files: `src/app/boards/board-menu.tsx`, `src/app/shell.tsx` (`SidebarBoards`), `src/app/sidebar.css`.
+Strings: `boards.menuFor`, `boards.copyLink` and `boards.linkCopyFailed` in all 20 languages.
