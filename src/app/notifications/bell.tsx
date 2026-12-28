@@ -19,7 +19,6 @@ export type NotificationT = {
   actor: {id: number; name: string | null} | null;
   boardId: number | null;
   cardId: number | null;
-  conversationId: number | null;
   read: boolean;
   createdAt: string;
   /** Morning digest rows only: the counts behind the line (no titles, no names). */

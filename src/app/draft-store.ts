@@ -5,7 +5,7 @@ export const DRAFT_MAX = 20000;
 const PREFIX = 'lf:draft:';
 
 export type DraftStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>;
-export type DraftKind = 'desc' | 'comment' | 'item' | 'lane' | 'cedit' | 'itemedit' | 'checklist' | 'newlist' | 'title' | 'board' | 'sfname' | 'wsname' | 'newboard' | 'capture' | 'label' | 'chat' | 'reply';
+export type DraftKind = 'desc' | 'comment' | 'item' | 'lane' | 'cedit' | 'itemedit' | 'checklist' | 'newlist' | 'title' | 'board' | 'sfname' | 'wsname' | 'newboard' | 'capture' | 'label';
 
 /** One key per user + workspace + kind + object id, so one person's or one card's text never lands in another field or account. */
 export function draftKey(workspaceId: number, kind: DraftKind, id: number, userId = 0): string {

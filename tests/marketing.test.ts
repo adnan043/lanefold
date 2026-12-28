@@ -215,7 +215,19 @@ describe('blog posts', () => {
   const files = readdirSync(dir).filter(f => f.endsWith('.md'));
   const slugs = new Set(files.map(f => f.replace(/\.md$/, '')));
 
-  it('has five posts', () => expect(files).toHaveLength(5));
+  // Four: "Kanban and chat in one place" was taken down with chat (2026-12-25); its address redirects to /blog/.
+  it('has four posts, and the chat post is gone and redirected', () => {
+    expect(files).toHaveLength(4);
+    expect(slugs.has('kanban-and-chat-in-one-place')).toBe(false);
+    expect(readFileSync('astro.config.mjs', 'utf8')).toContain("'/blog/kanban-and-chat-in-one-place': '/blog/'");
+  });
+
+  it('no post, page or site text promises chat any more', () => {
+    for (const file of files) expect(readFileSync(join(dir, file), 'utf8'), file).not.toMatch(/\bchat\b/i);
+    for (const path of ['src/content/site.ts', 'src/pages/about.astro', 'src/pages/blog/index.astro', 'src/layouts/Base.astro', 'src/pages/index.astro', 'src/pages/features.astro']) {
+      expect(readFileSync(path, 'utf8'), path).not.toMatch(/\bchat\b/i);
+    }
+  });
 
   for (const file of files) {
     it(`${file}: front matter, date, tags and internal links`, () => {
@@ -264,7 +276,7 @@ describe('seo helpers', () => {
   });
 
   it('the home graph describes the site and the app with no ratings or prices', () => {
-    const data = siteJsonLd({name: 'Lanefold'}, 'A kanban app with chat.', 'en') as {'@graph': Record<string, unknown>[]};
+    const data = siteJsonLd({name: 'Lanefold'}, 'A kanban app.', 'en') as {'@graph': Record<string, unknown>[]};
     const types = data['@graph'].map(n => n['@type']);
     expect(types).toEqual(['WebSite', 'Organization', 'SoftwareApplication']);
     const text = JSON.stringify(data);

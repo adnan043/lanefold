@@ -70,7 +70,7 @@ describe('notifications after the answer (OPS-8)', () => {
   });
 
   it('reads only a well-formed job', () => {
-    expect(readNotifyCall({userIds: [7], input})).toEqual({userIds: [7], input: {...input, conversationId: null}});
+    expect(readNotifyCall({userIds: [7], input})).toEqual({userIds: [7], input});
     expect(readNotifyCall(null)).toBeNull();
     expect(readNotifyCall({userIds: [], input})).toBeNull();
     expect(readNotifyCall({userIds: [-1], input})).toBeNull();

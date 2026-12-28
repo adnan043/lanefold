@@ -21,8 +21,8 @@ describe.skipIf(!DATABASE_URL)('notifications of lost access (integration, real 
     await db.workspaceMember.create({data: {workspaceId: ws, userId: ids.bob!, role: 'member'}});
   });
 
-  const row = (boardId: number | null, userId: number, conversationId: number | null = null) => ({
-    userId, workspaceId: ws, kind: 'comment', boardId, conversationId, actorId: ids.ann!,
+  const row = (boardId: number | null, userId: number) => ({
+    userId, workspaceId: ws, kind: 'comment', boardId, actorId: ids.ann!,
   });
 
   it('turning a board private deletes the rows of people with no seat, keeps seated people and admins', async () => {
@@ -46,10 +46,10 @@ describe.skipIf(!DATABASE_URL)('notifications of lost access (integration, real 
 
   it('the unread count is exact past 500 unread rows', async () => {
     const boardId = (await ann.post(`/site-api/workspaces/${ws}/boards`, {name: 'Open', lanes: ['One']})).json.board.id as number;
-    // Newest 600 rows point at a conversation bob is not in (hidden); the older 3 are visible.
-    const conv = await db.conversation.create({data: {workspaceId: ws, kind: 'group', createdBy: ids.ann!}, select: {id: true}});
+    // Newest 600 rows point at a private board bob has no seat on (hidden); the older 3 are visible.
+    const hidden = (await ann.post(`/site-api/workspaces/${ws}/boards`, {name: 'Secret', visibility: 'private', lanes: ['One']})).json.board.id as number;
     await db.notification.createMany({data: [row(boardId, ids.bob!), row(boardId, ids.bob!), row(boardId, ids.bob!)]});
-    await db.notification.createMany({data: Array.from({length: 600}, () => row(null, ids.bob!, conv.id))});
+    await db.notification.createMany({data: Array.from({length: 600}, () => row(hidden, ids.bob!))});
     const res = await bob.get('/site-api/notifications/unread-count');
     expect(res.json).toEqual({count: 3, more: false});
   });

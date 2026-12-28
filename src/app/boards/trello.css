@@ -73,7 +73,7 @@
   background: linear-gradient(135deg, #0c3f8c 0%, #1868db 55%, #4c8ff0 100%);
 }
 
-/* ---- the board header: name, star, privacy and views | filter, select, people, chat, share, settings ---- */
+/* ---- the board header: name, star, privacy and views | filter, select, people, share, settings ---- */
 .app-shell .lf-bh {
   position: relative;
   z-index: 20; /* its popovers (filter, people, saved filters) paint over the lists */

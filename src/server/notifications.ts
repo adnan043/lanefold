@@ -10,7 +10,7 @@ import {noteNotified} from './live';
  *     MAP-2). Whether the person may see the card is the caller's check (`eligible`, `watchersToTell`).
  * Rows carry ids only; names are looked up when the list is read.
  */
-export const NOTIFICATION_KINDS = ['assigned', 'mentioned', 'due_soon', 'comment', 'message_mention', 'card_moved', 'card_due', 'card_done', 'card_member', 'board_member', 'access_request', 'access_granted'] as const;
+export const NOTIFICATION_KINDS = ['assigned', 'mentioned', 'due_soon', 'comment', 'card_moved', 'card_due', 'card_done', 'card_member', 'board_member', 'access_request', 'access_granted'] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
 export type NotifyInput = {
@@ -20,7 +20,6 @@ export type NotifyInput = {
   actorId: number | null;
   boardId?: number | null;
   cardId?: number | null;
-  conversationId?: number | null;
 };
 
 const MAX_RECIPIENTS = 100;
@@ -111,7 +110,6 @@ export async function notifyOrThrow(db: PrismaClient, userIds: readonly number[]
       actorId: input.actorId,
       boardId: input.boardId ?? null,
       cardId: input.cardId ?? null,
-      conversationId: input.conversationId ?? null,
     })),
   });
   // PERF-1: their bells re-read the count after the answer (live.ts), instead of every bell polling every 30 s.
@@ -138,7 +136,7 @@ export function readNotifyCall(data: unknown): NotifyCall | null {
   const i = d.input;
   if (!i || typeof i !== 'object') return null;
   if (!isId(i.workspaceId) || !(NOTIFICATION_KINDS as readonly unknown[]).includes(i.kind)) return null;
-  if (!(i.actorId === null || isId(i.actorId)) || !optId(i.boardId) || !optId(i.cardId) || !optId(i.conversationId)) return null;
+  if (!(i.actorId === null || isId(i.actorId)) || !optId(i.boardId) || !optId(i.cardId)) return null;
   return {
     userIds: d.userIds as number[],
     input: {
@@ -147,7 +145,6 @@ export function readNotifyCall(data: unknown): NotifyCall | null {
       actorId: i.actorId as number | null,
       boardId: (i.boardId as number | null | undefined) ?? null,
       cardId: (i.cardId as number | null | undefined) ?? null,
-      conversationId: (i.conversationId as number | null | undefined) ?? null,
     },
   };
 }

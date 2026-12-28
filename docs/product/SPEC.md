@@ -7,11 +7,11 @@
 
 ## 1. Product
 
-**Lanefold** (working name) is a fast, calm, keyboard-first kanban app with built-in team chat, made for teams of up to about 100 members. It must be good enough that people pick it over Trello for everyday work.
+**Lanefold** (working name) is a fast, calm, keyboard-first kanban app, made for teams of up to about 100 members. It must be good enough that people pick it over Trello for everyday work.
 
 - Never hard-code the name. Read it from the platform brand (`useSite()` in the SPA, `site.name` in pages). Renaming is then a platform setting.
-- **Vocabulary (UI text lives in i18n catalogs, so it is changeable):** Workspace → Boards → **Lanes** → Cards. **Flows** = automations. **Add-ons** = integrations. Also **My Day**, **Inbox**, **Chat**. Code and database say `lane`, not `list`.
-- **Why people switch from Trello:** generous free tier (unlimited boards), built-in chat (Trello has none), My Day across all boards, Cmd+K palette and shortcuts, custom colors, 20 languages, one-click import from a Trello export, a calm UI without popover-on-popover.
+- **Vocabulary (UI text lives in i18n catalogs, so it is changeable):** Workspace → Boards → **Lanes** → Cards. **Flows** = automations. **Add-ons** = integrations. Also **My Day**, **Inbox**. (**Chat** was removed on 2026-12-25: `features/remove-chat.md`.) Code and database say `lane`, not `list`.
+- **Why people switch from Trello:** generous free tier (unlimited boards), My Day across all boards, Cmd+K palette and shortcuts, custom colors, 20 languages, one-click import from a Trello export, a calm UI without popover-on-popover.
 
 ## 2. Where everything lives (routes)
 
@@ -71,11 +71,13 @@ Why a separate `/app`: AGENTS.md allows "a separate app at its own path only whe
 8. **My Day:** cards assigned to me or due today or overdue across all workspaces, grouped Overdue / Today / Next 7 days.
 9. **Inbox:** global quick capture into a personal Inbox board; triage later.
 10. **Notifications** in app: assigned, mentioned, due soon, comment on a watched card, unread badge.
-11. **Chat** (§5a).
+11. ~~Chat~~ (§5a): removed on 2026-12-25.
 12. Light, dark, system, high contrast; custom colors (§12); 20 languages (§11); installable PWA.
 13. First-run onboarding: "Create a sample board from a template" (we cannot seed users, so the demo board is created for the signed-in user), invite teammates, try Cmd+K.
 
-### 5a. Chat
+### 5a. Chat (removed 2026-12-25)
+Chat was removed with its tables (`features/remove-chat.md`). Kept below as the record of what it was.
+
 - Conversation kinds: `DM`, `GROUP`, `CHANNEL` (`#general` created with each workspace), `BOARD` (auto-created per board, docked at the board edge).
 - Messages: plain text with clickable links (no Markdown: `**bold**` shows as typed; FE-12, 2026-12-03), @mentions, **#card chips** that open the card, threads, reactions, edit and delete (soft), pin, unread divider, mute, search scoped to my conversations. Attachments use the files flow.
 - Board links: **create card from message**, share a card into chat, optional system messages in board chat.

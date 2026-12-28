@@ -20,7 +20,6 @@ describe.skipIf(!DATABASE_URL)('api edge fixes (integration, real Postgres)', ()
   let bob: Browser; // owner of B, nothing in A
   let ids: Record<string, number>;
   let wsA: number;
-  let channel: number;
   let board: number;
 
   // The platform's file API (what src/platform/files.ts calls): `stored` is what the next completion reports.
@@ -64,7 +63,6 @@ describe.skipIf(!DATABASE_URL)('api edge fixes (integration, real Postgres)', ()
     const users = await db.user.findMany({select: {id: true, email: true}});
     ids = Object.fromEntries(users.map(u => [u.email.split('@')[0]!, u.id]));
     await db.workspaceMember.create({data: {workspaceId: wsA, userId: ids.mia!, role: 'member'}});
-    channel = (await ann.post(`/site-api/workspaces/${wsA}/conversations`, {kind: 'channel', name: 'general'})).json.conversation.id;
     board = (await ann.post(`/site-api/workspaces/${wsA}/boards`, {name: 'Secret', lanes: ['To do'], visibility: 'private'})).json.board.id;
   }, 30_000);
 
@@ -95,7 +93,6 @@ describe.skipIf(!DATABASE_URL)('api edge fixes (integration, real Postgres)', ()
     const routes: [string, string][] = [
       ['PATCH', `/site-api/workspaces/${wsA}`],
       ['POST', `/site-api/lanes/${lane}/cards`],
-      ['POST', `/site-api/conversations/${channel}/messages`],
       ['PATCH', `/site-api/boards/${board}/sharing`],
     ];
     for (const [method, path] of routes) {
@@ -118,24 +115,6 @@ describe.skipIf(!DATABASE_URL)('api edge fixes (integration, real Postgres)', ()
 
   /* ---- API-3 / DATA-3 / MAP-11: limits hold under bursts -------------------------------------------------------- */
 
-  it('40 parallel chat sends by one person store at most 20; the rest are 429, none 500 (API-3 / DATA-3)', async () => {
-    const sends = await Promise.all(
-      Array.from({length: 40}, (_, i) => mia.post(`/site-api/conversations/${channel}/messages`, {body: `burst ${i}`, clientId: `burst-${i}-${Date.now()}`}))
-    );
-    const statuses = sends.map(s => s.status);
-    expect(statuses.filter(s => s !== 201 && s !== 429)).toEqual([]);
-    const stored = await db.message.count({where: {senderId: ids.mia!}});
-    expect(stored).toBeLessThanOrEqual(20);
-    expect(statuses.filter(s => s === 201)).toHaveLength(stored);
-    const refused = sends.find(s => s.status === 429);
-    expect(refused?.headers.get('retry-after')).toBe('30');
-    // The seq has no gaps: a refused send spends nothing.
-    const seqs = (await db.message.findMany({where: {conversationId: channel}, select: {seq: true}, orderBy: {seq: 'asc'}})).map(m => Number(m.seq));
-    expect(seqs).toEqual(Array.from({length: seqs.length}, (_, i) => i + 1));
-    // Another person is not held back by mia's full minute.
-    expect((await ann.post(`/site-api/conversations/${channel}/messages`, {body: 'hi', clientId: `ann-${Date.now()}`})).status).toBe(201);
-  }, 60_000);
-
   it('the exact limiter lets exactly `max` of a parallel burst through (MAP-11)', async () => {
     const out = await Promise.all(Array.from({length: 30}, () => dbLimited(db, ids.mia!, 'test-burst', 7, 60)));
     expect(out.filter(limited => !limited)).toHaveLength(7);
@@ -143,14 +122,6 @@ describe.skipIf(!DATABASE_URL)('api edge fixes (integration, real Postgres)', ()
     expect(await dbLimited(db, ids.ann!, 'test-burst', 7, 60)).toBe(false);
     expect(await dbLimited(db, ids.mia!, 'test-other', 7, 60)).toBe(false);
   }, 30_000);
-
-  it('40 parallel mutes (limit 30 a minute) answer at most 30 times 200 (MAP-11)', async () => {
-    const res = await Promise.all(Array.from({length: 40}, () => mia.request('PUT', `/site-api/conversations/${channel}/mute`, {})));
-    const statuses = res.map(r => r.status);
-    expect(statuses.filter(s => s !== 200 && s !== 429)).toEqual([]);
-    expect(statuses.filter(s => s === 200).length).toBeLessThanOrEqual(30);
-    expect(statuses.filter(s => s === 429).length).toBeGreaterThanOrEqual(10);
-  }, 60_000);
 
   /* ---- OPS-4 / OPS-13: an outage is a 503 ------------------------------------------------------------------------ */
 
@@ -245,21 +216,23 @@ describe.skipIf(!DATABASE_URL)('api edge fixes (integration, real Postgres)', ()
 
   /* ---- SEC-3: completion checks the stored file ------------------------------------------------------------------- */
 
-  it('a chat file whose stored size differs from the announced one is refused, never counted (SEC-3)', async () => {
+  it('a card file whose stored size differs from the announced one is refused, never counted (SEC-3)', async () => {
     const used = async () => (await db.workspace.findUniqueOrThrow({where: {id: wsA}, select: {storageUsedBytes: true}})).storageUsedBytes;
+    const lane = (await db.lane.findFirstOrThrow({where: {boardId: board}, select: {id: true}})).id;
+    const card = (await ann.post(`/site-api/lanes/${lane}/cards`, {title: 'Files'})).json.items[0].id as number;
     const before = await used();
-    const grant = await mia.post(`/site-api/conversations/${channel}/attachments`, {name: 'plan.pdf', contentType: 'application/pdf', size: 1000});
+    const grant = await ann.post(`/site-api/cards/${card}/attachments/upload`, {name: 'plan.pdf', contentType: 'application/pdf', size: 1000});
     expect(grant.status).toBe(201);
     stored = {size: 9_000_000, contentType: 'application/pdf'};
-    const done = await mia.post(`/site-api/chat/attachments/${grant.json.attachmentId}/complete`, {});
+    const done = await ann.post(`/site-api/attachments/${grant.json.attachmentId}/complete`, {});
     expect(done.status).toBe(409);
     expect(done.json.error).toBe('file_mismatch');
     expect(await db.attachment.count({where: {id: grant.json.attachmentId}})).toBe(0);
     expect(await used()).toBe(before);
     // The same size and type: counted as before.
-    const ok = await mia.post(`/site-api/conversations/${channel}/attachments`, {name: 'plan.pdf', contentType: 'application/pdf', size: 1000});
+    const ok = await ann.post(`/site-api/cards/${card}/attachments/upload`, {name: 'plan.pdf', contentType: 'application/pdf', size: 1000});
     stored = {size: 1000, contentType: 'application/pdf'};
-    expect((await mia.post(`/site-api/chat/attachments/${ok.json.attachmentId}/complete`, {})).status).toBe(200);
+    expect((await ann.post(`/site-api/attachments/${ok.json.attachmentId}/complete`, {})).status).toBe(200);
     expect(Number(await used())).toBe(Number(before) + 1000);
   });
 
@@ -271,18 +244,5 @@ describe.skipIf(!DATABASE_URL)('api edge fixes (integration, real Postgres)', ()
     expect(done.status).toBe(409);
     expect(await db.attachment.count({where: {id: grant.json.uploadId}})).toBe(0);
     expect((await db.board.findUniqueOrThrow({where: {id: board}, select: {bgFileId: true}})).bgFileId).toBeNull();
-  });
-
-  /* ---- PRIV-10: a deleted DM peer ------------------------------------------------------------------------------------ */
-
-  it('after the other person deletes their account, the DM shows peer null (PRIV-10)', async () => {
-    const dm = (await ann.post(`/site-api/workspaces/${wsA}/conversations`, {kind: 'dm', userIds: [ids.mia]})).json.conversation;
-    expect(dm.peer).toEqual({id: ids.mia, name: 'mia'});
-    expect((await mia.post('/site-api/auth/delete-account', {password: 'a long test passphrase', confirm: 'DELETE'})).status).toBe(200);
-    const list = await ann.get(`/site-api/workspaces/${wsA}/conversations`);
-    const row = (list.json.items as J[]).find(c => c.id === dm.id);
-    expect(row).toMatchObject({kind: 'dm', peer: null, name: null});
-    const one = await ann.get(`/site-api/conversations/${dm.id}`);
-    expect(one.json.conversation).toMatchObject({peer: null, name: null});
   });
 });

@@ -24,7 +24,6 @@ import {
   useToast,
 } from "../../portal/ui";
 import { call } from "../api";
-import type { MemberT } from "../chat/api";
 import { useWorkspace } from "../workspace";
 import { InviteModal } from "./invite-modal";
 import {
@@ -32,6 +31,7 @@ import {
   invitesQuery,
   type JoinLinkT,
   joinLinksQuery,
+  type MemberT,
   membersListQuery,
 } from "./queries";
 import membersCss from './members.css?url';
@@ -133,7 +133,7 @@ export function Members() {
   const remove = (member: MemberT) =>
     void confirm({
       title: t("members.removeTitle", {
-        name: member.name ?? t("chat.deletedUser"),
+        name: member.name ?? t("cd.deletedUser"),
       }),
       body: t("members.removeBody"),
       confirmLabel: t("members.remove"),
@@ -199,7 +199,7 @@ export function Members() {
       key: "name",
       header: t("members.col.name"),
       cell: (m) => (
-        <Person name={m.name ?? t("chat.deletedUser")} detail={m.email ?? m.maskedEmail} />
+        <Person name={m.name ?? t("cd.deletedUser")} detail={m.email ?? m.maskedEmail} />
       ),
     },
     {
@@ -223,7 +223,7 @@ export function Members() {
         ) : m.canManage && m.role !== "owner" ? (
           <Select
             aria-label={t("members.changeRoleFor", {
-              name: m.name ?? t("chat.deletedUser"),
+              name: m.name ?? t("cd.deletedUser"),
             })}
             value={m.role}
             disabled={isBusy(m.userId)}
@@ -258,7 +258,7 @@ export function Members() {
           {m.canManage && (
             <Menu
               label={t("members.actionsFor", {
-                name: m.name ?? t("chat.deletedUser"),
+                name: m.name ?? t("cd.deletedUser"),
               })}
               disabled={isBusy(m.userId)}
               items={[

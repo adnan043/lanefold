@@ -3,7 +3,7 @@
 Facts below were checked against the code on 2026-11-03; sections 3, 3b, 3c, 3d, 4, 6, 7, 8 and 10 were corrected against the code on 2026-11-30 (audit fixes). Env var values are never written here, only names.
 
 ## 1. What Lanefold is
-A kanban app with built-in chat, on ONE Astro + Cloudflare Worker project (Hono is the only backend, Postgres via Prisma is the Site Database). The product lives at `/app/*` (host page `src/pages/app/[...path].astro`). The platform admin lives at `/dashboard` (React SPA in `src/portal/`). Public pages: `/`, `/about/`, `/pricing/`, blog, `/account/*`. Specs: `SPEC.md`, later decisions `HANDOFF.md` (wins), look `visual-identity.md`. `AGENTS.md` wins over all.
+A kanban app (chat was removed on 2026-12-25: `features/remove-chat.md`), on ONE Astro + Cloudflare Worker project (Hono is the only backend, Postgres via Prisma is the Site Database). The product lives at `/app/*` (host page `src/pages/app/[...path].astro`). The platform admin lives at `/dashboard` (React SPA in `src/portal/`). Public pages: `/`, `/about/`, `/pricing/`, blog, `/account/*`. Specs: `SPEC.md`, later decisions `HANDOFF.md` (wins), look `visual-identity.md`. `AGENTS.md` wins over all.
 
 ## 2. Repo map
 | Path | What |

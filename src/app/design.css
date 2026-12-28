@@ -136,7 +136,7 @@ button.app-nav-link {
 .app-shell .lf-board:not([style*='background']) {
   background: linear-gradient(135deg, #0c3f8c 0%, #1868db 55%, #4c8ff0 100%);
 }
-/* An open board fills the window and never grows past it (like chat), so the floating toolbar at its bottom is
+/* An open board fills the window and never grows past it, so the floating toolbar at its bottom is
    always on screen; a tall view (calendar, dashboard, workload) scrolls inside the board instead of the page. */
 .app-shell:has(.lf-board) {
   height: 100dvh;
@@ -412,7 +412,7 @@ button.app-nav-link {
   .app-shell[data-rail='collapsed'] .app-sidebar:is(:not(:hover):not(:focus-within), [data-locked]) :is(.app-nav-label, .lf-switcher .menu-trigger > svg:last-child) {
     display: none;
   }
-  .app-shell[data-rail='collapsed'] .app-sidebar:is(:not(:hover):not(:focus-within), [data-locked]) :is(.app-brand-name, .app-nav-text, .lf-switcher-name, .lf-nav-unread) {
+  .app-shell[data-rail='collapsed'] .app-sidebar:is(:not(:hover):not(:focus-within), [data-locked]) :is(.app-brand-name, .app-nav-text, .lf-switcher-name) {
     position: absolute;
     inline-size: 1px;
     block-size: 1px;

@@ -5,7 +5,7 @@ Facts come from `RUNBOOK.md`, `owner-actions.md`, `review-migrations.md`, `revie
 
 ## 1. What is ready
 
-- The Lanefold app at `/app`: boards, lanes, cards, chat, members, invites, search, My Day, settings, billing screens in test mode. (The personal Inbox was removed on 2026-11-22.)
+- The Lanefold app at `/app`: boards, lanes, cards, members, invites, search, My Day, settings, billing screens in test mode. (The personal Inbox was removed on 2026-11-22.)
 - The admin area at `/dashboard`: users, roles, workspaces, plan limits, billing settings, activity.
 - Public pages: home, about, pricing, blog, sign-in pages.
 - Database changes ("migrations"): 7 from the template are already live. Every other folder in `prisma/migrations/` (64 at the audit on 2026-11-30; more may have been added since) is waiting and Publish applies them in order. The exact list on your live database is what `npx prisma migrate status` prints (ask the developer to run it against live before you press Publish). The code is written, builds and has tests.
@@ -120,7 +120,7 @@ Open the live site and go through these. The full script is `QA-CHECKLIST.md`; r
 - [ ] **Sign up a second account** in another browser and sign in at `/app`.
 - [ ] **Create a board, add a card, move it** to another lane (drag, or "Move to..."). Reload: it stays there.
 - [ ] **Send an invite** from Members: copy the link, open it as the second account, and join. Without the mail secrets you will see "Email not set up": that is fine.
-- [ ] **Send a chat message** between the two accounts.
+- [ ] **Mention the second account** with @ in a card comment: they see it in their bell.
 - [ ] **Billing:** Settings, Billing shows Free. Choose Pro: you reach the sandbox checkout. Complete it with the sandbox test card and check the plan changes. Then move your own test workspace to Team (`owner-actions.md` step 3).
 - [ ] **Search indexes.** Four search indexes should exist: `boards_name_trgm_idx`, `cards_description_md_trgm_idx`, `cards_title_trgm_idx`, `users_name_trgm_idx`. The migration succeeds quietly even if the database refused them, so you must look. If any is missing, ask the platform to allow `pg_trgm`, then have the developer run the index SQL again (it is safe to repeat).
 - [ ] **Jobs tab** shows the lists in section 4c, and the 15-minute `notification-emails` list has run at least once without errors.

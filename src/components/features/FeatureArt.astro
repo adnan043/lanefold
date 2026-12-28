@@ -73,10 +73,10 @@ const {art} = Astro.props;
     )
   }
   {
-    art === 'chat' && (
+    art === 'comments' && (
       <>
         <rect class="fa-card fa-shade" x="24" y="24" width="360" height="304" rx="18" />
-        <text class="fa-text fa-strong" x="48" y="56"># launch</text>
+        <text class="fa-text fa-strong" x="48" y="56">Comments</text>
         <circle class="fa-c2" cx="324" cy="50" r="10" />
         <circle class="fa-c3" cx="340" cy="50" r="10" />
         <circle class="fa-c1" cx="356" cy="50" r="10" />
@@ -91,7 +91,7 @@ const {art} = Astro.props;
         <circle class="fa-c3" cx="58" cy="216" r="14" />
         <text class="fa-initials" x="58" y="220" text-anchor="middle">AK</text>
         <rect class="fa-bubble" x="80" y="200" width="216" height="72" rx="14" />
-        <text class="fa-text" x="94" y="222"><tspan class="fa-mention">@Sam</tspan> linked a card</text>
+        <text class="fa-text" x="94" y="222"><tspan class="fa-mention">@Sam</tspan> attached a file</text>
         <rect class="fa-card" x="94" y="232" width="188" height="30" rx="8" />
         <path class="fa-link" d="M106 247h6m-3-4a4 4 0 0 0-4 4 4 4 0 0 0 4 4m6-8a4 4 0 0 1 4 4 4 4 0 0 1-4 4" />
         <text class="fa-text fa-small" x="126" y="251">Fix login on mobile</text>

@@ -3,7 +3,7 @@ export function cardLinkPath(boardId: number, cardId: number): string {
   return `/app/b/${boardId}/c/${cardId}`;
 }
 
-/** The absolute address of a card, for pasting into chat or an email. */
+/** The absolute address of a card, for pasting into a message or an email. */
 export function cardLinkUrl(origin: string, boardId: number, cardId: number): string {
   return `${origin.replace(/\/+$/, '')}${cardLinkPath(boardId, cardId)}`;
 }

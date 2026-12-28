@@ -117,11 +117,11 @@ const [wide, tall, ...small] = HOME.features.items;
                   <h3>{tall.title}</h3>
                   <p>{tall.body}</p>
                 </div>
-                <div class="home-art home-art-chat" aria-hidden="true">
+                <div class="home-art home-art-comments" aria-hidden="true">
                   <span class="art-msg"><i></i><b></b></span>
                   <span class="art-msg art-msg-mine"><b></b></span>
                   <span class="art-msg"><i></i><b class="art-short"></b></span>
-                  <span class="art-link"><i></i>Linked card</span>
+                  <span class="art-link"><i></i>@Sam mentioned you</span>
                 </div>
               </li>
             )
@@ -166,18 +166,13 @@ const [wide, tall, ...small] = HOME.features.items;
                   </ul>
                 </div>
                 <div class:list={['home-row-art', `home-row-art-${row.art}`]} aria-hidden="true">
-                  {row.art === 'chat' && (
-                    <div class="sp-chat">
-                      <div class="sp-channels">
-                        <b># general</b>
-                        <b class="on"># launch</b>
-                        <b># design</b>
-                      </div>
+                  {row.art === 'comments' && (
+                    <div class="sp-comments">
+                      <span class="sp-card"><i></i>Fix login on mobile</span>
                       <div class="sp-thread">
                         <span class="sp-msg"><i></i><em>Can we ship the login fix today?</em></span>
                         <span class="sp-msg"><i class="sky"></i><em><strong>@Sam</strong> yes, it is in review</em></span>
-                        <span class="sp-msg sp-mine"><em>Linked it to the card</em></span>
-                        <span class="sp-card"><i></i>Fix login on mobile</span>
+                        <span class="sp-msg sp-mine"><em>👍 Moving it to Done after the check</em></span>
                       </div>
                     </div>
                   )}
@@ -196,7 +191,7 @@ const [wide, tall, ...small] = HOME.features.items;
                       <span class="sp-res on"><Icon name="plus" size={14} />Add a card<kbd>N</kbd></span>
                       <span class="sp-res"><Icon name="dashboard" size={14} />Open Launch board</span>
                       <span class="sp-res"><Icon name="sun" size={14} />Go to My Day</span>
-                      <span class="sp-res"><Icon name="chat" size={14} />Open chat</span>
+                      <span class="sp-res"><Icon name="users" size={14} />Open Members</span>
                     </div>
                   )}
                 </div>
@@ -399,7 +394,7 @@ const [wide, tall, ...small] = HOME.features.items;
                 <span class="cta-card cta-card-done"><s class="short"></s></span>
               </div>
             </div>
-            <div class="cta-chat">
+            <div class="cta-comment">
               <span class="cta-avatar"></span>
               <span class="cta-bubble"><s></s><s class="short"></s></span>
               <span class="cta-typing"><i></i><i></i><i></i></span>

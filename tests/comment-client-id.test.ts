@@ -4,7 +4,7 @@ import {keyForSend, newClientId} from '../src/app/client-id';
 
 // API-7: a card comment carries a clientId; a retry of the same comment reuses it, so the server never stores two.
 describe('comment clientId', () => {
-  it('is a fresh key the chat rule accepts', () => {
+  it('is a fresh key the server rule accepts', () => {
     const a = newClientId();
     expect(a).toMatch(/^[A-Za-z0-9_-]{8,40}$/);
     expect(newClientId()).not.toBe(a);

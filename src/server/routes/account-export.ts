@@ -16,13 +16,13 @@ import {dbLimited} from '../soft-limit';
  *                                                → the next (older) page of ONE list: `{list, items, truncated, nextBefore}`
  *
  * What is in it: the account, settings, memberships, everything the person wrote (cards they created with their
- * checklists, comments, messages, uploaded files' details, templates, recurrences, flows, saved filters), what they
- * are on (card assignments and watches, conversations), reactions, notifications, board access requests, time entries,
+ * checklists, comments, uploaded files' details, templates, recurrences, flows, saved filters), what they
+ * are on (card assignments and watches), reactions, notifications, board access requests, time entries,
  * orders and subscriptions, and their signed-in devices (browser and dates). Not in it: other people's content, the
  * card activity log (shown on each card in the app), and content others can edit (cards, checklists, card files,
  * templates, flows, recurrences) on boards the person can no longer open, e.g. in a workspace they left (`onReadableBoard`).
  *
- * OWN rows only: every read is keyed on the viewer's id (`userId | authorId | senderId | createdBy | uploadedBy`); the
+ * OWN rows only: every read is keyed on the viewer's id (`userId | authorId | createdBy | uploadedBy`); the
  * only request input is the list name (a fixed map) and a numeric cursor. Never another person's email or name:
  * memberships carry the workspace/board name, content carries only ids. Never a password, token or hash.
  *
@@ -36,7 +36,7 @@ import {dbLimited} from '../soft-limit';
  */
 const HOUR_MS = 3600_000;
 const LIMIT = 2000;
-/** Comments (up to 5,000 characters) and messages (4,000) page at 1,000, cards (20,000) at 250: a page stays a few MB. */
+/** Comments (up to 5,000 characters) page at 1,000, cards (20,000) at 250: a page stays a few MB. */
 const TEXT_LIMIT = 1000;
 const MORE_PAGES_PER_HOUR = 300;
 export const EXPORT_ACTION = 'account_data_exported';
@@ -69,16 +69,14 @@ const by = (key: string) => (row: Row) => String(row[key]);
  * flow, a recurrence) is in the export only while the person can still open it in the app: the card read routes' rule
  * (boardAccess, as the `boardReadable` filter IN the query), or for a template, an active workspace membership. A
  * workspace they left (or a private board they lost their seat on) keeps its later edits by others out of their file.
- * Their OWN words stay wherever they are (comments, messages, time-entry notes, chat files): that is their data.
+ * Their OWN words stay wherever they are (comments, time-entry notes): that is their data.
  */
 const onReadableBoard = (me: number) => ({board: boardReadable(me)});
 
-/** Card files are downloaded through the access-checked route (a fresh 5-minute link); chat files through chat's. */
-function fileLink(a: {id: number; fileId: string | null; ready: boolean; cardId: number | null; messageId: bigint | null}): string | null {
-  if (!a.fileId || !a.ready) return null;
-  if (a.cardId !== null) return `/site-api/attachments/${a.id}/view?download=1`;
-  if (a.messageId !== null) return `/site-api/chat/attachments/${a.id}/view`;
-  return null;
+/** Card files are downloaded through the access-checked route (a fresh 5-minute link). */
+function fileLink(a: {id: number; fileId: string | null; ready: boolean; cardId: number | null}): string | null {
+  if (!a.fileId || !a.ready || a.cardId === null) return null;
+  return `/site-api/attachments/${a.id}/view?download=1`;
 }
 
 export const EXPORT_LISTS = {
@@ -152,9 +150,9 @@ export const EXPORT_LISTS = {
     limit: LIMIT, parse: intCursor, cursor: by('id'),
     read: async (db, me, before, take) =>
       (await db.attachment.findMany({
-        // A card's file only while its card can be opened; a chat file (or one not sent yet) is the person's own upload.
+        // A card's file only while its card can be opened; a file not on a card (a board photo) is the person's own upload.
         where: {uploadedBy: me, OR: [{cardId: null}, {card: onReadableBoard(me)}], ...(before !== null ? {id: {lt: before as number}} : {})},
-        select: {id: true, workspaceId: true, cardId: true, messageId: true, fileId: true, url: true, name: true, contentType: true, size: true, ready: true, createdAt: true},
+        select: {id: true, workspaceId: true, cardId: true, fileId: true, url: true, name: true, contentType: true, size: true, ready: true, createdAt: true},
         orderBy: {id: 'desc'}, take,
       })).map(({fileId, ...a}) => ({...a, download: fileLink({...a, fileId})})),
   },
@@ -167,25 +165,6 @@ export const EXPORT_LISTS = {
         orderBy: {id: 'desc'}, take,
       }),
   },
-  messages: {
-    limit: TEXT_LIMIT, parse: bigCursor, cursor: by('id'),
-    read: (db, me, before, take) =>
-      db.message.findMany({
-        where: {senderId: me, ...(before !== null ? {id: {lt: before as bigint}} : {})},
-        select: {id: true, conversationId: true, workspaceId: true, parentId: true, bodyMd: true, createdAt: true, editedAt: true, deletedAt: true},
-        orderBy: {id: 'desc'}, take,
-      }),
-  },
-  conversations: {
-    limit: LIMIT, parse: intCursor, cursor: by('conversationId'),
-    read: async (db, me, before, take) =>
-      (await db.conversationMember.findMany({
-        where: {userId: me, ...(before !== null ? {conversationId: {lt: before as number}} : {})},
-        // The kind only: a DM's or group's other people are never named here.
-        select: {conversationId: true, workspaceId: true, mutedAt: true, createdAt: true, conversation: {select: {kind: true}}},
-        orderBy: {conversationId: 'desc'}, take,
-      })).map(m => ({conversationId: m.conversationId, workspaceId: m.workspaceId, kind: m.conversation.kind, mutedAt: m.mutedAt, joinedAt: m.createdAt})),
-  },
   commentReactions: {
     limit: LIMIT, parse: reactionCursor, cursor: row => `${row.commentId as number}:${row.emoji as string}`,
     read: (db, me, before, take) => {
@@ -196,15 +175,6 @@ export const EXPORT_LISTS = {
         orderBy: [{commentId: 'desc'}, {emoji: 'desc'}], take,
       });
     },
-  },
-  messageReactions: {
-    limit: LIMIT, parse: bigCursor, cursor: by('messageId'),
-    read: (db, me, before, take) =>
-      db.messageReaction.findMany({
-        where: {userId: me, ...(before !== null ? {messageId: {lt: before as bigint}} : {})},
-        select: {messageId: true, emoji: true, createdAt: true},
-        orderBy: {messageId: 'desc'}, take,
-      }),
   },
   savedFilters: {
     limit: LIMIT, parse: intCursor, cursor: by('id'),
@@ -265,7 +235,7 @@ export const EXPORT_LISTS = {
     read: (db, me, before, take) =>
       db.notification.findMany({
         where: {userId: me, ...(before !== null ? {id: {lt: before as bigint}} : {})},
-        select: {id: true, workspaceId: true, kind: true, boardId: true, cardId: true, conversationId: true, readAt: true, createdAt: true},
+        select: {id: true, workspaceId: true, kind: true, boardId: true, cardId: true, readAt: true, createdAt: true},
         orderBy: {id: 'desc'}, take,
       }),
   },
@@ -393,7 +363,7 @@ export const accountExportRoutes = new Hono()
     const body: Record<string, unknown> = {
       exportedAt: new Date().toISOString(),
       about:
-        'Your own data in this app: your account, settings, memberships, signed-in devices, payments, and what you wrote or did (cards you created with their checklists, comments, messages, files you uploaded, templates, flows). Cards, their checklists and files, templates and flows are included only from boards and workspaces you can still open, like in the app; your own comments and messages are always included. Ids refer to cards, boards, conversations and workspaces you can open in the app. Other people are never named here. A list with "truncated": true has more: the Download my data button in Settings fetches every page into this file; the rest of a list can also be read with GET /site-api/account/export/more?list=<name>&before=<nextBefore>.',
+        'Your own data in this app: your account, settings, memberships, signed-in devices, payments, and what you wrote or did (cards you created with their checklists, comments, files you uploaded, templates, flows). Cards, their checklists and files, templates and flows are included only from boards and workspaces you can still open, like in the app; your own comments are always included. Ids refer to cards, boards and workspaces you can open in the app. Other people are never named here. A list with "truncated": true has more: the Download my data button in Settings fetches every page into this file; the rest of a list can also be read with GET /site-api/account/export/more?list=<name>&before=<nextBefore>.',
       account: {...user, twoStepOn: user.totpEnabledAt !== null, totpEnabledAt: undefined},
       preferences: profile,
       devices,

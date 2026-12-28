@@ -1,7 +1,7 @@
 ---
 /**
  * The home hero's picture: an app window (title bar, sidebar, a board with
- * three lanes and the board's chat beside it), drawn in HTML and CSS
+ * three lanes and one card's comments beside it), drawn in HTML and CSS
  * (home.css, `.hv-*`) so it follows the theme. Decorative: the whole thing is
  * `aria-hidden`; its words come from `HOME.visual` in `src/content/site.ts`.
  * The only images are the small avatar photos (Unsplash portraits), kept in
@@ -68,17 +68,17 @@ const {name = 'Lanefold'} = Astro.props as {name?: string};
         }
       </div>
     </div>
-    <div class="hv-chat">
-      <span class="hv-chat-title"><i></i>{v.chatTitle}</span>
+    <div class="hv-comments">
+      <span class="hv-comments-title"><i></i>{v.commentsTitle}</span>
       {
-        v.chat.map(msg => (
+        v.comments.map(msg => (
           <div class:list={['hv-msg', {'hv-msg-mine': msg.mine}]}>
             <span class="hv-msg-who">{msg.who}</span>
             <span class="hv-bubble">{msg.text}</span>
           </div>
         ))
       }
-      <span class="hv-compose">Message the board…</span>
+      <span class="hv-compose">Write a comment…</span>
     </div>
   </div>
 </div>

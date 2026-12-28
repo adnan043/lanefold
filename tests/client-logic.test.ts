@@ -2,8 +2,7 @@ import {describe, expect, it} from 'vitest';
 
 import type {BoardData, CardT, LaneT} from '../src/app/api';
 import {appendCards, applyChanges, insertCard, mergeLanePage, moveCardInLanes, moveLaneInList, nextCursor, patchCard, removeCard} from '../src/app/board-state';
-import {totalUnread, displayName} from '../src/app/chat/api';
-import {cardTagAt, dayKey, insertMention, matchPeople, mentionAt, mentionedIds, removeCardTag, segments} from '../src/app/chat/mentions';
+import {insertMention, mentionAt} from '../src/app/cards/mentions';
 import {INTENT_TEMPLATE, TEMPLATES} from '../src/app/templates';
 import {interpolate, lookup, pluralCategory, translate} from '../src/i18n/core';
 import {formatDate, formatNumber, formatRelative} from '../src/i18n/format';
@@ -101,64 +100,16 @@ describe('board state edge cases', () => {
   });
 });
 
-describe('chat helpers', () => {
-  const pulse = (workspaceId: number, unread: number, muted = false) => ({conversationId: unread, workspaceId, lastSeq: 0, lastReadSeq: 0, unread, muted});
-  it('totalUnread skips muted and other workspaces', () => {
-    const items = [pulse(1, 3), pulse(1, 4, true), pulse(2, 5)];
-    expect(totalUnread(items)).toBe(8);
-    expect(totalUnread(items, 1)).toBe(3);
-    expect(totalUnread(undefined)).toBe(0);
-  });
-  it('displayName falls back for blank names', () => {
-    expect(displayName('  ', 'Deleted')).toBe('Deleted');
-    expect(displayName(null, 'Deleted')).toBe('Deleted');
-    expect(displayName('Ann', 'Deleted')).toBe('Ann');
-  });
-  const people = [{userId: 1, name: 'Ann'}, {userId: 2, name: 'Ann Lee'}, {userId: 3, name: null as unknown as string}, {userId: 4, name: 'Bo (QA)'}];
-  it('mentionedIds: longest name wins, boundaries respected, names with punctuation', () => {
-    expect(mentionedIds('hi @Ann Lee!', people)).toEqual([2]);
-    expect(mentionedIds('hi @Ann and @Ann Lee', people).sort()).toEqual([1, 2]);
-    expect(mentionedIds('@Annie', people)).toEqual([]);
-    expect(mentionedIds('mail@Ann', people)).toEqual([]);
-    expect(mentionedIds('x @Bo (QA), ok', people)).toEqual([4]);
-    expect(mentionedIds('@Ann', [])).toEqual([]);
-  });
-  it('mentionedIds: a later valid occurrence counts after an invalid first one', () => {
-    expect(mentionedIds('@Annie then @Ann', people)).toEqual([1]);
-  });
+describe('comment mention helpers', () => {
   it('mentionAt: caret in the middle, newline and long queries', () => {
     expect(mentionAt('a @bo and', 5)).toEqual({start: 2, query: 'bo'});
     expect(mentionAt('@a\nb', 4)).toBeNull();
     expect(mentionAt(`@${'x'.repeat(31)}`, 32)).toBeNull();
     expect(mentionAt('no at', 5)).toBeNull();
   });
-  it('card tag helpers', () => {
-    expect(cardTagAt('see #fix', 8)).toEqual({start: 4, query: 'fix'});
-    expect(cardTagAt('a#b', 3)).toBeNull();
-    expect(removeCardTag('see #fix now', 8, 4)).toEqual({text: 'see  now', caret: 4});
-  });
-  it('matchPeople ignores unnamed, caps results, empty query lists first max', () => {
-    const many = Array.from({length: 10}, (_, i) => ({userId: i, name: `P${i}`}));
-    expect(matchPeople(many, '')).toHaveLength(6);
-    expect(matchPeople(many, '', 2)).toHaveLength(2);
-    expect(matchPeople(people, '').map(p => p.userId)).not.toContain(3);
-  });
   it('insertMention at the end and the start', () => {
     expect(insertMention('@', 1, 0, 'Bo')).toEqual({text: '@Bo ', caret: 4});
     expect(insertMention('@b tail', 2, 0, 'Bo')).toEqual({text: '@Bo  tail', caret: 4});
-  });
-  it('segments: mentions, links with trailing punctuation, html stays text', () => {
-    expect(segments('hi @Ann, see https://x.io/a.', ['Ann'])).toEqual([
-      {kind: 'text', value: 'hi '}, {kind: 'mention', value: '@Ann'}, {kind: 'text', value: ', see '},
-      {kind: 'link', value: 'https://x.io/a'}, {kind: 'text', value: '.'},
-    ]);
-    expect(segments('<b>@Ann</b>', ['Ann']).map(s => s.kind)).toEqual(['text']);
-    expect(segments('', ['Ann'])).toEqual([]);
-    expect(segments('javascript:alert(1)', []).every(s => s.kind === 'text')).toBe(true);
-    expect(segments('@Ann Lee', ['Ann', 'Ann Lee'])).toEqual([{kind: 'mention', value: '@Ann Lee'}]);
-  });
-  it('dayKey separates days', () => {
-    expect(dayKey('2026-01-01T12:00:00')).not.toBe(dayKey('2026-01-02T12:00:00'));
   });
 });
 

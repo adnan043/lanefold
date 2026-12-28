@@ -12,7 +12,7 @@ import {getEntitlements, forgetEntitlements} from '../entitlements';
 import {addWatcher, notifyWatchers} from '../card-watch';
 import {FIELD_LIMITS, FIELD_ORDER, fieldCols, fieldShape, valueCols, valueMap} from '../field-shapes';
 import {boardAccess, notFound, boardReachable} from '../workspaces';
-import {isEmoji} from './chat';
+import {isEmoji} from '../emoji';
 import {HEX_RE, idOf, intField, invalid, likeEscape, objectOf, queryText, storedDiffers, textField, type FieldError} from '../validation';
 import {afterResponse, notifyAfterResponse, type WithExecutionCtx} from '../after-response';
 import {cardWithAccess, workspaceReadOnly} from '../board-access-via';
@@ -474,7 +474,7 @@ const commentBody = body(v => {
   return {ok: true, value: {body: text.value, mentions: mentions.value}};
 });
 
-/** API-7: the sender's own key for one new comment (same style as a chat message's `clientId`). */
+/** API-7: the sender's own key for one new comment, so a retried send is stored once. */
 const COMMENT_CLIENT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const newCommentBody = body(v => {
   const text = textField(v.body, 1, 5000);
@@ -627,7 +627,7 @@ const commentCols = {
 } as const;
 type CommentRow = Prisma.CommentGetPayload<{select: typeof commentCols}>;
 type ReactionGroup = {emoji: string; count: number; mine: boolean};
-/** Different emoji one comment may carry (the same cap as a chat message). */
+/** Different emoji one comment may carry. */
 const MAX_EMOJI_PER_COMMENT = 20;
 
 /**
@@ -1377,7 +1377,7 @@ export const cardDetailRoutes = new Hono()
     }
     // What the storage really holds decides, never what the browser declared at step 1 (SEC-3): a file whose stored size
     // or type differs from the reservation is refused and removed, so the bytes counter, the plan's file-size check and
-    // the stored row always describe the real file. The same check as chat and board photos (validation.ts `storedDiffers`);
+    // the stored row always describe the real file. The same check as board photos (validation.ts `storedDiffers`);
     // past it, the row's size and type ARE the stored ones.
     if (storedDiffers(done.data ?? {}, row)) {
       await Promise.all([deleteFile(c.req.url, row.fileId), db.attachment.deleteMany({where: {id: row.id, workspaceId: ctx.workspaceId, ready: false}})]);

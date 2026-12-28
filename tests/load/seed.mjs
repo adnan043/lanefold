@@ -1,4 +1,4 @@
-// Test data for the load tests: made-up accounts, workspaces, boards, cards and board chats, ALL marked so
+// Test data for the load tests: made-up accounts, workspaces, boards and cards, ALL marked so
 // cleanup.mjs can remove them (emails @loadtest.example.com, workspace names starting "LT-").
 //
 //   node --env-file=.env --import ./tests/load/lib/ts-hook.mjs tests/load/seed.mjs
@@ -6,13 +6,13 @@
 //
 // Accounts go in with SQL (sign-up is limited to a few per IP an hour, on purpose), with ONE password hash made by
 // the platform's own hashPassword(). Everything else goes through the site's real API (workspaces, boards, lanes,
-// cards, join links, joining, board chats), so the data is what the app itself writes.
+// cards, join links, joining), so the data is what the app itself writes.
 // Writes tests/load/.fixtures.json (git-ignored) for the k6 scripts.
 //
 // Layout:
-//   hot     one workspace "LT-hot" with EVERY test user, one board (4 lanes x 25 cards), its board chat
+//   hot     one workspace "LT-hot" with EVERY test user, one board (4 lanes x 25 cards)
 //   spread  one workspace per 10 users "LT-spread-NNN" (owned by the group's first user), 2 boards each
-//           (4 lanes x 10 cards), board chats
+//           (4 lanes x 10 cards)
 import {writeFileSync} from 'node:fs';
 import pg from 'pg';
 
@@ -120,8 +120,7 @@ async function makeBoard(owner, workspaceId, name, cardsPerLane) {
       await owner.ok('POST', `/lanes/${laneId}/cards`, {titles});
     }
   }
-  const conv = await owner.ok('POST', `/boards/${board.id}/conversation`);
-  return {id: board.id, lanes, conversationId: conv.conversation.id};
+  return {id: board.id, lanes};
 }
 
 async function joinLinks(owner, workspaceId, people) {

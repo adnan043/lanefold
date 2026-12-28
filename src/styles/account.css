@@ -449,7 +449,7 @@ body:has(.auth-card) {
 }
 
 .auth-mock-lane,
-.auth-mock-chat {
+.auth-mock-comments {
   display: grid;
   align-content: start;
   gap: 8px;

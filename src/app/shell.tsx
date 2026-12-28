@@ -16,7 +16,6 @@ import {PlanLimitWatcher} from './plan-limits';
 import {PreferencesSync} from './settings/sync';
 import {ThemeToggle} from './settings/theme-toggle';
 import {Shortcuts} from './shortcuts';
-import {totalUnread, usePulse} from './chat/api';
 import {NotificationBell} from './notifications/bell';
 import {useLiveShell} from './live';
 import {TitleSetter, useWorkspace, WorkspaceProvider} from './workspace';
@@ -39,11 +38,10 @@ const NewBoardModal = newBoardWidget.Component;
 
 type NavItem = {to: string; label: MessageKey; dock: MessageKey; icon: IconName; sidebarOnly?: boolean};
 
-/** The product's four homes (vocabulary: SPEC §1). Chat and the others arrive with their phases. */
+/** The product's homes (vocabulary: SPEC §1). */
 const NAV: NavItem[] = [
   {to: '/my-day', label: 'nav.myDay', dock: 'dock.myDay', icon: 'calendar'},
   {to: '/boards', label: 'nav.boards', dock: 'dock.boards', icon: 'layout-kanban'},
-  {to: '/chat', label: 'nav.chat', dock: 'dock.chat', icon: 'message'},
   {to: '/members', label: 'nav.members', dock: 'nav.members', icon: 'users', sidebarOnly: true},
 ];
 
@@ -139,7 +137,7 @@ function WorkspaceSwitcher() {
 }
 
 /**
- * The Lanefold shell: sidebar (workspace switcher, Boards / My Day / Chat), top bar (the screen's
+ * The Lanefold shell: sidebar (workspace switcher, Boards / My Day / Members), top bar (the screen's
  * `<h1>`, account menu), a bottom dock on phones, a drawer with a scrim for the sidebar. Toasts and
  * confirmations are mounted here. It reuses the dashboard's shell classes (`app.css`) plus `lf-*` (`app.css` here).
  */
@@ -181,9 +179,8 @@ function Shell() {
   const site = useSite();
   const navigate = useNavigate();
   const {workspaces, pending, current} = useWorkspace();
-  const unreadChat = totalUnread(usePulse(false).data, current?.id);
-  // PERF-1: the bell and the chat pulse are pushed while the realtime connection is up (src/app/live.ts).
-  useLiveShell(current?.id ?? null, current?.role ?? null);
+  // PERF-1: the bell is pushed while the realtime connection is up (src/app/live.ts).
+  useLiveShell();
   const titleKey = useScreenTitleKey();
   const [override, setOverride] = useState<string | null>(null);
   const siteName = site.data?.site?.name;
@@ -337,7 +334,6 @@ function Shell() {
               <Link key={item.to} to={item.to} className="app-nav-link" title={t(item.label)} activeOptions={{exact: false}}>
                 <Icon name={item.icon} size={18} />
                 <span className="app-nav-text">{t(item.label)}</span>
-                {item.to === '/chat' && unreadChat > 0 && <span className="chat-unread lf-nav-unread" aria-label={t('chat.unreadCount', {n: unreadChat})}>{unreadChat > 99 ? '99+' : unreadChat}</span>}
               </Link>
             ))}
             {currentBoardId !== null && Number.isInteger(currentBoardId) && <BoardViewLinks boardId={currentBoardId} />}
@@ -422,8 +418,8 @@ function Shell() {
           </div>
         </header>
         <main className="app-content app-content-wide lf-content" id="main">
-          {/* Inside the main column (not above the shell): a board or chat fills exactly the window, so a strip above
-              the shell pushed the board's toolbar and the chat composer off screen (QA-2026-12-22 bug 2). */}
+          {/* Inside the main column (not above the shell): a board fills exactly the window, so a strip above the
+              shell pushed the board's toolbar off screen (QA-2026-12-22 bug 2). */}
           <OfflineBanner />
           <GraceBanner />
           <TitleSetter value={setOverride}>
@@ -435,7 +431,6 @@ function Shell() {
             <Link key={item.to} to={item.to} className="lf-dock-link" activeOptions={{exact: false}}>
               <Icon name={item.icon} size={20} />
               <span>{t(item.dock)}</span>
-              {item.to === '/chat' && unreadChat > 0 && <span className="lf-dock-dot" aria-label={t('chat.unreadCount', {n: unreadChat})} />}
             </Link>
           ))}
           <Link to="/settings/appearance" className="lf-dock-link" activeOptions={{exact: false}}>

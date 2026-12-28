@@ -12,7 +12,6 @@ import {withFaces} from '../card-faces';
 import {boardLimitMessage, boardLimitReached, getEntitlements, MAX_CARDS_PER_LANE} from '../entitlements';
 import {notifyWatchers} from '../card-watch';
 import {runFlows} from '../flows/engine';
-import {ensureGeneralChannel} from '../general-channel';
 import {ownedWorkspaceCapReached, workspaceCapMessage} from '../workspace-cap';
 import {BOARD_LOCK_TIMEOUT, BoardGone, bumpRev} from '../board-rev';
 import {noteBoardChanged} from '../live';
@@ -684,8 +683,6 @@ export const boardRoutes = new Hono()
         data: {name, slug: slugOf(name), createdBy: userId, memberCount: 1, members: {create: {userId, role: 'owner'}}},
         select: {id: true, name: true, slug: true, plan: true, memberCount: true},
       });
-      // In the same transaction: a workspace never exists without its #general.
-      await ensureGeneralChannel(tx, created.id, userId);
       return created;
     });
     if (!workspace) return c.json(problem('limit_reached', workspaceCapMessage), 409);
@@ -876,7 +873,7 @@ export const boardRoutes = new Hono()
         role: access.boardRole,
         canWrite: access.canWrite,
         canAdmin: access.canAdmin,
-        // A guest sees only this board of the workspace (no chat, search or workspace pages).
+        // A guest sees only this board of the workspace (no search or workspace pages).
         guest: access.guest,
       },
       lanes: lanes.map(l => {

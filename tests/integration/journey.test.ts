@@ -22,7 +22,7 @@ const membership = (customerRef: string, price: string, status: 'active' | 'canc
 
 /**
  * The whole product path through the real Hono app, against a real Postgres, as ONE story:
- * workspace -> board -> cards -> card detail -> invites on the free plan -> roles -> chat -> search, My Day, Inbox
+ * workspace -> board -> cards -> card detail -> invites on the free plan -> roles -> search, My Day, Inbox
  * -> sandbox checkout and plan hook -> downgrade and grace -> read-only -> leaving.
  * The steps share state and run in order; each one asserts what the previous one left behind.
  */
@@ -38,7 +38,6 @@ describe.skipIf(!DATABASE_URL)('Lanefold journey (integration, real Postgres)', 
   let lane2: number;
   let lane3: number;
   let cards: J[];
-  let general: number;
   let linkToken: string;
   const realFetch = globalThis.fetch;
   const checkoutBodies: J[] = [];
@@ -80,16 +79,12 @@ describe.skipIf(!DATABASE_URL)('Lanefold journey (integration, real Postgres)', 
     await db.$disconnect();
   });
 
-  it('signs in and creates a workspace with a #general channel', async () => {
+  it('signs in and creates a workspace', async () => {
     expect((await new Browser(app).get('/site-api/workspaces')).status).toBe(401);
     const made = await ann.post('/site-api/workspaces', {name: 'Acme'});
     expect(made.status).toBe(201);
     ws = made.json.workspace.id;
     expect(made.json.workspace).toMatchObject({name: 'Acme', role: 'owner', plan: 'free', memberCount: 1});
-    const convs = await ann.get(`/site-api/workspaces/${ws}/conversations`);
-    const found = (convs.json.items as J[]).find(c => c.name === 'general');
-    expect(found).toMatchObject({kind: 'channel'});
-    general = found!.id;
   });
 
   it('creates a board from a lane list, then adds a lane and cards', async () => {
@@ -235,28 +230,6 @@ describe.skipIf(!DATABASE_URL)('Lanefold journey (integration, real Postgres)', 
     expect(await db.auditEvent.count({where: {action: 'workspace.member.role_changed'}})).toBe(2);
   });
 
-  it('chats in #general: send, read and unread', async () => {
-    const sent = await bob.post(`/site-api/conversations/${general}/messages`, {body: 'hello team', clientId: 'journey-msg-1'});
-    expect(sent.status).toBe(201);
-    expect((await bob.post(`/site-api/conversations/${general}/messages`, {body: 'hello team', clientId: 'journey-msg-1'})).status).toBe(200); // a retry, not a copy
-    expect((await bob.post(`/site-api/conversations/${general}/messages`, {body: 'second', clientId: 'journey-msg-2'})).status).toBe(201);
-
-    const pulse = async (b: Browser) => ((await b.get('/site-api/chat/pulse')).json.items as J[]).find(p => p.conversationId === general);
-    expect(await pulse(ann)).toMatchObject({lastSeq: 2, unread: 2});
-    const page = await ann.get(`/site-api/conversations/${general}/messages`);
-    expect((page.json.items as J[]).map(m => m.body)).toEqual(['hello team', 'second']);
-    expect(page.json.items[0].sender.name).toBe('bob');
-    expect(JSON.stringify(page.json)).not.toContain('@example.test');
-    expect((await ann.post(`/site-api/conversations/${general}/read`, {seq: 1})).json.unread).toBe(1);
-    expect((await ann.post(`/site-api/conversations/${general}/read`, {seq: 2})).json.unread).toBe(0);
-    expect(await pulse(ann)).toMatchObject({unread: 0});
-    // A viewer reads but cannot send.
-    expect((await ann.request('PATCH', `/site-api/workspaces/${ws}/members/${ids.cy}`, {role: 'viewer'})).status).toBe(200);
-    expect((await cy.get(`/site-api/conversations/${general}/messages`)).status).toBe(200);
-    expect((await cy.post(`/site-api/conversations/${general}/messages`, {body: 'x', clientId: 'journey-msg-3'})).status).toBe(403);
-    expect((await ann.request('PATCH', `/site-api/workspaces/${ws}/members/${ids.cy}`, {role: 'member'})).status).toBe(200);
-  });
-
   it('finds cards, shows My Day, captures into the Inbox and triages', async () => {
     const found = await ann.get(`/site-api/workspaces/${ws}/search?q=${encodeURIComponent('launch')}`);
     expect(found.status).toBe(200);
@@ -323,7 +296,6 @@ describe.skipIf(!DATABASE_URL)('Lanefold journey (integration, real Postgres)', 
     expect(entitlements).toMatchObject({overLimit: true, inGrace: false, readOnly: true});
 
     expect((await ann.get(`/site-api/boards/${board}`)).status).toBe(200);
-    expect((await ann.get(`/site-api/conversations/${general}/messages`)).status).toBe(200);
     expect((await ann.get(`/site-api/workspaces/${ws}/search?q=launch`)).status).toBe(200);
 
     const refused = [
@@ -344,7 +316,6 @@ describe.skipIf(!DATABASE_URL)('Lanefold journey (integration, real Postgres)', 
     expect((await dee.post(`/site-api/workspaces/${ws}/leave`)).status).toBe(200);
     expect(await memberCount()).toBe(3);
     expect(await db.workspaceMember.count({where: {workspaceId: ws, userId: ids.dee}})).toBe(0);
-    expect(await db.conversationMember.count({where: {workspaceId: ws, userId: ids.dee}})).toBe(0);
     // Gone for good: the workspace is a 404 to them now.
     expect((await dee.get(`/site-api/boards/${board}`)).status).toBe(404);
     expect((await dee.post(`/site-api/workspaces/${ws}/leave`)).status).toBe(404);

@@ -2,6 +2,7 @@
 title: Lanefold keyboard shortcuts
 description: The shortcuts that work in Lanefold today, how the go-to sequences work, and when shortcuts are switched off.
 publishedAt: 2026-11-02
+updatedAt: 2026-12-25
 author: The Lanefold team
 tags: [guide, shortcuts]
 ---
@@ -24,7 +25,6 @@ Press `g`, then a second key within about a second and a half:
 | --- | --- |
 | `g` then `b` | Boards |
 | `g` then `m` | My Day |
-| `g` then `c` | Chat |
 
 ## Create
 

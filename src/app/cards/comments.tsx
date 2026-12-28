@@ -12,7 +12,7 @@ import {EditorToolbar} from './editor-toolbar';
 import {PeoplePopover} from './pickers';
 import {useAction} from './parts';
 import {keyForSend} from '../client-id';
-import {insertMention, mentionAt} from '../chat/mentions';
+import {insertMention, mentionAt} from './mentions';
 import {useMe} from '../../portal/shared';
 import type {ActivityT, AttachmentT, CardActions, CommentT, DetailT, PersonT} from './use-card';
 import {attachmentMarkdown, insertOnOwnLine} from './comment-files';
@@ -166,7 +166,7 @@ function Composer({
   const [open, setOpen] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const anchor = useRef<HTMLDivElement>(null);
-  // Typing `@` lists the people of this card's board (names only, from the server), like the chat composer.
+  // Typing `@` lists the people of this card's board (names only, from the server).
   const listId = useId();
   const meId = useMe().data?.viewer.id ?? null;
   const [caret, setCaret] = useState(0);
@@ -264,7 +264,7 @@ function Composer({
       <EditorToolbar area={area} text={text} setText={setText} disabled={pending} onMention={() => setOpen(true)} onAttach={onUpload ? () => filePicker.current?.click() : undefined} />
       {listOpen && (
         <p className="visually-hidden" id={`${listId}-hint`} role="status">
-          {t('chat.suggestionsHint', {n: options.length})}
+          {t('cd.suggestionsHint', {n: options.length})}
         </p>
       )}
       <MentionBackdrop area={area} text={text} names={picked.map(p => p.name)} />
@@ -331,7 +331,7 @@ function Composer({
       />
       </div>
       {listOpen && (
-        <ul className="cd-mention-list" role="listbox" id={listId} aria-label={t('chat.mentionList')}>
+        <ul className="cd-mention-list" role="listbox" id={listId} aria-label={t('cd.mentionList')}>
           {options.map((person, index) => (
             <li
               key={person.id}
@@ -423,8 +423,8 @@ function ReactButton({comment, pending, react}: {comment: CommentT; pending: boo
         ref={button}
         type="button"
         className="button button-ghost button-sm icon-button"
-        aria-label={t('chat.react')}
-        title={t('chat.react')}
+        aria-label={t('cd.react')}
+        title={t('cd.react')}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-busy={pending || undefined}
@@ -432,7 +432,7 @@ function ReactButton({comment, pending, react}: {comment: CommentT; pending: boo
         onClick={() => setOpen(v => !v)}>
         {pending ? <span className="spinner" aria-hidden="true" /> : <Icon name="smile" size={16} />}
       </button>
-      <Popover open={open} onClose={() => setOpen(false)} anchor={button} label={t('chat.react')} align="end">
+      <Popover open={open} onClose={() => setOpen(false)} anchor={button} label={t('cd.react')} align="end">
         <div className="cd-emoji-grid">
           {QUICK_EMOJI.map(emoji => {
             const mine = comment.reactions.find(r => r.emoji === emoji)?.mine ?? false;
@@ -505,14 +505,14 @@ function CommentRow({comment, detail, actions, busy, run}: {comment: CommentT; d
         </div>
         {!editing && <Body body={comment.body} mentions={comment.mentions} />}
         {!editing && comment.reactions.length > 0 && (
-          <div className="cd-reactions" role="group" aria-label={t('chat.reactions')}>
+          <div className="cd-reactions" role="group" aria-label={t('cd.reactions')}>
             {comment.reactions.map(r => (
               <button
                 key={r.emoji}
                 type="button"
                 className="cd-reaction"
                 aria-pressed={r.mine}
-                aria-label={t('chat.reactionLabel', {emoji: r.emoji, n: r.count})}
+                aria-label={t('cd.reactionLabel', {emoji: r.emoji, n: r.count})}
                 disabled={!detail.canWrite || reacting}
                 onClick={() => void react(r.emoji, !r.mine)}>
                 <span aria-hidden="true">{r.emoji}</span> {r.count}

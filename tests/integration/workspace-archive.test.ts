@@ -100,15 +100,6 @@ describe.skipIf(!DATABASE_URL)('workspace archive (integration, real Postgres)',
     expect((await eve.post('/site-api/invites/accept', {token: link.json.token})).status).toBe(201);
   });
 
-  it('/cards/refs shows nothing for an archived workspace', async () => {
-    const board = (await ann.post(`/site-api/workspaces/${wsA}/boards`, {name: 'Launch', lanes: ['To do']})).json.board.id as number;
-    const lane = (await ann.get(`/site-api/boards/${board}`)).json.lanes[0].id as number;
-    const card = (await ann.post(`/site-api/lanes/${lane}/cards`, {titles: ['Secret plan']})).json.items[0].id as number;
-    expect((await bob.get(`/site-api/cards/refs?ids=${card}`)).json.items).toHaveLength(1);
-    await ann.post(`/site-api/workspaces/${wsA}/archive`, {confirmName: 'Alpha'});
-    for (const who of [ann, bob]) expect((await who.get(`/site-api/cards/refs?ids=${card}`)).json.items).toEqual([]);
-  });
-
   it('archived workspaces do not count toward the 10-workspace cap', async () => {
     for (let i = 0; i < 9; i++) expect((await ann.post('/site-api/workspaces', {name: `Extra ${i}`})).status).toBe(201);
     expect((await ann.post('/site-api/workspaces', {name: 'Over'})).status).toBe(409);

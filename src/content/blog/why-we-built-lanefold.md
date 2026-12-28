@@ -1,14 +1,15 @@
 ---
 title: Why we built Lanefold
-description: A kanban board and team chat in one app, so the conversation about a card lives next to the card.
+description: A calm, fast kanban board where the discussion about a card lives on the card.
 publishedAt: 2026-11-02
+updatedAt: 2026-12-25
 author: The Lanefold team
 tags: [news, product]
 ---
 
-Most small teams run their work in two places. The plan lives on a board, and the talking happens in a chat app. A card says "waiting on design", and the actual answer is somewhere in a thread nobody can find.
+Most small teams run their work in two places. The plan lives on a board, and the talking happens somewhere else. A card says "waiting on design", and the actual answer is somewhere in a thread nobody can find.
 
-Lanefold puts both in one place: a kanban board and built-in team chat.
+Lanefold keeps the discussion on the card: every card has its own comments, with @mentions that notify the person.
 
 ## The problem we kept running into
 
@@ -17,14 +18,13 @@ Work gets decided in conversation and tracked on cards. When those are two separ
 ## What Lanefold does about it
 
 - **Boards with lanes and cards.** Workspace, boards, lanes, cards: the structure you already know from kanban.
-- **Chat built in.** Channels for the team and chat tied to a board, so you can talk about work without leaving it.
-- **Cards and messages connect.** You can attach a card to a message with # and share a card into a conversation.
+- **Comments on every card.** Discuss a card where it lives, mention a teammate with @, attach a file and react with an emoji.
 - **My Day.** One screen for what is on your plate across boards.
 - **Keyboard first.** A command palette and single-key shortcuts for the things you do all day. See the [shortcuts guide](/blog/lanefold-keyboard-shortcuts/).
 
 ## Who it is for
 
-Lanefold is aimed at teams of up to about a hundred people who want a calm, fast board and do not want to stitch a chat tool onto it.
+Lanefold is aimed at teams of up to about a hundred people who want a calm, fast board that keeps the reasons behind the work in one place.
 
 ## What we are not claiming
 

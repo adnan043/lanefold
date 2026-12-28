@@ -13,7 +13,7 @@ import { idOf, invalid, objectOf } from "../validation";
 
 /**
  * In-app notifications (SPEC Phase 4). Every row is the visitor's own: `user_id` is IN every `where`.
- * Rows of a workspace the visitor left, or of a board or chat they lost access to, are left out. Another person's notification id answers 404.
+ * Rows of a workspace the visitor left, or of a board they lost access to, are left out. Another person's notification id answers 404.
  *
  *   GET  /notifications?before=&unread=1&workspaceId=   newest first, keyset on id (20 a page)
  *   GET  /notifications/unread-count                    unread AND not seen yet: exact up to 99, then 99 with `more: true`
@@ -83,10 +83,9 @@ const readAllBody = validator("json", (value, c) => {
 });
 
 /**
- * SQL (alias `n` = notifications) that keeps only rows whose board or chat the visitor may still see: a private
- * board needs a seat (or workspace owner/admin), a DM or group needs a membership row, a board chat follows its
- * board, a channel follows the workspace membership. A row that lost its target is EXCLUDED (list and count), not
- * returned hollow. All values are bound parameters.
+ * SQL (alias `n` = notifications) that keeps only rows whose board the visitor may still see: a private board needs
+ * a seat (or workspace owner/admin), a personal Inbox only its owner. A row that lost its target is EXCLUDED (list and
+ * count), not returned hollow. All values are bound parameters.
  */
 function visibleSql(userId: number): Prisma.Sql {
   const boardOk = (boardId: Prisma.Sql) => Prisma.sql`EXISTS (
@@ -96,19 +95,12 @@ function visibleSql(userId: number): Prisma.Sql {
       AND (b.visibility <> 'private'
         OR EXISTS (SELECT 1 FROM board_members bm WHERE bm.board_id = b.id AND bm.user_id = ${userId})
         OR EXISTS (SELECT 1 FROM workspace_members wm WHERE wm.workspace_id = b.workspace_id AND wm.user_id = ${userId} AND wm.role IN ('owner', 'admin'))))`;
-  return Prisma.sql`(n.board_id IS NULL OR ${boardOk(Prisma.sql`n.board_id`)})
-    AND (n.conversation_id IS NULL OR EXISTS (
-      SELECT 1 FROM conversations cv
-      WHERE cv.id = n.conversation_id AND cv.workspace_id = n.workspace_id
-        AND (cv.kind = 'channel'
-          OR (cv.kind = 'board' AND cv.board_id IS NOT NULL AND ${boardOk(Prisma.sql`cv.board_id`)})
-          OR (cv.kind NOT IN ('channel', 'board')
-            AND EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.conversation_id = cv.id AND cm.user_id = ${userId})))))`;
+  return Prisma.sql`(n.board_id IS NULL OR ${boardOk(Prisma.sql`n.board_id`)})`;
 }
 
 /**
  * The rows of `alias` (a notifications row) in my scope: a live workspace I am a member of, OR (MAP-2) a board in it I
- * hold a seat on as a guest (not a personal Inbox). A guest's row without a board (a channel mention) is out of scope.
+ * hold a seat on as a guest (not a personal Inbox). A guest's row without a board is out of scope.
  * The per-row `visibleSql` check still runs on top. Removing a guest's seat takes these rows out at once.
  */
 function scopeSql(userId: number, alias: Prisma.Sql): Prisma.Sql {
@@ -129,7 +121,6 @@ type Row = {
   actor_id: number | null;
   board_id: number | null;
   card_id: number | null;
-  conversation_id: number | null;
   read_at: Date | null;
   created_at: Date;
 };
@@ -147,7 +138,7 @@ export const notificationRoutes = new Hono()
       const { db, viewer } = c.var;
       const { before, workspaceId, unread } = c.req.valid("query");
       // ONE query. Only workspaces I am a member of (and not archived) are in scope; at most SCAN candidate rows
-      // (newest first, owner + keyset in the index), each checked for visibility; rows whose board or chat the visitor
+      // (newest first, owner + keyset in the index), each checked for visibility; rows whose board the visitor
       // lost are skipped, never scanned without limit. The actor's name and a digest row's numbers come in the same read.
       const candidates = await db.$queryRaw<
         (Row & {
@@ -158,7 +149,7 @@ export const notificationRoutes = new Hono()
           mention_count: number | null;
         })[]
       >`
-        SELECT n.id, n.workspace_id, n.kind, n.actor_id, n.board_id, n.card_id, n.conversation_id, n.read_at, n.created_at,
+        SELECT n.id, n.workspace_id, n.kind, n.actor_id, n.board_id, n.card_id, n.read_at, n.created_at,
           (${visibleSql(viewer.id!)}) AS visible,
           u.name AS actor_name, d.due_count, d.overdue_count, d.mention_count
         FROM (
@@ -208,7 +199,6 @@ export const notificationRoutes = new Hono()
           boardId: r.board_id,
           // A card is only meaningful with its board.
           cardId: r.board_id === null ? null : r.card_id,
-          conversationId: r.conversation_id,
           read: r.read_at !== null,
           createdAt: r.created_at,
         })),
@@ -231,7 +221,7 @@ export const notificationRoutes = new Hono()
       const [row] = await db.$queryRaw<{ n: number }[]>`
       SELECT count(*)::int AS n FROM (
         SELECT 1 FROM (
-          SELECT n.id, n.workspace_id, n.board_id, n.conversation_id FROM notifications n
+          SELECT n.id, n.workspace_id, n.board_id FROM notifications n
           WHERE n.user_id = ${viewer.id!} AND n.read_at IS NULL
             -- Only what came after the list was last opened (still unread there, but no longer "new").
             AND n.id > COALESCE((SELECT p.notifications_seen_id FROM user_profiles p WHERE p.user_id = ${viewer.id!}), 0)

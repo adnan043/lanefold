@@ -25,7 +25,7 @@ import {requireAuth, withDb, withViewer} from '../../platform/guards';
  *                          it would keep charging their card)                                -> cancel it (at period end)
  *                          (`subscriptionId`: their own subscription, for the in-place Cancel; `workspaceId` may be null)
  * A workspace where the viewer is the ONLY member is not a blocker by itself: it is deleted with the account, with
- * everything in it (boards, cards, chat, files), and listed in `summary.removed.workspaces` (`withContent` says whether
+ * everything in it (boards, cards, files), and listed in `summary.removed.workspaces` (`withContent` says whether
  * it holds any). `workspace_needs_action` is no longer returned (kept in the type for older clients).
  * `summary.anonymised` counts only what STAYS: rows in a workspace deleted with the account, or on their Inbox, are left
  * out (PRIV-7). The blockers and the summary use the same "deleted with the account" rule as the trigger (`SOLO`).
@@ -65,7 +65,7 @@ type BlockerRow = {
 };
 type CandidateRow = {workspace_id: number; user_id: number; name: string | null};
 type GuestBoardRow = {workspace_id: number; board_id: number; name: string};
-type SummaryRow = {memberships: number; inbox_cards: number; comments: number; messages: number; cards: number};
+type SummaryRow = {memberships: number; inbox_cards: number; comments: number; cards: number};
 type SubscriptionRow = {
   subscription_id: string;
   workspace_id: number | null;
@@ -82,7 +82,7 @@ export const accountPreflightRoutes = new Hono().get('/account/delete-preflight'
   const [rows, sums, subs] = await Promise.all([
     // The trigger's two sets: workspaces where the viewer is an owner and no other owner exists, and workspaces where
     // the viewer is the only member (any role). With the reason (null = deleted with the account) and, for those, whether
-    // they hold anything (the old "empty" rule: cards outside the viewer's Inbox, files, chat beyond the default channel).
+    // they hold anything (the old "empty" rule: cards outside the viewer's Inbox, files).
     db.$queryRaw<BlockerRow[]>`
       SELECT x.id, x.name, x.plan, x.archived, x.others, x.guests, (x.others = 0 AND x.paid) AS paid,
              -- The trigger's order: the first rule that applies is the reason.
@@ -97,10 +97,7 @@ export const accountPreflightRoutes = new Hono().get('/account/delete-preflight'
                            WHERE k.workspace_id = x.id AND b.inbox_of IS DISTINCT FROM ${uid})
                OR EXISTS (SELECT 1 FROM attachments a
                            WHERE a.workspace_id = x.id
-                             AND NOT coalesce(a.card_id IN (SELECT k.id FROM cards k JOIN boards b ON b.id = k.board_id WHERE b.inbox_of = ${uid}), false))
-               OR EXISTS (SELECT 1 FROM conversations v WHERE v.workspace_id = x.id
-                           AND NOT (v.kind = 'channel' AND v.name = 'general' AND v.board_id IS NULL))
-               OR EXISTS (SELECT 1 FROM messages m WHERE m.workspace_id = x.id))) AS with_content,
+                             AND NOT coalesce(a.card_id IN (SELECT k.id FROM cards k JOIN boards b ON b.id = k.board_id WHERE b.inbox_of = ${uid}), false)))) AS with_content,
              CASE WHEN x.plan = 'free' OR x.others > 0 THEN NULL WHEN x.renewing THEN x.renews_until ELSE x.cancelled_until END AS plan_ends_at
         FROM (
           SELECT w.id, w.name, w.plan, (w.archived_at IS NOT NULL) AS archived,
@@ -141,11 +138,6 @@ export const accountPreflightRoutes = new Hono().get('/account/delete-preflight'
                  WHERE c.author_id = ${uid} AND c.workspace_id NOT IN (SELECT workspace_id FROM solo)
                    AND c.card_id NOT IN (SELECT k.id FROM cards k WHERE k.board_id IN (SELECT id FROM inbox))
                  LIMIT ${CAP + 1}) s)::int AS comments,
-             (SELECT count(*) FROM (
-                SELECT 1 FROM messages m
-                 WHERE m.sender_id = ${uid} AND m.workspace_id NOT IN (SELECT workspace_id FROM solo)
-                   AND m.conversation_id NOT IN (SELECT v.id FROM conversations v WHERE v.board_id IN (SELECT id FROM inbox))
-                 LIMIT ${CAP + 1}) s)::int AS messages,
              (SELECT count(*) FROM (
                 SELECT 1 FROM cards k
                  WHERE k.created_by = ${uid} AND k.workspace_id NOT IN (SELECT workspace_id FROM solo)
@@ -234,7 +226,7 @@ export const accountPreflightRoutes = new Hono().get('/account/delete-preflight'
   const blockers = [...workspaceBlockers, ...subscriptionBlockers];
   // Deleted with the account: every workspace where the viewer is the only member and nothing blocks.
   const gone = rows.filter(r => r.reason === null && r.others === 0);
-  const s = sums[0] ?? {memberships: 0, inbox_cards: 0, comments: 0, messages: 0, cards: 0};
+  const s = sums[0] ?? {memberships: 0, inbox_cards: 0, comments: 0, cards: 0};
 
   c.header('Cache-Control', 'private, no-store');
   return c.json({
@@ -258,7 +250,7 @@ export const accountPreflightRoutes = new Hono().get('/account/delete-preflight'
         })),
       },
       // Kept, shown as "Deleted user": what you wrote that stays (not what goes with a workspace or your Inbox).
-      anonymised: {comments: Math.min(s.comments, CAP), messages: Math.min(s.messages, CAP), cards: Math.min(s.cards, CAP)},
+      anonymised: {comments: Math.min(s.comments, CAP), cards: Math.min(s.cards, CAP)},
       cap: CAP,
     },
   });

@@ -6,7 +6,7 @@ import {MAIL_CONCURRENCY, runPool} from '../mail/pool';
 
 /**
  * Phase 12: notification emails. ONE scheduled sweep (list `notification-emails`, background.json), never one job per
- * notification. Only @mentions (comment and chat) and assignments are mailed; everything else stays in app.
+ * notification. Only @mentions (in comments) and assignments are mailed; everything else stays in app.
  *
  * Per person (`user_profiles`): `email_notify_mode` off (default) | digest | immediate, `email_notify_cursor` (last
  * notification id already handled) and `email_notified_at`. Limits: at most ONE email per person per hour (immediate) or
@@ -22,7 +22,7 @@ import {MAIL_CONCURRENCY, runPool} from '../mail/pool';
  * next scheduled run tries again (one refused call per run, never a retry storm); the owner sees why on /dashboard.
  */
 export const NOTIFICATION_EMAIL_LIST = 'notification-emails';
-export const EMAIL_KINDS = ['mentioned', 'message_mention', 'assigned'] as const;
+export const EMAIL_KINDS = ['mentioned', 'assigned'] as const;
 export const EMAIL_MODES = ['off', 'digest', 'immediate'] as const;
 export type EmailMode = (typeof EMAIL_MODES)[number];
 export const MIN_GAP_MS: Record<'digest' | 'immediate', number> = {immediate: 3600_000, digest: 23 * 3600_000};

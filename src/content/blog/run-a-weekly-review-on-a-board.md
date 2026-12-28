@@ -2,6 +2,7 @@
 title: How to run a weekly review on a board
 description: "A 20-minute routine to keep a kanban board honest: clear the stale, check the blocked, pick the next week."
 publishedAt: 2026-11-02
+updatedAt: 2026-12-25
 author: The Lanefold team
 tags: [guide, workflow]
 ---
@@ -34,7 +35,7 @@ Choose a small number of cards that go into progress. Fewer than you think. Assi
 
 ## 6. Write it down
 
-Post a two-line summary in the board's chat: what shipped, what is next, what is blocked. It gives the team a shared picture and gives you a record.
+Write a two-line summary as a comment on a review card on the board: what shipped, what is next, what is blocked. It gives the team a shared picture and gives you a record.
 
 ## Make it a habit
 

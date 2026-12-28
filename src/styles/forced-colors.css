@@ -14,7 +14,6 @@
   .field textarea:focus-visible,
   .cd-panel input:focus-visible,
   .cd-panel textarea:focus-visible,
-  .chat-composer-box:focus-within,
   .lf-card:has(.lf-card-title:focus-visible) {
     outline: 2px solid Highlight;
     border-color: Highlight;
@@ -52,7 +51,6 @@
   .palette-item[aria-selected='true'],
   .radio-card:has(input:checked),
   .cd-pick[aria-pressed='true'],
-  .chat-conv[aria-current='page'],
   .lf-swatch[aria-checked='true'],
   .lf-swatch[aria-pressed='true'] {
     outline: 2px solid Highlight;

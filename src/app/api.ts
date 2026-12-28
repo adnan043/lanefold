@@ -172,7 +172,7 @@ export type BoardT = {
   role: 'admin' | 'member' | 'viewer';
   canWrite: boolean;
   canAdmin: boolean;
-  /** Not a member of the board's workspace: sees only the boards they were added to (no chat, search or workspace pages). */
+  /** Not a member of the board's workspace: sees only the boards they were added to (no search or workspace pages). */
   guest?: boolean;
 };
 export type BoardData = {board: BoardT; lanes: LaneT[]};

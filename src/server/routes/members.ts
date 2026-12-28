@@ -184,7 +184,7 @@ const FORBIDDEN_BODY = problem("forbidden", "You do not have access to this.");
 const lockWorkspace = (tx: Prisma.TransactionClient, workspaceId: number) =>
   tx.$queryRaw`SELECT id FROM workspaces WHERE id = ${workspaceId} FOR UPDATE`;
 
-/** Frees the seat, records the removal (leaving counts too) and drops the person's per-workspace links (boards, cards, chats). */
+/** Frees the seat, records the removal (leaving counts too) and drops the person's per-workspace links (boards, cards). */
 async function removeFromWorkspace(
   tx: Prisma.TransactionClient,
   workspaceId: number,
@@ -206,7 +206,6 @@ async function removeFromWorkspace(
   await Promise.all([
     tx.boardMember.deleteMany({ where: { workspaceId, userId } }),
     tx.cardMember.deleteMany({ where: { workspaceId, userId } }),
-    tx.conversationMember.deleteMany({ where: { workspaceId, userId } }),
     // Their notifications here can never be shown again: drop them so list and badge never scan dead rows.
     tx.notification.deleteMany({ where: { userId, workspaceId } }),
   ]);

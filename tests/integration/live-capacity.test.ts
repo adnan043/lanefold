@@ -157,21 +157,6 @@ describe.skipIf(!DATABASE_URL)('capacity for 20k (integration, real Postgres)', 
     expect(channelsOf('board.changed')).toContain(`private-ws.${wsA}.open.board.${pub}`);
   });
 
-  it('chat: a channel message to the workspace chat channel, a DM to its two people only', async () => {
-    const channel = (await ann.post(`/site-api/workspaces/${wsA}/conversations`, {kind: 'channel', name: 'talk'})).json.conversation.id;
-    const dm = (await mia.post(`/site-api/workspaces/${wsA}/conversations`, {kind: 'dm', userIds: [ids.ann]})).json.conversation.id;
-    rt.published.length = 0;
-    expect((await ann.post(`/site-api/conversations/${channel}/messages`, {body: 'hello all', clientId: 'live-c-0001'})).status).toBe(201);
-    expect(channelsOf('chat.moved')).toEqual([`private-ws.${wsA}.open.chat`]);
-    const sent = rt.published.find(p => p.event === 'chat.moved')!.data as Record<string, unknown>;
-    expect(sent).toMatchObject({conversationId: channel, workspaceId: wsA, senderId: ids.ann});
-    expect(sent.lastSeq).toBeGreaterThan(0);
-    rt.published.length = 0;
-    expect((await mia.post(`/site-api/conversations/${dm}/messages`, {body: 'just us', clientId: 'live-c-0002'})).status).toBe(201);
-    expect(channelsOf('chat.moved').sort()).toEqual([`private-user.${ids.ann}`, `private-user.${ids.mia}`].sort());
-    expect(JSON.stringify(rt.published)).not.toMatch(/just us|hello all/);
-  });
-
   it('notifications: each person on their own channel', async () => {
     await withLiveEvents('https://shop.example.test/site-api/x', () =>
       notifyOrThrow(db as never, [ids.mia!, ids.nick!], {workspaceId: wsA, kind: 'comment', actorId: ids.ann!, boardId: pub})

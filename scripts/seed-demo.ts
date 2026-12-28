@@ -1,6 +1,6 @@
 /**
  * LOCAL-ONLY demo data: gives an EXISTING user a "Demo Studio" workspace (plan team) with 3 boards,
- * ~25 cards, a #general channel and a couple of notifications, so the app can be seen populated.
+ * ~25 cards and a couple of notifications, so the app can be seen populated.
  *
  *   npm run seed:demo -- you@example.com            (or DEMO_USER_EMAIL=you@example.com npm run seed:demo)
  *   npm run seed:demo -- you@example.com --dry-run  (prints the plan, touches no database)
@@ -62,19 +62,6 @@ const BOARDS: BoardSpec[] = [
   },
 ];
 
-const MESSAGES = [
-  'Welcome to Demo Studio! This is #general.',
-  'Sprint board is set up, take a look when you have a minute.',
-  'I moved the login bug to In progress.',
-  'Reminder: content calendar review on Thursday.',
-  'The launch post draft is almost ready.',
-  'Does anyone know where the brand assets live?',
-  'Found them, I will pin the folder link here.',
-  'Drag and drop is in review now.',
-  'Nice work on search, it is really fast.',
-  'Let us wrap up the sprint on Friday.',
-];
-
 const args = process.argv.slice(2);
 const dryRun = args.includes('--dry-run') || args.includes('--dry');
 const email = (args.find(a => !a.startsWith('--')) ?? process.env.DEMO_USER_EMAIL ?? '').trim().toLowerCase();
@@ -92,7 +79,7 @@ if (dryRun) {
   console.log(`  - workspace "${NAME}" (plan team, the user as owner, the only member)`);
   for (const b of BOARDS) console.log(`  - board "${b.name}": lanes ${b.lanes.join(', ')}; ${b.labels.length} labels; ${b.cards.length} cards`);
   console.log(`  - ${nCards} cards in total, checklists, comments, due dates, the user as the only assignee`);
-  console.log(`  - #general channel with ${MESSAGES.length} messages from the user, 2 notifications`);
+  console.log('  - 2 notifications');
   console.log('It refuses unless the database is local, *_test/*_demo or SITE_PREVIEW=1, and when the demo workspace already exists.');
   process.exit(0);
 }
@@ -181,16 +168,6 @@ try {
       await tx.board.update({where: {id: board.id}, data: {nextCardNumber: nextNumber}});
     }
 
-    const conv = await tx.conversation.create({data: {workspaceId: ws.id, kind: 'channel', name: 'general', createdBy: user.id, lastSeq: MESSAGES.length}, select: {id: true}});
-    await tx.conversationMember.create({data: {conversationId: conv.id, userId: user.id, workspaceId: ws.id, lastReadSeq: MESSAGES.length}});
-    const base = Date.now() - MESSAGES.length * 3_600_000;
-    await tx.message.createMany({
-      data: MESSAGES.map((bodyMd, i) => ({
-        conversationId: conv.id, workspaceId: ws.id, seq: i + 1, senderId: user.id, bodyMd,
-        clientId: `demo-${ws.id}-${i + 1}`, createdAt: new Date(base + i * 3_600_000),
-      })),
-    });
-
     await tx.notification.createMany({
       data: [
         {userId: user.id, workspaceId: ws.id, kind: 'assigned', actorId: null, boardId: firstBoardId, cardId: firstCardId},
@@ -199,7 +176,7 @@ try {
     });
   }, {timeout: 60_000, maxWait: 10_000});
 
-  console.log(`Done: "${NAME}" created for the existing user (${nCards} cards on ${BOARDS.length} boards, #general with ${MESSAGES.length} messages). Reload the app.`);
+  console.log(`Done: "${NAME}" created for the existing user (${nCards} cards on ${BOARDS.length} boards). Reload the app.`);
 } finally {
   await db.$disconnect();
 }

@@ -1,6 +1,6 @@
 /*
- * Responsive and safe-area fixes (docs/product/reviews/responsive-audit.md). Every override below is prefixed with `:root` (one extra specificity step) so it beats app.css, cards.css and chat.css
- * whatever order the bundler loads them in (the lazy card-panel and conversation-view chunks load after this file).
+ * Responsive and safe-area fixes (docs/product/reviews/responsive-audit.md). Every override below is prefixed with `:root` (one extra specificity step) so it beats app.css and cards.css
+ * whatever order the bundler loads them in (the lazy card-panel chunk loads after this file).
  * Logical properties only (RTL). No hex, no inline styles.
  */
 
@@ -28,7 +28,6 @@
 /* Long unbroken words, URLs and emoji strings wrap instead of overflowing. */
 .lf-card,
 .lf-lane-name,
-.chat-msg-body,
 .cd-title {
   overflow-wrap: anywhere;
 }
@@ -70,9 +69,6 @@
   :root .lf-failure-region {
     bottom: calc(4.5rem + env(safe-area-inset-bottom));
   }
-  :root .chat-layout {
-    padding-block-end: calc(4.5rem + env(safe-area-inset-bottom));
-  }
 }
 
 /* Members and other tables: the focusable scroll wrapper is in the kit; keep it visibly focusable. */
@@ -90,8 +86,7 @@
   :root .lane-menu .lm-section,
   :root .cd-head .cd-close,
   :root .cd-editor-bar .icon-button,
-  :root .cd-editor-bar .menu-trigger,
-  :root .chat-msg-actions .icon-button {
+  :root .cd-editor-bar .menu-trigger {
     min-inline-size: 44px;
     min-block-size: 44px;
   }

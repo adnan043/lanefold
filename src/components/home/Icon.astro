@@ -16,7 +16,7 @@ export type IconName =
   | 'plus'
   | 'lock'
   | 'rss'
-  | 'chat'
+  | 'comment'
   | 'sun'
   | 'command'
   | 'import'
@@ -162,7 +162,7 @@ const {name, size = 24, class: className} = Astro.props;
     )
   }
   {
-    name === 'chat' && <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
+    name === 'comment' && <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
   }
   {
     name === 'sun' && (

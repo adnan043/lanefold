@@ -7,15 +7,15 @@ import {Browser, configureEnv, DATABASE_URL, db, ownerSignedIn, resetDatabase, s
  * Adversarial AUTHORIZATION matrix over EVERY route the Site API mounts (docs/agent/review.md, step 1).
  *
  * Two workspaces: A (owner ann, admin adm, member mia, viewer vic, member nick) and B (owner bob).
- * Each has a workspace-visible board, a card set, a chat conversation and an invite; A also has a PRIVATE
- * board that only mia (a board member) can see, with its own cards and board chat. Every row of the table
+ * Each has a workspace-visible board, a card set and an invite; A also has a PRIVATE
+ * board that only mia (a board member) can see, with its own cards. Every row of the table
  * below states one route: its method, path template (the way `app.routes` lists it), who may call it and
  * what everybody else must get. The checks, per row:
  *
  *   - signed out ........................ 401 (an invalid body may answer 422 first: validators run before guards)
  *   - a user of ANOTHER workspace ....... 404 (never 403 or 200), and no data of the other workspace in the body
- *   - a role below the route's minimum .. 403 (a few message / attachment routes answer 404 by design)
- *   - a non-member of the private board . 404 on the board, its cards, labels, comments, attachments, chat
+ *   - a role below the route's minimum .. 403 (a few routes answer 404 by design)
+ *   - a non-member of the private board . 404 on the board, its cards, labels, comments, attachments
  *   - site-permission routes ............ 403 for a signed-in user without that permission
  *   - EVERY response ..................... no e-mail address, no `passwordHash`
  *
@@ -46,10 +46,6 @@ type RS = {
   item: string;
   comment: string;
   attach: string;
-  conv: string;
-  msg: string;
-  chatFile: string; // a file sent with `msg`
-  chatUnsent: string; // a chat file the workspace owner uploaded and has not sent yet
   invite: string;
   link: string;
   flow: string;
@@ -57,7 +53,7 @@ type RS = {
 };
 type Fx = {
   pub: RS; // workspace A, board visible to its members
-  priv: RS; // workspace A, private board (mia only), board chat
+  priv: RS; // workspace A, private board (mia only)
   other: RS; // workspace B
   u: Record<'ann' | 'adm' | 'mia' | 'vic' | 'nick' | 'bob', number>;
   notifA: string; // a notification of ann
@@ -74,9 +70,9 @@ type Row = {
   body?: (r: RS, f: Fx) => unknown;
   /** Lowest workspace role the route accepts (default viewer: any member). */
   min?: Role;
-  /** The route also reaches boards / board chats: the private variant must be 404 for non-board-members. */
+  /** The route also reaches boards: the private variant must be 404 for non-board-members. */
   priv?: boolean;
-  /** Statuses a role below `min` gets (default 403; some message and attachment routes say 404 on purpose). */
+  /** Statuses a role below `min` gets (default 403; some routes say 404 on purpose). */
   below?: number[];
   /** A GET that needs more than a seat to answer 200 (redirects, files): skip the "allowed" check. */
   noPositive?: boolean;
@@ -256,45 +252,8 @@ const TABLE: Row[] = [
   row('PATCH /flows/:id', 'resource', {path: r => `/flows/${r.flow}`, body: () => ({name: 'ZQXFLOW2'}), min: 'admin', priv: true}),
   row('DELETE /flows/:id', 'resource', {path: r => `/flows/${r.flow}`, min: 'admin', priv: true}),
 
-  // ---- chat.ts / chat-extras.ts ------------------------------------------------------------
-  row('GET /chat/pulse', 'self'),
   // ---- realtime.ts (PERF-1): the person's own token; what it grants is tested in live-capacity.test.ts ----
   row('POST /realtime/token', 'self', {path: () => '/realtime/token', body: () => ({})}),
-  row('GET /workspaces/:id/conversations', 'resource', {path: r => `/workspaces/${r.ws}/conversations`}),
-  row('POST /workspaces/:id/conversations', 'resource', {path: r => `/workspaces/${r.ws}/conversations`, body: () => ({kind: 'channel', name: 'x'}), min: 'member'}),
-  row('GET /boards/:id/conversation', 'resource', {path: r => `/boards/${r.board}/conversation`, priv: true}),
-  row('POST /boards/:id/conversation', 'resource', {path: r => `/boards/${r.board}/conversation`, body: () => ({}), priv: true}),
-  row('GET /conversations/:id/messages', 'resource', {path: r => `/conversations/${r.conv}/messages`, priv: true}),
-  row('POST /conversations/:id/messages', 'resource', {path: r => `/conversations/${r.conv}/messages`, body: () => ({body: 'x', clientId: 'authz-client-1'}), min: 'member', priv: true}),
-  row('POST /conversations/:id/read', 'resource', {path: r => `/conversations/${r.conv}/read`, body: () => ({seq: 0}), priv: true}),
-  row('PUT /conversations/:id/mute', 'resource', {path: r => `/conversations/${r.conv}/mute`, body: () => ({}), priv: true}),
-  row('DELETE /conversations/:id/mute', 'resource', {path: r => `/conversations/${r.conv}/mute`, priv: true}),
-  // Archive / restore a channel: workspace owners and admins (a board chat is no channel: its readers get 404 anyway).
-  row('PUT /conversations/:id/archive', 'resource', {path: r => `/conversations/${r.conv}/archive`, body: () => ({}), min: 'admin', priv: true}),
-  row('DELETE /conversations/:id/archive', 'resource', {path: r => `/conversations/${r.conv}/archive`, min: 'admin', priv: true}),
-  // A channel and a board chat answer with their scope; DMs and groups: see "DM and group members" below.
-  row('GET /conversations/:id/members', 'resource', {path: r => `/conversations/${r.conv}/members`, priv: true}),
-  row('PATCH /messages/:id', 'resource', {path: r => `/messages/${r.msg}`, body: () => ({body: 'x'}), min: 'member', priv: true, below: [403, 404]}),
-  row('DELETE /messages/:id', 'resource', {path: r => `/messages/${r.msg}`, min: 'member', priv: true, below: [403, 404]}),
-  row('PUT /messages/:id/reactions', 'resource', {path: r => `/messages/${r.msg}/reactions`, body: () => ({emoji: '👍'}), min: 'member', priv: true}),
-  row('DELETE /messages/:id/reactions', 'resource', {path: r => `/messages/${r.msg}/reactions`, body: () => ({emoji: '👍'}), priv: true}),
-  row('PUT /messages/:id/pin', 'resource', {path: r => `/messages/${r.msg}/pin`, body: () => ({}), min: 'admin', priv: true}),
-  row('DELETE /messages/:id/pin', 'resource', {path: r => `/messages/${r.msg}/pin`, min: 'admin', priv: true}),
-  row('POST /messages/:id/card', 'resource', {path: r => `/messages/${r.msg}/card`, body: r => ({laneId: Number(r.lane1)}), min: 'member', priv: true, below: [403, 404]}),
-  row('GET /conversations/:id', 'resource', {path: r => `/conversations/${r.conv}`, priv: true}),
-  row('GET /cards/refs', 'self', {path: (_r, f) => `/cards/refs?ids=${f.pub.card},${f.priv.card},${f.other.card}`}),
-  row('GET /workspaces/:id/members/search', 'resource', {path: r => `/workspaces/${r.ws}/members/search?q=zq`}),
-  row('GET /workspaces/:id/chat-people', 'resource', {path: r => `/workspaces/${r.ws}/chat-people`}),
-  // ---- chat-files.ts: upload where I may send; confirm / remove only my own unsent file; view what I may read ----
-  row('POST /conversations/:id/attachments', 'resource', {
-    path: r => `/conversations/${r.conv}/attachments`,
-    body: () => ({name: 'x.pdf', contentType: 'application/pdf', size: 100}),
-    min: 'member',
-    priv: true,
-  }),
-  row('POST /chat/attachments/:id/complete', 'resource', {path: r => `/chat/attachments/${r.chatUnsent}/complete`, body: () => ({}), priv: true, note: 'the uploader only: anyone else gets 404'}),
-  row('DELETE /chat/attachments/:id', 'resource', {path: r => `/chat/attachments/${r.chatUnsent}`, priv: true, note: 'the uploader only: anyone else gets 404'}),
-  row('GET /chat/attachments/:id/view', 'resource', {path: r => `/chat/attachments/${r.chatFile}/view`, priv: true, noPositive: true}),
 
   // ---- billing.ts --------------------------------------------------------------------------
   row('GET /workspaces/:id/billing', 'resource', {path: r => `/workspaces/${r.ws}/billing`}),
@@ -486,7 +445,7 @@ const TABLE: Row[] = [
 
 describe('authz matrix: coverage', () => {
   it('lists every route of the Hono app, and nothing that is gone', () => {
-    // `ALL` entries are middleware (`.use('/chat/*', …)`), not routes.
+    // `ALL` entries are middleware (`.use('/notifications/*', …)`), not routes.
     const mounted = new Set(app.routes.filter(r => r.method !== 'ALL').map(r => `${r.method} ${r.path}`));
     const listed = new Set(TABLE.map(r => r.key));
     expect(TABLE.length, 'duplicate rows').toBe(listed.size);
@@ -509,7 +468,7 @@ const SECRET_RE = /password_?hash/i;
 const SEEDED = ['ann', 'adm', 'mia', 'vic', 'nick', 'bob'].map(n => `${n}@example.test`);
 
 const A_MARK = /ZQXALPHA|ZQXPRIV/; // everything of workspace A
-const PRIV_MARK = /ZQXPRIV/; // the private board and its chat
+const PRIV_MARK = /ZQXPRIV/; // the private board
 const B_MARK = /ZQXBETA/; // everything of workspace B
 
 describe.skipIf(!DATABASE_URL)('authz matrix (integration, real Postgres)', () => {
@@ -575,24 +534,6 @@ describe.skipIf(!DATABASE_URL)('authz matrix (integration, real Postgres)', () =
         data: {workspaceId, cardId: card, url: 'https://example.test/zqx', name: `ZQX${tag} attachment`, ready: true, uploadedBy: ownerId},
         select: {id: true},
       });
-      const conv =
-        visibility === 'private'
-          ? await db.conversation.create({data: {workspaceId, boardId, kind: 'board', createdBy: ownerId, lastSeq: 1n}, select: {id: true}})
-          : await db.conversation.create({data: {workspaceId, kind: 'channel', name: `ZQX${tag} channel`, createdBy: ownerId, lastSeq: 1n}, select: {id: true}});
-      const msg = await db.message.create({
-        data: {conversationId: conv.id, workspaceId, seq: 1n, senderId: ownerId, bodyMd: `ZQX${tag} message`, clientId: `seed-${tag}-0001`},
-        select: {id: true},
-      });
-      // Chat files (chat-files.ts): one sent with the message, one still waiting in its uploader's composer.
-      const fileIdOf = (suffix: string) => `file_${`${tag.toLowerCase()}${suffix}`.padEnd(26, '0')}`;
-      const chatFile = await db.attachment.create({
-        data: {workspaceId, messageId: msg.id, fileId: fileIdOf('s'), name: `ZQX${tag} file.pdf`, contentType: 'application/pdf', size: 10, ready: true, uploadedBy: ownerId},
-        select: {id: true},
-      });
-      const chatUnsent = await db.attachment.create({
-        data: {workspaceId, fileId: fileIdOf('u'), name: `ZQX${tag} unsent.pdf`, contentType: 'application/pdf', size: 10, ready: false, uploadedBy: ownerId},
-        select: {id: true},
-      });
       const invite = await db.workspaceInvite.create({
         data: {workspaceId, tokenHash: `${tag.toLowerCase()}${'0'.repeat(64)}`.slice(0, 64), role: 'member', expiresAt: new Date(Date.now() + 86_400_000), createdBy: ownerId},
         select: {id: true},
@@ -632,10 +573,6 @@ describe.skipIf(!DATABASE_URL)('authz matrix (integration, real Postgres)', () =
         item: String(item.id),
         comment: String(comment.id),
         attach: String(attach.id),
-        conv: String(conv.id),
-        msg: String(msg.id),
-        chatFile: String(chatFile.id),
-        chatUnsent: String(chatUnsent.id),
         invite: String(invite.id),
         link: String(link.id),
       };
@@ -837,36 +774,6 @@ describe.skipIf(!DATABASE_URL)('authz matrix (integration, real Postgres)', () =
     expect(problems, r.key).toEqual([]);
   });
 
-  it('DM and group members: only their people get the list; a workspace member outside them and an outsider get 404', async () => {
-    const dm = await db.conversation.create({data: {workspaceId: Number(f.pub.ws), kind: 'dm', dmKey: `${Math.min(f.u.ann, f.u.mia)}:${Math.max(f.u.ann, f.u.mia)}`}, select: {id: true}});
-    const group = await db.conversation.create({data: {workspaceId: Number(f.pub.ws), kind: 'group', name: 'ZQXALPHA group'}, select: {id: true}});
-    await db.conversationMember.createMany({
-      data: [
-        ...[f.u.ann, f.u.mia].map(userId => ({conversationId: dm.id, userId, workspaceId: Number(f.pub.ws)})),
-        ...[f.u.adm, f.u.vic].map(userId => ({conversationId: group.id, userId, workspaceId: Number(f.pub.ws)})),
-      ],
-    });
-    try {
-      const problems: string[] = [];
-      const A = actors();
-      const check = async (who: Actor, conv: number, want: number) => {
-        const s = await hit(problems, who, 'GET', `/conversations/${conv}/members`);
-        expectIn(problems, who, 'GET', `/conversations/${conv}/members`, s, [want], want === 200 ? 'member of the conversation' : 'not in the conversation');
-      };
-      for (const who of [A.ann, A.mia]) await check(who, dm.id, 200);
-      for (const who of [A.adm, A.vic, A.nick, A.bob]) await check(who, dm.id, 404);
-      for (const who of [A.adm, A.vic]) await check(who, group.id, 200);
-      for (const who of [A.ann, A.mia, A.nick, A.bob]) await check(who, group.id, 404);
-      const anon = await hit(problems, A.anon, 'GET', `/conversations/${dm.id}/members`);
-      expectIn(problems, A.anon, 'GET', `/conversations/${dm.id}/members`, anon, [401], 'signed out');
-      expect(problems).toEqual([]);
-      const listed = await ann.get(`/site-api/conversations/${dm.id}/members`);
-      expect((listed.json.items as J[]).map(p => p.id).sort()).toEqual([f.u.ann, f.u.mia].sort());
-    } finally {
-      await db.conversation.deleteMany({where: {id: {in: [dm.id, group.id]}}});
-    }
-  });
-
   /* ------------------------------------------------------- ids of workspace B in A's routes */
 
   describe('ids from workspace B placed in the bodies, params and queries of A', () => {
@@ -924,40 +831,6 @@ describe.skipIf(!DATABASE_URL)('authz matrix (integration, real Postgres)', () =
       expect(await db.notification.count({where: {userId: {in: [f.u.bob, f.u.nick, f.u.vic]}, cardId: Number(f.priv.card)}})).toBe(0);
     });
 
-    it('a message takes no parent, card link or mention from B (or from the private board)', async () => {
-      const before = await db.message.findUniqueOrThrow({where: {id: BigInt(f.other.msg)}, select: {replyCount: true}});
-      const parent = await ann.post(`/site-api/conversations/${f.pub.conv}/messages`, {body: 'reply', clientId: 'authz-parent-01', parentId: f.other.msg});
-      expect(parent.status, 'parentId of B').toBeGreaterThanOrEqual(400);
-      const crossConv = await ann.post(`/site-api/conversations/${f.pub.conv}/messages`, {body: 'reply', clientId: 'authz-parent-02', parentId: f.priv.msg});
-      expect(crossConv.status, 'parentId of another conversation').toBeGreaterThanOrEqual(400);
-      expect((await db.message.findUniqueOrThrow({where: {id: BigInt(f.other.msg)}, select: {replyCount: true}})).replyCount).toBe(before.replyCount);
-
-      const linked = await ann.post(`/site-api/conversations/${f.pub.conv}/messages`, {
-        body: 'links',
-        clientId: 'authz-links-001',
-        cardIds: [Number(f.other.card), Number(f.priv.card)],
-        mentions: [f.u.bob, f.u.nick],
-      });
-      expect(rejectedOrIgnored(linked.status)).toBe(true);
-      expect(await db.messageCardRef.count({where: {cardId: {in: [Number(f.other.card)]}}}), 'card of B linked').toBe(0);
-      expect(await db.messageMention.count({where: {userId: f.u.bob}}), 'user of B mentioned').toBe(0);
-      expect(JSON.stringify(linked.json)).not.toMatch(B_MARK);
-      // A viewer without a seat must not even learn the private card's title through a link.
-      const asNick = await nick.get(`/site-api/conversations/${f.pub.conv}/messages`);
-      expect(JSON.stringify(asNick.json)).not.toMatch(PRIV_MARK);
-    });
-
-    it('a conversation cannot be started with a user of B', async () => {
-      for (const body of [
-        {kind: 'dm', userIds: [f.u.bob]},
-        {kind: 'group', name: 'x', userIds: [f.u.bob, f.u.mia]},
-      ]) {
-        const res = await ann.post(`/site-api/workspaces/${f.pub.ws}/conversations`, body);
-        expect(rejectedOrIgnored(res.status)).toBe(true);
-      }
-      expect(await db.conversationMember.count({where: {userId: f.u.bob, workspaceId: Number(f.pub.ws)}})).toBe(0);
-    });
-
     it('B’s lane, ids and cursors do nothing in A’s list and board routes', async () => {
       for (const q of [`before=${f.other.card}`, `after=${f.other.card}`, `before=${f.other.lane1}&after=${f.other.card2}`]) {
         const res = await ann.get(`/site-api/lanes/${f.pub.lane1}/cards?${q}`);
@@ -968,7 +841,6 @@ describe.skipIf(!DATABASE_URL)('authz matrix (integration, real Postgres)', () =
         `/workspaces/${f.pub.ws}/boards?before=${f.other.board}`,
         `/workspaces/${f.pub.ws}/members?after=${f.u.bob}`,
         `/workspaces/${f.pub.ws}/search?q=zqx&before=${f.other.card}`,
-        `/conversations/${f.pub.conv}/messages?before=${f.other.msg}`,
         `/boards/${f.pub.board}/changes?since=0&after=${f.other.card}`,
         `/notifications?workspaceId=${f.other.ws}`,
         `/notifications?before=${f.notifB}`,
@@ -1024,7 +896,7 @@ describe.skipIf(!DATABASE_URL)('authz matrix (integration, real Postgres)', () =
 
     it('search and my day never reach across workspaces or into the private board', async () => {
       for (const who of [vic, nick]) {
-        for (const path of [`/workspaces/${f.pub.ws}/search?q=zqx`, '/my-day', `/workspaces/${f.pub.ws}/conversations`, '/chat/pulse', '/notifications', `/workspaces/${f.pub.ws}/boards`]) {
+        for (const path of [`/workspaces/${f.pub.ws}/search?q=zqx`, '/my-day', '/notifications', `/workspaces/${f.pub.ws}/boards`]) {
           const res = await who.get(`/site-api${path}`);
           expect(res.status, path).toBe(200);
           expect(JSON.stringify(res.json), `${path} as a user without a seat`).not.toMatch(/ZQXPRIV|ZQXBETA/);

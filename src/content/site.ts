@@ -11,7 +11,7 @@ import {MAX_BOARDS_CAP, UNLIMITED_MEMBERS} from '../lib/plan-limits';
 /** Search and social basics. The NAME comes from the platform (above). */
 export const SITE = {
   /** One sentence: the meta description of pages that have none of their own. Use `{name}`. */
-  description: '{name} is a kanban app with built-in chat: boards, cards and team conversation in one workspace, with a free plan to start.',
+  description: '{name} is a kanban app for teams: boards, lanes and cards, with comments and @mentions on every card, and a free plan to start.',
   /** `en`, `fr`, … : the page language (screen readers, search engines). */
   lang: 'en',
   /**
@@ -68,15 +68,15 @@ export const USER_MENU = {
 /** The home page, top to bottom (`src/pages/index.astro`). No invented reviews or numbers. */
 export const HOME = {
   /** The home page's meta description (about 150 characters). */
-  description: 'Lanefold is a kanban app with built-in chat: boards, lanes and cards with the team conversation beside them. Free to start, flat plans per workspace.',
+  description: 'Lanefold is a kanban app for teams: boards, lanes and cards, with comments on every card and My Day for each person. Free to start, flat plans per workspace.',
   hero: {
-    eyebrow: '{name}: kanban with built-in chat',
-    title: 'Plan on the board, talk right beside it',
-    highlight: 'talk right beside it',
-    body: 'Boards, lanes and cards for the work, and chat for the conversation about it, in the same workspace. No more switching between a task tool and a messenger.',
+    eyebrow: '{name}: kanban for teams',
+    title: 'Plan the work, see where it stands',
+    highlight: 'see where it stands',
+    body: 'Boards, lanes and cards for the work, with comments and @mentions on every card, so the reasons behind a change stay with it.',
     note: 'Free to start. No card needed.',
     /** Three short promises under the buttons (each true of the Free plan). */
-    points: ['Free plan for small teams', 'Flat price per workspace', 'Chat included'],
+    points: ['Free plan for small teams', 'Flat price per workspace', 'Flows included'],
     guest: {primary: 'Start free', secondary: 'See pricing'},
     user: {primary: 'Open your boards', secondary: 'Read the blog'},
     userHref: '/app',
@@ -89,40 +89,40 @@ export const HOME = {
       {name: 'In progress', tone: 'warning', cards: [{title: 'Fix login on mobile', flag: true, talk: true}, {title: 'Write the launch checklist', flag: false}]},
       {name: 'Done', tone: 'success', cards: [{title: 'Set up the workspace', flag: false}]},
     ],
-    chatTitle: 'Chat on this board',
-    nav: ['Boards', 'My Day', 'Chat'],
-    chat: [
+    commentsTitle: 'Fix login on mobile',
+    nav: ['Boards', 'My Day', 'Members'],
+    comments: [
       {who: 'Sam', text: 'Login fails on small phones. Can someone look?', mine: false},
       {who: 'You', text: 'On it, moving the card now.', mine: true},
     ],
   },
   features: {
     eyebrow: 'What you get',
-    title: 'One place for the work and the talk',
-    body: 'The essentials of a kanban tool, with the conversation attached instead of left in another app.',
+    title: 'One place for the work and the reasons behind it',
+    body: 'The essentials of a kanban tool, with the discussion kept on the card it is about.',
     items: [
       {icon: 'dashboard', title: 'Boards, lanes and cards', body: 'Drag cards across lanes, set owners and dates, and see at a glance where every piece of work stands.', size: 'wide', art: 'board'},
-      {icon: 'chat', title: 'Chat built in', body: 'Talk in a channel or right on a board, and link a message to the card it is about.', size: 'tall', art: 'chat'},
+      {icon: 'comment', title: 'Comments on every card', body: 'Discuss a card where it lives, @mention a teammate and react with an emoji.', size: 'tall', art: 'comments'},
       {icon: 'sun', title: 'My Day', body: 'See what is yours today across every board, in one list.'},
       {icon: 'command', title: 'Keyboard first', body: 'A command palette and shortcuts to move around and add cards without the mouse.'},
       {icon: 'shield', title: 'Roles and access', body: 'Invite your team and decide who can edit and who can only read.'},
       {icon: 'import', title: 'Import from Trello', body: 'Bring a board over from a Trello JSON export; board admins can export any board to JSON or CSV.'},
-      {icon: 'phone', title: 'Works on every screen', body: 'Phone, tablet or computer: the same boards and the same chat.'},
+      {icon: 'phone', title: 'Works on every screen', body: 'Phone, tablet or computer: the same boards everywhere.'},
     ],
   },
   /** The strip of small pills under the hero: things that are built, nothing invented. */
-  chips: ['Kanban boards', 'Board chat', 'Channels', 'My Day', 'Command palette', 'Keyboard shortcuts', 'Calendar', 'Board dashboard', 'Workload', 'Flows', 'Labels', 'Checklists', 'Trello import', 'CSV export', 'Dark mode', '20 languages'],
+  chips: ['Kanban boards', 'Card comments', '@mentions', 'My Day', 'Command palette', 'Keyboard shortcuts', 'Calendar', 'Board dashboard', 'Workload', 'Flows', 'Labels', 'Checklists', 'Trello import', 'CSV export', 'Dark mode', '20 languages'],
   /** Three alternating rows, each a feature with a small drawing (`art`). */
   spotlight: {
     eyebrow: 'A closer look',
     title: 'Made for the way teams really work',
     rows: [
       {
-        art: 'chat',
-        tag: 'Chat',
-        title: 'Talk where the work is',
-        body: 'Every board has its own chat, and channels keep the whole team in one place. Link a message to a card so the reason behind a change is never lost.',
-        bullets: ['Channels and board chat', '@mentions that notify the person', 'Link any message to a card'],
+        art: 'comments',
+        tag: 'Comments',
+        title: 'Talk on the card itself',
+        body: 'Every card has its own comments. Mention a teammate with @ and they get a notification, so the reason behind a change is never lost.',
+        bullets: ['Comments on every card', '@mentions that notify the person', 'Emoji reactions to say you have seen it'],
       },
       {
         art: 'myday',
@@ -158,7 +158,7 @@ export const HOME = {
     title: 'One app, many kinds of work',
     items: [
       {icon: 'dashboard', tone: 'mint', title: 'Product and engineering', body: 'Plan releases, track bugs and keep the discussion on the card it is about.'},
-      {icon: 'sparkles', tone: 'sky', title: 'Marketing and content', body: 'Run a content calendar and review drafts with the team in the board chat.'},
+      {icon: 'sparkles', tone: 'sky', title: 'Marketing and content', body: 'Run a content calendar and review drafts with the team in card comments.'},
       {icon: 'briefcase', tone: 'peach', title: 'Operations', body: 'Turn checklists into lanes and see what is waiting, in progress and done.'},
       {icon: 'user', tone: 'leaf', title: 'Agencies and freelancers', body: 'A board per client, and a read-only share link when they want to follow along.'},
     ],
@@ -188,7 +188,7 @@ export const HOME = {
     steps: [
       {title: 'Create a workspace', body: 'Sign up with your email and name your workspace. It takes about a minute.'},
       {title: 'Add a board', body: 'Make lanes for your process and add the first cards.'},
-      {title: 'Invite your team', body: 'Share the workspace, plan together and keep the conversation next to the cards.'},
+      {title: 'Invite your team', body: 'Share the workspace, plan together and keep the discussion on the cards.'},
     ],
   },
   faq: {
@@ -197,7 +197,7 @@ export const HOME = {
     items: [
       {
         q: 'What is Lanefold?',
-        a: 'A kanban app with chat built in. You plan work on boards with lanes and cards, and your team talks about it in channels and on the boards themselves.',
+        a: 'A kanban app for teams. You plan work on boards with lanes and cards, and your team discusses each card in its comments.',
       },
       {
         q: 'Is it free?',
@@ -226,7 +226,7 @@ export const HOME = {
     title: 'Ready to try {name}?',
     body: 'Create your account, make a workspace and add your first board.',
     /** `{members}` is filled from PLAN_DEFAULTS.free on the page. */
-    points: ['Free for up to {members} members and 10 boards', 'Boards and chat in one place', 'Bring your boards from Trello'],
+    points: ['Free for up to {members} members and 10 boards', 'Four views of every board', 'Bring your boards from Trello'],
     primary: 'Start free',
     secondary: 'Sign in',
   },
@@ -269,7 +269,7 @@ export const PRICING = {
   includedBody: 'The whole app is yours on every plan, Flows included. Paid plans add room for up to 500 members and 1,000 open boards, bigger files and more automation runs.',
   included: [
     {icon: 'dashboard', title: 'Plenty of cards', body: 'Boards, lanes, cards, labels and checklists: up to 500 open cards in a lane, with no storage limit.'},
-    {icon: 'chat', title: 'Built-in chat', body: 'Channels and a chat on every board.'},
+    {icon: 'comment', title: 'Comments and @mentions', body: 'A discussion on every card, with notifications.'},
     {icon: 'sun', title: 'My Day', body: 'What is yours today, across every board.'},
     {icon: 'command', title: 'Command palette', body: 'Keyboard shortcuts and quick add.'},
     {icon: 'import', title: 'Import and export', body: 'From a Trello export in; board admins export JSON or CSV.'},
@@ -307,7 +307,7 @@ export const PRICING = {
       featured: false,
       lead: 'Everything you need to start:',
       limits: {members: countCell(D.free.members), boards: countCell(D.free.boards), file: `${D.free.fileMb} MB`, flows: flowsCell(D.free.flowRuns), audit: D.free.auditLog},
-      features: ['Boards, cards and chat', membersLine(D.free.members), boardsLine(D.free.boards), fileLine(D.free.fileMb), runsLine(D.free.flowRuns)],
+      features: ['Boards, cards and comments', membersLine(D.free.members), boardsLine(D.free.boards), fileLine(D.free.fileMb), runsLine(D.free.flowRuns)],
     },
     {
       key: 'pro',
@@ -341,13 +341,13 @@ export const PRICING = {
 /** The features page (`src/pages/features.astro`): only what is built. */
 export const FEATURES = {
   title: 'Features',
-  description: 'Everything in {name}: kanban boards, built-in chat, My Day, four views, Flows automations, roles, import and export, on every device and in 20 languages.',
+  description: 'Everything in {name}: kanban boards, card comments and @mentions, My Day, four views, Flows automations, roles, import and export, on every device and in 20 languages.',
   hero: {
     eyebrow: 'Features',
     title: 'Everything your team needs, in one calm place',
     /** Words of `title` drawn in the accent gradient. */
     highlight: 'one calm place',
-    body: 'Boards for the work, chat for the conversation, and the small things that make every day faster. All of it on the Free plan, Flows included.',
+    body: 'Boards for the work, comments for the discussion, and the small things that make every day faster. All of it on the Free plan, Flows included.',
     primary: 'Start free',
     secondary: 'See pricing',
     user: {primary: 'Open your boards', href: '/app'},
@@ -368,16 +368,15 @@ export const FEATURES = {
       ],
     },
     {
-      id: 'chat',
-      icon: 'chat',
+      id: 'comments',
+      icon: 'comment',
       tone: 'sky',
-      title: 'Chat built in',
-      body: 'The conversation lives next to the work, so nobody has to switch apps.',
+      title: 'Comments on every card',
+      body: 'The discussion lives on the card it is about, so the reason behind a change is never lost.',
       items: [
-        {icon: 'hash', title: 'Channels', body: 'A place for the whole team, a project or a topic.'},
-        {icon: 'chat', title: 'Board chat', body: 'Every board has its own chat beside the lanes.'},
+        {icon: 'comment', title: 'Card comments', body: 'Write and edit comments on any card, with Markdown and attached files.'},
         {icon: 'at', title: '@mentions', body: 'Call someone in and they get a notification.'},
-        {icon: 'link', title: 'Link messages to cards', body: 'Keep the reason behind a change with the card it changed.'},
+        {icon: 'sparkles', title: 'Emoji reactions', body: 'A quick 👍 says you have seen it without another comment.'},
       ],
     },
     {
@@ -460,7 +459,7 @@ export const FEATURES = {
       icon: 'phone',
       tone: 'leaf',
       title: 'Works everywhere',
-      body: 'The same boards and the same chat on every screen and in your language.',
+      body: 'The same boards on every screen and in your language.',
       items: [
         {icon: 'monitor', title: 'Phone, tablet and computer', body: 'A layout made for each, with a bottom bar on phones.'},
         {icon: 'languages', title: '20 languages', body: 'Including right-to-left languages like Arabic and Urdu.'},
@@ -472,7 +471,7 @@ export const FEATURES = {
     title: 'Try it free, upgrade when you need more',
     body: 'Create your workspace, add a board and invite your team.',
     /** True of the Free plan (the groups above); nothing invented. */
-    points: ['Boards and chat in one place', 'All four views of every board', 'My Day for each person'],
+    points: ['Comments and @mentions on every card', 'All four views of every board', 'My Day for each person'],
     primary: 'Start free',
     user: {primary: 'Open your boards', href: '/app'},
     secondary: 'See pricing',
@@ -482,28 +481,28 @@ export const FEATURES = {
 /** The account pages' brand panel (`src/components/auth/AuthShell.astro`). Nothing invented: no reviews, no numbers. */
 export const AUTH = {
   asideLabel: 'About this app',
-  asideTitle: 'Plan on the board, talk right beside it',
-  asideBody: 'Boards, lanes and cards for the work, and chat for the conversation about it, in one workspace.',
+  asideTitle: 'Plan the work, see where it stands',
+  asideBody: 'Boards, lanes and cards for the work, with comments and @mentions on every card, in one workspace.',
   mock: {
     lane: 'In progress',
     cards: ['Fix login on mobile', 'Write the launch checklist'],
-    message: 'Login fails on small phones. Can someone look?',
+    comment: 'Login fails on small phones. Can someone look?',
     reply: 'On it, moving the card now.',
   },
-  points: ['Free plan for small teams', 'Chat built into every board', 'Flat price per workspace, not per person'],
+  points: ['Free plan for small teams', 'Comments on every card', 'Flat price per workspace, not per person'],
 };
 
 export const ABOUT = {
   title: 'About {name}',
-  lede: 'A kanban app where the conversation lives next to the work.',
+  lede: 'A kanban app where the discussion stays with the work.',
   sections: [
     {
       heading: 'Why Lanefold',
-      body: 'Plans live in one tool and the talk about them in another, so the reasons behind a card get lost. {name} keeps boards and chat in the same workspace, so a card and the conversation about it stay together.',
+      body: 'When the talk about a plan happens somewhere else, the reasons behind a card get lost. {name} keeps the discussion in the comments of each card, so a card and the reasons behind it stay together.',
     },
     {
       heading: 'What it does',
-      body: 'Boards with lanes and cards. My Day shows what needs you. Channel and board chat sit beside the work. Roles control who can do what.',
+      body: 'Boards with lanes and cards. My Day shows what needs you. Comments and @mentions sit on every card. Roles control who can do what.',
     },
     {
       heading: 'How to take part',

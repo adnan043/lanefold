@@ -5,7 +5,7 @@ import {useT} from '../../i18n';
 import {Avatar, ErrorNote, SearchInput} from '../../portal/ui';
 import {Popover} from '../../portal/ui/popover';
 import {call} from '../api';
-import {useDebounced} from '../chat/api';
+import {useDebounced} from '../use-debounced';
 import boardPeopleCss from './board-people.css?url';
 import {loadStyles} from '../styles';
 

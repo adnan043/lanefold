@@ -561,7 +561,7 @@
   font-size: 11px;
 }
 
-.hv-chat {
+.hv-comments {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -570,7 +570,7 @@
   background: color-mix(in oklab, var(--accent-soft) 25%, var(--surface));
 }
 
-.hv-chat-title {
+.hv-comments-title {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -578,7 +578,7 @@
   font-size: 13px;
 }
 
-.hv-chat-title i {
+.hv-comments-title i {
   inline-size: 8px;
   block-size: 8px;
   border-radius: 999px;
@@ -800,7 +800,7 @@
   rotate: -3deg;
 }
 
-.home-art-chat {
+.home-art-comments {
   margin-top: auto;
   gap: 10px;
 }
@@ -1119,7 +1119,7 @@
   outline-offset: 3px;
 }
 
-/* The picture: a little board with a chat bubble, drawn in glass. Decorative. */
+/* The picture: a little board with a comment bubble, drawn in glass. Decorative. */
 .home-cta-art {
   position: relative;
   padding-bottom: 28px;
@@ -1222,7 +1222,7 @@
   opacity: 0.6;
 }
 
-.cta-chat {
+.cta-comment {
   position: absolute;
   inset-inline-start: -18px;
   inset-block-end: 0;
@@ -1293,7 +1293,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cta-chat,
+  .cta-comment,
   .cta-typing i {
     animation: none;
   }
@@ -1324,7 +1324,7 @@
     display: none;
   }
 
-  .cta-chat {
+  .cta-comment {
     inset-inline-start: -10px;
   }
 
@@ -1450,32 +1450,16 @@
   font-size: 12px;
 }
 
-.sp-chat {
+.sp-comments {
   display: grid;
-  grid-template-columns: 130px minmax(0, 1fr);
+  gap: 4px;
+  padding-block-start: 16px;
   overflow: hidden;
 }
 
-.sp-channels {
-  display: grid;
-  align-content: start;
-  gap: 4px;
-  padding: 14px 10px;
-  border-inline-end: 1px solid var(--line);
-  background: var(--surface);
-}
-
-.sp-channels b {
-  padding: 6px 10px;
-  border-radius: 8px;
-  color: var(--muted);
-  font-weight: 500;
-}
-
-.sp-channels b.on {
-  background: var(--tint-mint);
-  color: var(--accent-text);
-  font-weight: 600;
+.sp-comments .sp-card {
+  justify-self: start;
+  margin-inline-start: 16px;
 }
 
 .sp-thread {
@@ -2022,12 +2006,12 @@
     min-block-size: 0;
   }
 
-  .hv-chat {
+  .hv-comments {
     border-inline-start: 0;
     border-block-start: 1px solid var(--line);
   }
 
-  .hv-chat .hv-msg:nth-of-type(n + 2),
+  .hv-comments .hv-msg:nth-of-type(n + 2),
   .hv-compose {
     display: none;
   }
@@ -2037,14 +2021,6 @@
   .home-views,
   .home-teams {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .sp-chat {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .sp-channels {
-    display: none;
   }
 
   .home-bento {
