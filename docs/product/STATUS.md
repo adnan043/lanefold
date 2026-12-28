@@ -1,5 +1,10 @@
 # Lanefold: status (checked against code and docs, 2026-11-03)
 
+## Update: swimlanes (2026-12-28, roadmap item 4). Read with the updates below.
+- The Board view has **Group by** in its header: no grouping, assignee, label or priority. Grouped, the board shows one row per person, label or priority across the lists, with a row for cards that have none; board members, board labels and every priority get a row even when empty, unless "Hide empty rows" is on. Rows fold. The choice is kept per person per board on that device.
+- Dragging a card into another row changes it (assigns or unassigns, adds or removes the label, sets the priority) through the existing bulk route, so the server checks write access and answers the exact inverse; one Undo takes back the change and the move. Ticking cards and reordering lists are off while grouped.
+- No new route, no migration (spec `features/swimlanes.md`).
+
 ## Update: board activity feed (2026-12-28, roadmap item 3). Read with the updates below.
 - On a board, the sidebar's Board group has **Activity** under Archived cards: a side panel listing every recorded change on the board, newest first, 30 at a time, as sentences with the card's title and list names. A row about a card still on the board opens it; the panel re-reads when the board changes. Comment text and emails never appear (spec `features/board-activity.md`).
 - One new read route, `GET /boards/:id/activity` (read access; in the authorization matrix; integration test `tests/integration/board-activity.test.ts`). No migration: it reads the existing `activity` rows.
