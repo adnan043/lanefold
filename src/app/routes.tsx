@@ -175,7 +175,7 @@ const settingsWorkspaceRoute = settingsRoute('/settings/workspace', 'nav.workspa
 const settingsBillingRoute = settingsRoute('/settings/billing', 'nav.billing', () => import('./settings/billing'), 'Billing');
 const settingsAuditRoute = settingsRoute('/settings/audit', 'audit.title', () => import('./settings/audit'), 'AuditLog');
 const settingsImportExportRoute = settingsRoute('/settings/import-export', 'nav.importExport', () => import('./settings/import-export'), 'ImportExport');
-const settingsNotificationsRoute = settingsRoute('/settings/notifications', 'notifEmail.title', () => import('./settings/notifications'), 'NotificationSettings');
+const settingsNotificationsRoute = settingsRoute('/settings/notifications', 'notif.title', () => import('./settings/notifications'), 'NotificationSettings');
 const settingsAccountRoute = settingsRoute('/settings/account', 'nav.account', () => import('./settings/account'), 'Account');
 const settingsIndexRoute = createRoute({
   getParentRoute: () => rootRoute,

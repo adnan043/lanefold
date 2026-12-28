@@ -250,6 +250,14 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Settings (nav.tsx `SettingsMenu`): the way back is quieter than the sections; the switcher sits under "Workspace". */
+:root .lf-shell .lf-panel .lf-set-back {
+  color: var(--muted);
+}
+.lf-shell .lf-set-menu .lf-set-switch {
+  padding-inline: 0;
+  padding-block: 0 0.375rem;
+}
 .lf-panel-swatch {
   flex: none;
   inline-size: 18px;

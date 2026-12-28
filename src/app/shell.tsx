@@ -22,6 +22,7 @@ import {TitleSetter, useWorkspace, WorkspaceProvider} from './workspace';
 import {boardsQuery, guestBoardsQuery} from './queries';
 import {backgroundStyle} from './boards/background';
 import {BoardRowMenu} from './boards/board-menu';
+import {SettingsMenu} from './settings/nav';
 
 // Heavy, rarely used: loaded on first open, on hover/focus of the search button, or when the browser is idle.
 // A failed chunk never reaches the router's error screen (`lazy.ts`): the widget just does not open.
@@ -153,7 +154,8 @@ function useNavigationFocus(title: string, siteName: string | undefined) {
   return {heading, resolved};
 }
 
-function WorkspaceSwitcher() {
+/** `stay`: switching keeps the person where they are (Settings shows the new workspace's settings) instead of going to its boards. */
+function WorkspaceSwitcher({stay = false}: {stay?: boolean}) {
   const t = useT();
   const navigate = useNavigate();
   const {workspaces, current, setCurrentId} = useWorkspace();
@@ -164,7 +166,7 @@ function WorkspaceSwitcher() {
       icon: (w.id === current.id ? 'check' : 'layers') as IconName,
       onSelect: () => {
         setCurrentId(w.id);
-        void navigate({to: '/boards'});
+        if (!stay) void navigate({to: '/boards'});
       },
     })),
     'separator',
@@ -282,6 +284,8 @@ function Shell() {
   const currentBoardId = boardParam ? Number(boardParam) : null;
   // On a board the screen title is the board header's; the sidebar stays (it is fixed, as everywhere else).
   const onBoard = currentBoardId !== null && Number.isInteger(currentBoardId);
+  // Every settings screen: the panel holds the settings menu instead of the boards.
+  const onSettings = routeMatches.some(m => (m.routeId as string).startsWith('/settings'));
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const paletteMounted = useRef(false);
@@ -392,42 +396,48 @@ function Shell() {
             </Link>
           ))}
           <span className="lf-rail-sep" aria-hidden="true" />
-          <Link to="/settings/appearance" className="lf-rail-link lf-rail-end" title={t('nav.settings')} activeOptions={{exact: false}}>
+          <Link to="/settings/appearance" className={onSettings ? 'lf-rail-link lf-rail-end active' : 'lf-rail-link lf-rail-end'} title={t('nav.settings')} activeOptions={{exact: false}}>
             <span className="lf-rail-icon"><Icon name="settings" size={20} /></span>
             <span className="lf-rail-text">{t('nav.settings')}</span>
           </Link>
         </nav>
         <div className="lf-panel" id="lf-panel">
           <div className="lf-panel-head">
-            <p className="lf-panel-title">{t('nav.workspace')}</p>
+            <p className="lf-panel-title">{t(onSettings ? 'nav.settings' : 'nav.workspace')}</p>
             <IconButton icon="search" size="sm" label={t('shell.search')} onPointerEnter={() => void loadPalette()} onFocus={() => void loadPalette()} onClick={() => setPaletteOpen(true)} />
             <IconButton className="lf-panel-collapse" icon="chevrons-left" size="sm" label={t('nav.collapseSidebar')} aria-expanded={true} aria-controls="lf-panel" onClick={togglePanel} />
           </div>
-          <div className="lf-panel-switch">
-            <WorkspaceSwitcher />
-            {canCreate && (
-              <IconButton icon="plus" size="sm" variant="secondary" label={t('boards.new')} onPointerEnter={newBoardWidget.preload} onFocus={newBoardWidget.preload} onClick={() => setCreating(true)} />
-            )}
-          </div>
-          <nav className="app-nav lf-panel-nav" aria-label={t('nav.workspace')}>
-            <div className="app-nav-group">
-              <Link to="/boards" className="app-nav-link" title={t('boards.all')} activeOptions={{exact: true}}>
-                <Icon name="layers" size={18} />
-                <span className="app-nav-text">{t('boards.all')}</span>
-              </Link>
+          {onSettings ? (
+            <SettingsMenu switcher={<WorkspaceSwitcher stay />} />
+          ) : (
+            <>
+            <div className="lf-panel-switch">
+              <WorkspaceSwitcher />
+              {canCreate && (
+                <IconButton icon="plus" size="sm" variant="secondary" label={t('boards.new')} onPointerEnter={newBoardWidget.preload} onFocus={newBoardWidget.preload} onClick={() => setCreating(true)} />
+              )}
             </div>
-            {onBoard && currentBoardId !== null && (
+            <nav className="app-nav lf-panel-nav" aria-label={t('nav.workspace')}>
               <div className="app-nav-group">
-                <p className="app-nav-label">{t('nav.board')}</p>
-                <BoardViewLinks boardId={currentBoardId} />
-                <button type="button" className="app-nav-link" title={t('bx.archive.cards')} onPointerEnter={archivedWidget.preload} onFocus={archivedWidget.preload} onClick={() => setArchiveOpen(true)}>
-                  <Icon name="archive" size={18} />
-                  <span className="app-nav-text">{t('bx.archive.cards')}</span>
-                </button>
+                <Link to="/boards" className="app-nav-link" title={t('boards.all')} activeOptions={{exact: true}}>
+                  <Icon name="layers" size={18} />
+                  <span className="app-nav-text">{t('boards.all')}</span>
+                </Link>
               </div>
-            )}
-            {current && <SidebarBoards workspaceId={current.id} />}
-          </nav>
+              {onBoard && currentBoardId !== null && (
+                <div className="app-nav-group">
+                  <p className="app-nav-label">{t('nav.board')}</p>
+                  <BoardViewLinks boardId={currentBoardId} />
+                  <button type="button" className="app-nav-link" title={t('bx.archive.cards')} onPointerEnter={archivedWidget.preload} onFocus={archivedWidget.preload} onClick={() => setArchiveOpen(true)}>
+                    <Icon name="archive" size={18} />
+                    <span className="app-nav-text">{t('bx.archive.cards')}</span>
+                  </button>
+                </div>
+              )}
+              {current && <SidebarBoards workspaceId={current.id} />}
+            </nav>
+            </>
+          )}
           <div className="lf-panel-foot">
             <button type="button" className="app-nav-link" onPointerEnter={() => void loadShortcutsDialog()} onFocus={() => void loadShortcutsDialog()} onClick={() => setShortcutsOpen(true)}>
               <Icon name="command" size={18} />
@@ -523,7 +533,7 @@ function Shell() {
               <span>{t(item.dock)}</span>
             </Link>
           ))}
-          <Link to="/settings/appearance" className="lf-dock-link" activeOptions={{exact: false}}>
+          <Link to="/settings/appearance" className={onSettings ? 'lf-dock-link active' : 'lf-dock-link'} activeOptions={{exact: false}}>
             <Icon name="settings" size={20} />
             <span>{t('nav.settings')}</span>
           </Link>

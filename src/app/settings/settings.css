@@ -1,15 +1,191 @@
 /* Settings screens (src/app/settings) and the board density they control. Tokens only, logical properties. */
-/* Every settings screen (each starts with its SettingsNav): one 960px column, centred, so tabs never jump width. */
-.app-page:has(> .lf-settings-nav) {
+/* Every settings screen (parts.tsx `SettingsPage`): one centred column, wider when it holds a side column. */
+.app-page.lf-set {
+  /* One type scale for every settings screen: title, section heading, setting name, explanation, small label. */
+  --set-title: 1.375rem;
+  --set-h: 1rem;
+  --set-row: 0.875rem;
+  --set-small: 0.8125rem;
+  --set-eyebrow: 0.6875rem;
   width: 100%;
-  max-width: 960px;
+  max-width: 48rem;
   margin-inline: auto;
+  gap: 1.75rem;
 }
-.lf-settings-nav {
+.app-page.lf-set[data-wide] {
+  max-width: 68rem;
+}
+.lf-set .page-header {
+  margin-block-end: 0;
+}
+.lf-set .page-header h2 {
+  font-size: var(--set-title);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
+.lf-set .page-header p {
+  margin-block-start: 0.375rem;
+  font-size: var(--set-row);
+  line-height: 1.5;
+}
+
+/* A section: heading and line, then one box of rows. The danger zone is tinted red. */
+.lf-set-sec {
+  display: grid;
+  gap: 0.75rem;
+  min-inline-size: 0;
+}
+.lf-set-sec-head {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+.lf-set-sec-text {
+  display: grid;
   gap: 0.25rem;
-  margin-block-end: 1rem;
+  min-inline-size: 0;
+}
+.lf-set-sec h3 {
+  margin: 0;
+  font-size: var(--set-h);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+.lf-set-sec-text p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--set-small);
+  line-height: 1.45;
+}
+.lf-set-card {
+  min-inline-size: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+}
+.lf-set-sec[data-tone='danger'] h3 {
+  color: var(--danger);
+}
+.lf-set-sec[data-tone='danger'] > .lf-set-card {
+  border-color: color-mix(in srgb, var(--danger) 35%, var(--line));
+}
+
+/* A row: name and line at the start, the control at the end; rows are split by a line. */
+.lf-set-row,
+.lf-set-card > .switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 2rem;
+  padding: 1rem 1.25rem;
+}
+.lf-set-row[data-align='start'] {
+  align-items: flex-start;
+}
+.lf-set-row[data-align='stack'] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.875rem;
+}
+.lf-set-row[data-align='stack'] .lf-set-row-control {
+  justify-content: flex-start;
+}
+.lf-set-card > * + .lf-set-row,
+.lf-set-card > * + .switch-row,
+.lf-set-card > * + .lf-set-pad {
+  border-block-start: 1px solid var(--line);
+}
+.lf-set-row-text,
+.lf-set-card > .switch-row .switch-text {
+  display: grid;
+  gap: 0.1875rem;
+  min-inline-size: 0;
+  max-inline-size: 28rem;
+}
+.lf-set-row-label,
+.lf-set-card > .switch-row .switch-label {
+  font-size: var(--set-row);
+  font-weight: 500;
+  line-height: 1.4;
+}
+.lf-set-row-desc,
+.lf-set-card > .switch-row .switch-description {
+  color: var(--muted);
+  font-size: var(--set-small);
+  line-height: 1.45;
+}
+.lf-set-row-control {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem 0.75rem;
+  max-inline-size: 100%;
+}
+.lf-set-row-control > .select {
+  inline-size: 11rem;
+}
+/* A block of content in a box that is not a row (a form, a list): the same padding. */
+.lf-set-pad {
+  padding: 1rem 1.25rem;
+}
+/* A line of small print at the foot of a box. */
+.lf-set-foot {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.75rem 1.25rem;
+  border-block-start: 1px solid var(--line);
+  border-end-start-radius: var(--radius);
+  border-end-end-radius: var(--radius);
+  background: color-mix(in srgb, var(--surface) 55%, var(--card));
+  color: var(--muted);
+  font-size: var(--set-small);
+  line-height: 1.45;
+}
+.lf-set-foot > svg {
+  flex: none;
+  margin-block-start: 0.125rem;
+  color: var(--subtle);
+}
+.lf-set .lf-set-eyebrow {
+  margin: 0;
+  color: var(--subtle);
+  font-size: var(--set-eyebrow);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+@media (max-width: 40rem) {
+  .lf-set-row,
+  .lf-set-card > .switch-row {
+    flex-wrap: wrap;
+  }
+  .lf-set-row-control {
+    justify-content: flex-start;
+  }
+}
+
+/* Sections of Settings as a row of links: phones (where the sidebar is a drawer), and a desktop whose panel is folded
+   away. Otherwise the sidebar's settings menu (nav.tsx `SettingsMenu`) holds them. */
+.lf-settings-nav {
+  display: none;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+@media (max-width: 960px) {
+  .lf-settings-nav {
+    display: flex;
+  }
+}
+.lf-shell[data-panel='closed'] .lf-settings-nav {
+  display: flex;
 }
 .lf-settings-nav a {
   padding: 0.375rem 0.75rem;
@@ -46,27 +222,6 @@
     align-items: center;
     min-block-size: 40px;
   }
-}
-.lf-settings-list {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.5rem 1.5rem;
-  margin: 0;
-}
-.lf-settings-list dt {
-  color: var(--muted);
-}
-.lf-settings-list dd {
-  margin: 0;
-}
-.lf-usage {
-  display: grid;
-  gap: 0.375rem;
-}
-.lf-usage-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
 }
 .lf-density-preview {
   display: flex;
@@ -137,7 +292,7 @@
   border-radius: var(--radius-sm);
   background: var(--accent-soft);
   color: var(--accent-text);
-  font-weight: 700;
+  font-weight: 600;
   font-size: 0.875rem;
 }
 .lf-blocker-text {
@@ -358,4 +513,685 @@
   display: flex;
   justify-content: center;
   padding-block-start: 1rem;
+}
+
+/* ---- Appearance: settings beside a preview column (under it on narrow screens). ---- */
+.lf-appearance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 1.75rem 2rem;
+}
+.lf-appearance-main {
+  flex: 999 1 32rem;
+  min-inline-size: 0;
+  display: grid;
+  gap: 1.75rem;
+}
+.lf-appearance-side {
+  flex: 1 1 16rem;
+  max-inline-size: 20rem;
+  position: sticky;
+  inset-block-start: 1rem;
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+}
+.lf-appearance-side > .lf-set-card {
+  justify-self: stretch;
+}
+.lf-preview {
+  display: grid;
+  gap: 0.875rem;
+  padding: 0.875rem;
+}
+.lf-preview-lane {
+  padding: 0.5rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+.lf-preview-lane .lf-density-preview {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.lf-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* Mode tiles: a drawing of the app in each mode. The drawings use fixed colours on purpose: each shows its mode
+   whatever mode the page itself is in. */
+.lf-themes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr));
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+.lf-theme {
+  position: relative;
+  display: grid;
+  gap: 0.625rem;
+  padding: 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  cursor: pointer;
+}
+.lf-theme:hover {
+  border-color: var(--line-strong);
+}
+.lf-theme input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.lf-theme:has(input:checked) {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.lf-theme:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.lf-theme-art {
+  display: flex;
+  block-size: 4.5rem;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.lf-theme-pane {
+  flex: 1;
+  display: flex;
+  background: var(--pane-bg);
+}
+.lf-theme-side {
+  inline-size: 1.25rem;
+  background: var(--pane-side);
+}
+.lf-theme-art > .lf-theme-pane + .lf-theme-pane .lf-theme-side {
+  display: none;
+}
+.lf-theme-lines {
+  flex: 1;
+  display: grid;
+  align-content: start;
+  gap: 0.3125rem;
+  padding: 0.625rem;
+}
+.lf-theme-lines i {
+  block-size: 0.375rem;
+  border-radius: 3px;
+  background: var(--pane-line);
+}
+.lf-theme-lines i:nth-child(1) {
+  inline-size: 60%;
+}
+.lf-theme-lines i:nth-child(2) {
+  inline-size: 85%;
+}
+.lf-theme-lines i:nth-child(3) {
+  inline-size: 35%;
+  background: var(--accent);
+}
+.lf-theme-pane[data-look='light'] {
+  --pane-bg: #f4f5f7;
+  --pane-side: #e3e5e9;
+  --pane-line: #c4c8cf;
+}
+.lf-theme-pane[data-look='dark'] {
+  --pane-bg: #1f2023;
+  --pane-side: #18191b;
+  --pane-line: #4a4c52;
+}
+.lf-theme-pane[data-look='contrast'] {
+  --pane-bg: #000000;
+  --pane-side: #000000;
+  --pane-line: #ffffff;
+}
+.lf-theme-pane[data-look='contrast'] .lf-theme-side {
+  box-shadow: inset -1px 0 0 #ffffff;
+}
+.lf-theme-pane[data-look='contrast'] .lf-theme-side:dir(rtl) {
+  box-shadow: inset 1px 0 0 #ffffff;
+}
+.lf-theme-foot {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.lf-theme-text {
+  display: grid;
+  gap: 0.125rem;
+  min-inline-size: 0;
+}
+.lf-theme-name {
+  font-size: var(--set-row);
+  font-weight: 500;
+}
+.lf-theme-desc {
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+.lf-theme-tick {
+  flex: none;
+  display: grid;
+  place-items: center;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 50%;
+  color: transparent;
+}
+.lf-theme:has(input:checked) .lf-theme-tick {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* Accent: round swatches (the name is the tooltip and the screen reader's), then the custom colour pill. */
+.lf-set .lf-swatches {
+  gap: 0.375rem;
+}
+.lf-set .lf-swatches .lf-swatch:not(.lf-swatch-custom) {
+  min-height: 0;
+  padding: 0.125rem;
+  border: 2px solid transparent;
+  background: transparent;
+}
+.lf-set .lf-swatches .lf-swatch:not(.lf-swatch-custom):hover {
+  background: transparent;
+  border-color: var(--line-strong);
+}
+.lf-set .lf-swatches .lf-swatch:not(.lf-swatch-custom)[aria-checked='true'] {
+  border-color: var(--accent);
+  box-shadow: none;
+}
+.lf-set .lf-swatches .lf-swatch:not(.lf-swatch-custom) .lf-swatch-dot {
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  border-color: color-mix(in srgb, var(--ink) 25%, transparent);
+}
+@media (pointer: coarse) {
+  .lf-set .lf-swatches .lf-swatch:not(.lf-swatch-custom) .lf-swatch-dot {
+    inline-size: 2.25rem;
+    block-size: 2.25rem;
+  }
+}
+.lf-set .lf-swatches .lf-swatch-custom {
+  min-height: 2.25rem;
+  font-size: var(--set-small);
+}
+
+/* ---- Language: the code tile in the dropdown and its list. ---- */
+.lf-set-row-control > .select.lf-lang-select {
+  inline-size: 20rem;
+  max-inline-size: 100%;
+}
+.menu-select:has(.lf-lang-code) {
+  min-inline-size: 20rem;
+}
+.lf-lang-code {
+  flex: none;
+  display: grid;
+  place-items: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--set-eyebrow, 0.6875rem);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.menu-select .lf-lang-code {
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+}
+.menu-select .menu-item[aria-selected='true'] .lf-lang-code {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* ---- Notifications: the three email choices in the box. ---- */
+.lf-notif-modes .radio-cards legend {
+  font-size: var(--set-row);
+  font-weight: 500;
+}
+
+/* ---- Workspace: the mark beside the name, then the facts in a grid. ---- */
+.lf-ws-ident {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 1rem;
+  padding: 1.25rem;
+}
+.lf-ws-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  inline-size: 3.5rem;
+  block-size: 3.5rem;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+.lf-ws-name {
+  flex: 1 1 14rem;
+  min-inline-size: 0;
+}
+.lf-ws-name .field {
+  margin: 0;
+}
+.lf-ws-ident:has(.field-error) .lf-ws-save {
+  align-self: center;
+}
+.lf-ws-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  margin: 0;
+  border-block-start: 1px solid var(--line);
+}
+.lf-ws-facts > div {
+  display: grid;
+  gap: 0.375rem;
+  padding: 1rem 1.25rem;
+  min-inline-size: 0;
+}
+.lf-ws-facts dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.625rem;
+  margin: 0;
+  min-inline-size: 0;
+  font-size: var(--set-row);
+}
+.lf-ws-facts code {
+  overflow-wrap: anywhere;
+  font-size: var(--set-small);
+}
+.lf-ws-facts dd .icon-button {
+  margin-block: -0.375rem;
+}
+.lf-ws-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  font-size: var(--set-small);
+  font-weight: 500;
+}
+.lf-ws-archived {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lf-ws-archived > li + li {
+  border-block-start: 1px solid var(--line);
+}
+
+/* ---- Account: who you are, above your data and the danger zone. ---- */
+.lf-profile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+}
+.lf-profile-text {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+  display: grid;
+  gap: 0.125rem;
+}
+.lf-profile p {
+  margin: 0;
+}
+.lf-profile-name {
+  font-size: var(--set-h);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.lf-profile-meta {
+  color: var(--muted);
+  font-size: var(--set-small);
+}
+.lf-acct-wrap {
+  display: grid;
+  gap: 1rem;
+}
+
+/* ---- Billing: the plan card, the meters. ---- */
+.lf-plan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem 1.5rem;
+  padding: 1.375rem 1.5rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--accent-soft) 55%, var(--card));
+  box-shadow: var(--shadow-sm);
+}
+.lf-plan p {
+  margin: 0;
+}
+.lf-plan-text {
+  flex: 1 1 14rem;
+  display: grid;
+  gap: 0.375rem;
+  min-inline-size: 0;
+}
+.lf-set .lf-plan-eyebrow {
+  color: var(--accent-text);
+}
+.lf-plan-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+}
+.lf-plan-name strong {
+  font-size: 1.625rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+}
+.lf-plan-summary {
+  color: var(--muted);
+  font-size: var(--set-small);
+}
+.lf-plan-action {
+  flex: none;
+  max-inline-size: 100%;
+  display: grid;
+  justify-items: end;
+  gap: 0.375rem;
+}
+.lf-plan-hint {
+  color: var(--subtle);
+  font-size: 0.75rem;
+}
+.lf-plan-value {
+  font-size: var(--set-row);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.lf-usage-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lf-usage-tile {
+  display: grid;
+  align-content: start;
+  gap: 0.5rem;
+  padding: 1rem 1.125rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+}
+.lf-usage-label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--muted);
+  font-size: var(--set-small);
+}
+.lf-usage-label svg {
+  flex: none;
+  color: var(--subtle);
+}
+.lf-usage-count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.375rem;
+  color: var(--subtle);
+  font-size: var(--set-small);
+}
+.lf-usage-count strong {
+  color: var(--ink);
+  font-size: 1.5rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.lf-usage-left {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--subtle);
+  font-size: 0.75rem;
+}
+.lf-usage-tile[data-tone='warning'] .lf-usage-left {
+  color: var(--warning);
+}
+.lf-usage-tile[data-tone='danger'] .lf-usage-left {
+  color: var(--danger);
+}
+.lf-usage-tile[data-tone='warning'] .progress-fill {
+  fill: var(--warning);
+}
+.lf-usage-tile[data-tone='danger'] .progress-fill {
+  fill: var(--danger);
+}
+
+/* ---- Import: the three steps beside the drop area. ---- */
+.lf-io-import {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  padding: 1.25rem;
+}
+.lf-io-steps {
+  flex: 1 1 13rem;
+  max-inline-size: 16rem;
+  display: grid;
+  align-content: start;
+  gap: 0.75rem;
+}
+.lf-io-steps p {
+  margin: 0;
+}
+.lf-io-steps ol {
+  display: grid;
+  gap: 0.625rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: lf-step;
+}
+.lf-io-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  font-size: var(--set-small);
+  line-height: 1.45;
+  counter-increment: lf-step;
+}
+.lf-io-steps li::before {
+  content: counter(lf-step);
+  flex: none;
+  display: grid;
+  place-items: center;
+  inline-size: 1.375rem;
+  block-size: 1.375rem;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.lf-io-drop {
+  flex: 999 1 18rem;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 0.625rem;
+  min-block-size: 12rem;
+  padding: 1.25rem;
+  border: 1.5px dashed var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  text-align: center;
+}
+.lf-io-drop[data-dragging] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.lf-io-drop[data-invalid] {
+  border-color: var(--danger);
+}
+.lf-io-drop p {
+  margin: 0;
+}
+.lf-io-drop-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  border-radius: var(--radius);
+  background: var(--hover);
+  color: var(--muted);
+}
+.lf-io-drop-title {
+  font-weight: 600;
+}
+.lf-io-drop-hint {
+  max-inline-size: 24rem;
+  color: var(--subtle);
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+.lf-set-sec:has(#f-trello-file:focus-visible) .lf-io-drop-choose {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.lf-io-drop-choose[data-disabled] {
+  opacity: 0.6;
+  pointer-events: none;
+}
+.lf-io-flow {
+  display: grid;
+  gap: 1rem;
+}
+.lf-io-flow[hidden] {
+  display: none;
+}
+.lf-io-flow h3 {
+  margin: 0;
+  font-size: var(--set-row);
+  font-weight: 600;
+}
+.lf-io-flow p {
+  margin: 0;
+}
+
+/* ---- Audit log: the faded shape of the log behind the Team plan offer. ---- */
+.lf-audit-locked {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+}
+.lf-audit-ghost {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lf-audit-ghost li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1rem 1.25rem;
+}
+.lf-audit-ghost li + li {
+  border-block-start: 1px solid var(--line);
+}
+.lf-audit-ghost-dot {
+  flex: none;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+.lf-audit-ghost-line {
+  block-size: 0.5rem;
+  border-radius: 4px;
+  background: var(--line-strong);
+}
+.lf-audit-ghost-line[data-w='4'] { inline-size: 40%; }
+.lf-audit-ghost-line[data-w='5'] { inline-size: 50%; }
+.lf-audit-ghost-line[data-w='6'] { inline-size: 60%; }
+.lf-audit-ghost-line[data-w='7'] { inline-size: 70%; }
+.lf-audit-ghost-line[data-w='8'] { inline-size: 80%; }
+.lf-audit-ghost-line[data-w='9'] { inline-size: 90%; }
+.lf-audit-ghost-time {
+  margin-inline-start: auto;
+  inline-size: 3rem;
+  block-size: 0.5rem;
+  border-radius: 4px;
+  background: var(--line-strong);
+}
+.lf-audit-offer {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 0.625rem;
+  padding: 1.5rem;
+  text-align: center;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--card) 10%, transparent), color-mix(in srgb, var(--card) 92%, transparent) 70%);
+}
+.lf-audit-offer h3 {
+  margin: 0;
+  font-size: var(--set-h);
+  font-weight: 600;
+}
+.lf-audit-offer p {
+  max-inline-size: 26rem;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--set-small);
+  line-height: 1.5;
+}
+.lf-audit-lock {
+  display: grid;
+  place-items: center;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.lf-set .lf-audit-list {
+  padding-inline: 1.25rem;
+  padding-block: 0.75rem;
+}
+.lf-set .lf-audit-more {
+  padding-block-end: 1rem;
 }
