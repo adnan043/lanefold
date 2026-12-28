@@ -3251,13 +3251,17 @@
 .table-spacer td { padding: 0; border: 0; }
 
 /* The built-in Lanefold mark (public/logo.svg) carries its own fill. */
+/* It has no tile of its own (2026-12-28), so the mark's box gets no shadow and no rounding either. */
 .app-brand-mark:has(.app-brand-default) {
   background: none;
+  box-shadow: none;
+  border-radius: 0;
 }
 
 .app-brand-mark img.app-brand-default {
   background: none;
-  object-fit: cover;
+  border-radius: 0;
+  object-fit: contain;
 }
 
 /* A stat whose number needs attention (an overdue count): full border + soft tile, never a side stripe. */

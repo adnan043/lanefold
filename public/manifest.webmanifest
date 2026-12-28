@@ -1,7 +1,7 @@
 {
   "name": "Lanefold",
   "short_name": "Lanefold",
-  "description": "Kanban boards with built-in chat.",
+  "description": "Kanban boards for your team's work.",
   "id": "/app/",
   "start_url": "/app/",
   "scope": "/app/",
