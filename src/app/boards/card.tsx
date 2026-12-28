@@ -231,12 +231,13 @@ export const CardFace = memo(function CardFace({card, canWrite, handlers}: {card
 });
 
 /** A card in a lane: draggable by pointer, touch and keyboard (the focused card is the keyboard activator). */
-function SortableCardView({card, canWrite, handlers}: {card: CardT; canWrite: boolean; handlers: Handlers}) {
+function SortableCardView({card, canWrite, handlers, dragId}: {card: CardT; canWrite: boolean; handlers: Handlers; dragId?: string}) {
   const pending = isTemp(card.id);
   const selected = useIsSelected(card.id);
   const selectMode = useSelectMode();
   const {attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging} = useSortable({
-    id: `card-${card.id}`,
+    // Swimlanes pass their own id (the row is in it: a card in two rows is two drag items); the board uses `card-<id>`.
+    id: dragId ?? `card-${card.id}`,
     data: {type: 'card', laneId: card.laneId},
     // Select mode still drags (a click moves less than 6 px, so it only ticks); a ticked card takes its ticked friends along.
     // Only keys pressed on the card itself start a keyboard drag, so Space on the tick never does.
@@ -289,5 +290,5 @@ function SortableCardView({card, canWrite, handlers}: {card: CardT; canWrite: bo
 /** Memoized: the lane passes a fresh `handlers` object each render, so compare its two functions, not the object. */
 export const SortableCard = memo(
   SortableCardView,
-  (a, b) => a.card === b.card && a.canWrite === b.canWrite && a.handlers.onEdit === b.handlers.onEdit && a.handlers.onArchive === b.handlers.onArchive && a.handlers.onMove === b.handlers.onMove && a.handlers.onToggleDone === b.handlers.onToggleDone
+  (a, b) => a.card === b.card && a.canWrite === b.canWrite && a.dragId === b.dragId && a.handlers.onEdit === b.handlers.onEdit && a.handlers.onArchive === b.handlers.onArchive && a.handlers.onMove === b.handlers.onMove && a.handlers.onToggleDone === b.handlers.onToggleDone
 );
