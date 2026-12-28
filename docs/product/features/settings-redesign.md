@@ -69,9 +69,11 @@ Weights are 400, 500 and 600 only (a test checks it). Pages are 48rem wide; Appe
 
 ## Wording
 
-Settings strings no longer mention chat (it was removed): `audit.description`, `audit.emptyBody`,
-`workspaceSettings.archive.dialogBody` and `account.removed.withContent`, in all 20 languages. A few strings outside
-settings still do: `onboarding.lead`, `members.leaveBody`, `members.removeBody` and `shortcuts.armed`.
+Nothing in the app's text mentions chat any more (it was removed). In settings: `audit.description`,
+`audit.emptyBody`, `workspaceSettings.archive.dialogBody` and `account.removed.withContent`. Elsewhere:
+`onboarding.lead`, `members.leaveBody`, `members.removeBody`, and `shortcuts.armed`, which still offered "c for Chat"
+though that shortcut was gone. All in 20 languages. The `audit.action.chat.*` labels stay, so audit entries recorded
+before the removal still read correctly.
 
 ## Files
 
