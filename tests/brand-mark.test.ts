@@ -38,8 +38,11 @@ describe('the Lanefold mark', () => {
 
   it('the sidebar name is the wordmark: bigger, heavier, tight; the tileless mark gets no box', () => {
     const css = read('src/app/sidebar.css');
-    expect(css).toMatch(/\.lf-sidebar-brand \.app-brand-name \{[^}]*font-size: 1\.1875rem;[^}]*font-weight: 750;[^}]*letter-spacing: -0\.035em;/);
-    expect(css).toMatch(/\.lf-sidebar-brand \.app-brand-mark \{\s*inline-size: 34px;\s*block-size: 34px;/);
+    expect(css).toMatch(/\.lf-sidebar-brand \.app-brand-name \{[^}]*font-size: 1\.375rem;[^}]*font-weight: 750;[^}]*letter-spacing: -0\.035em;/);
+    expect(css).toMatch(/\.lf-sidebar-brand \.app-brand-mark \{\s*inline-size: 36px;\s*block-size: 36px;/);
+    // No screen title in the top bar: hidden for the eye only, still the focus target after a page change.
+    expect(css).toMatch(/\.app-shell\.lf-shell \.app-title \{[^}]*clip-path: inset\(50%\);/);
+    expect(read('src/app/shell.tsx')).toContain('<h1 className="app-title" ref={heading} tabIndex={-1}>');
     expect(read('src/styles/app.css')).toMatch(/\.app-brand-mark:has\(\.app-brand-default\) \{[^}]*box-shadow: none;/);
   });
 });

@@ -33,9 +33,17 @@ links) is unchanged.
 
 ## The name in the sidebar
 
-"Lanefold" in the sidebar is 1.1875rem (19 px), weight 750, letter-spacing -0.035em, in the app's Inter (was 15 px at
-650). The mark grows from 32 to 34 px and sits centred over the icon rail. The mark's box has no shadow and no rounding
+"Lanefold" in the sidebar is 1.375rem (22 px), weight 750, letter-spacing -0.035em, in the app's Inter (was 15 px at
+650). The mark grows from 32 to 36 px and sits centred over the icon rail. The mark's box has no shadow and no rounding
 any more, because the mark has no tile (`src/app/sidebar.css`, `src/styles/app.css`, `src/styles/global.css`).
+
+## No screen title in the top bar
+
+The top bar no longer shows the screen's name ("Boards", "My Day"…): every screen has its own heading under it, and the
+brand names the app. The top bar's `<h1>` stays, hidden for the eye only, because screen readers read it and focus
+moves to it after each page change (board pages already worked this way). At 960 px and under, where the sidebar becomes
+the drawer, the logo and name move into the top bar on every screen (before: only on a board); under 560 px, only the
+logo. All in `src/app/sidebar.css`, scoped to the product app, so the site dashboard keeps its title.
 
 A logo the site's admin uploads still replaces the mark everywhere, as before.
 
