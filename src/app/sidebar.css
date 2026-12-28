@@ -258,6 +258,60 @@
   background: var(--surface);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent);
 }
+.lf-panel-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.lf-panel-row > .lf-panel-board {
+  flex: 1;
+  min-inline-size: 0;
+}
+/* A board's ⋯ menu: over the row's end, shown on hover, keyboard focus, or while open; always on touch screens. */
+.lf-panel-more {
+  position: absolute;
+  inset-inline-end: 2px;
+  inset-block-start: 50%;
+  translate: 0 -50%;
+  opacity: 0;
+}
+.lf-shell .lf-panel-more .icon-button {
+  inline-size: 26px;
+  min-inline-size: 26px;
+  block-size: 26px;
+  min-block-size: 26px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.lf-shell .lf-panel-more .icon-button:hover {
+  background: var(--line);
+  color: var(--ink);
+}
+.lf-panel-row:hover .lf-panel-more,
+.lf-panel-row:focus-within .lf-panel-more,
+.lf-panel-more:has([aria-expanded='true']) {
+  opacity: 1;
+}
+/* The name stops before the button while it shows. */
+:root .lf-shell .lf-panel .lf-panel-row:is(:hover, :focus-within) > .lf-panel-board,
+:root .lf-shell .lf-panel .lf-panel-row:has([aria-expanded='true']) > .lf-panel-board {
+  padding-inline-end: 2rem;
+}
+@media (pointer: coarse) {
+  .lf-panel-more {
+    opacity: 1;
+  }
+  :root .lf-shell .lf-panel .lf-panel-row > .lf-panel-board {
+    padding-inline-end: 3rem;
+  }
+  .lf-shell .lf-panel-more .icon-button {
+    inline-size: 44px;
+    min-inline-size: 44px;
+    block-size: 44px;
+    min-block-size: 44px;
+  }
+}
 .lf-panel-empty {
   margin: 0;
   padding: 0.25rem 0.5rem;
