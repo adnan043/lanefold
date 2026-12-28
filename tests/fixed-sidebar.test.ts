@@ -25,7 +25,7 @@ describe('fixed sidebar', () => {
   it('has a rail with named homes, Settings at its foot, and a panel with the switcher, new board and the boards', () => {
     expect(shell).toContain('className="app-sidebar lf-sidebar"');
     expect(shell).toMatch(/className="lf-rail-text">\{t\(item\.dock\)\}/);
-    expect(shell).toContain('className="lf-rail-link lf-rail-end"');
+    expect(shell).toContain("className={onSettings ? 'lf-rail-link lf-rail-end active' : 'lf-rail-link lf-rail-end'}");
     expect(shell).toContain('<WorkspaceSwitcher />');
     expect(shell).toMatch(/icon="plus"[^>]*label=\{t\('boards\.new'\)\}/);
     expect(shell).toContain('<SidebarBoards workspaceId={current.id} />');
