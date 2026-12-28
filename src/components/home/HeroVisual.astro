@@ -1,12 +1,12 @@
 ---
 /**
- * The home hero's picture: an app window (title bar, sidebar, a board with
- * three lanes and one card's comments beside it), drawn in HTML and CSS
- * (home.css, `.hv-*`) so it follows the theme. Decorative: the whole thing is
- * `aria-hidden`; its words come from `HOME.visual` in `src/content/site.ts`.
- * The only images are the small avatar photos (Unsplash portraits), kept in
- * `src/assets/home/` and optimised at build: the page loads nothing from another
- * site, so no visitor's IP address reaches a third party (PRIV-6).
+ * The home hero's picture: the app as it looks today (docs/product/features/landing-refresh.md). The top bar with the
+ * Lanefold mark, search and Create; the icon rail and the workspace panel; a board on its blue gradient with the
+ * see-through header (name, views, filter, people, Share) and Trello-like lists of white cards; and the open card's
+ * panel with its comments. Drawn in HTML and CSS (home.css, `.hv-*`), light like the rest of the public site.
+ * Decorative: the whole thing is `aria-hidden`; its words come from `HOME.visual` in `src/content/site.ts`.
+ * The only images are the mark (`/logo.svg`) and the small avatar photos in `src/assets/home/`, optimised at build:
+ * the page loads nothing from another site, so no visitor's IP address reaches a third party (PRIV-6).
  * No scripts; the only motion is a hover lift, off with reduced motion.
  */
 import {Image} from 'astro:assets';
@@ -16,69 +16,164 @@ import avatar2 from '../../assets/home/avatar-2.webp';
 import avatar3 from '../../assets/home/avatar-3.webp';
 import avatar4 from '../../assets/home/avatar-4.webp';
 import {HOME} from '../../content/site';
+import Icon from './Icon.astro';
 
 const v = HOME.visual;
 const AVATARS = [avatar1, avatar2, avatar3, avatar4];
-let cardIndex = 0;
-const nextAvatar = () => AVATARS[cardIndex++ % AVATARS.length];
+let next = 0;
+const people = (n = 0) => Array.from({length: n}, () => AVATARS[next++ % AVATARS.length]!);
 const {name = 'Lanefold'} = Astro.props as {name?: string};
 ---
 
 <div class="hv" aria-hidden="true">
-  <div class="hv-bar">
-    <span class="hv-lights"><i></i><i></i><i></i></span>
-    <span class="hv-url">{name} / {v.title}</span>
+  <div class="hv-top">
+    <span class="hv-brand"><img src="/logo.svg" alt="" width="22" height="22" />{name}</span>
+    <span class="hv-search"><Icon name="search" size={13} />Search or run a command<kbd>Ctrl K</kbd></span>
+    <span class="hv-create"><Icon name="plus" size={13} />Create</span>
+    <span class="hv-top-end">
+      <Icon name="bell" size={15} />
+      <Image class="hv-me" src={avatar4} alt="" width={22} height={22} densities={[1, 2]} decoding="async" />
+    </span>
   </div>
   <div class="hv-body">
-    <div class="hv-side">
-      <span class="hv-ws"><b>{name.slice(0, 1).toUpperCase()}</b>{name}</span>
-      {v.nav.map((item, i) => <span class:list={['hv-nav', {'hv-nav-on': i === 0}]}><i></i>{item}</span>)}
-      <span class="hv-side-label">Boards</span>
-      <span class="hv-nav hv-nav-board hv-nav-on-soft"><i></i>{v.title}</span>
-      <span class="hv-nav hv-nav-board"><i></i>Roadmap</span>
+    <div class="hv-rail">
+      <span class="hv-rail-item"><Icon name="sun" size={16} /><small>My Day</small></span>
+      <span class="hv-rail-item hv-rail-on"><Icon name="kanban" size={16} /><small>Boards</small></span>
+      <span class="hv-rail-item"><Icon name="users" size={16} /><small>Members</small></span>
+      <span class="hv-rail-item hv-rail-end"><Icon name="settings" size={16} /><small>Settings</small></span>
     </div>
-    <div class="hv-main">
-      <div class="hv-head">
-        <span class="hv-title">{v.title}</span>
-        <span class="hv-avatars">{AVATARS.slice(0, 3).map(src => <Image src={src} alt="" width={22} height={22} densities={[1, 2]} decoding="async" />)}</span>
+    <div class="hv-panel">
+      <span class="hv-panel-label">Workspace</span>
+      <span class="hv-ws"><b>{name.slice(0, 1).toUpperCase()}</b>{name} team</span>
+      <span class="hv-link"><Icon name="layers" size={14} />All boards</span>
+      <span class="hv-panel-label">Board</span>
+      {
+        v.boardNav.map((item, i) => (
+          <span class="hv-link">
+            <Icon name={(['chart', 'users', 'archive', 'activity'] as const)[i] ?? 'chart'} size={14} />
+            {item}
+          </span>
+        ))
+      }
+      <span class="hv-panel-label">Boards</span>
+      {
+        v.boards.map((board, i) => (
+          <span class:list={['hv-link', {'hv-link-on': i === 0}]}>
+            <i class:list={['hv-square', `tone-${board.tone}`]}></i>
+            {board.name}
+          </span>
+        ))
+      }
+    </div>
+    <div class="hv-board">
+      <div class="hv-bhead">
+        <span class="hv-bname">{v.title}</span>
+        <Icon name="star" size={14} />
+        <span class="hv-views">
+          {
+            v.views.map((view, i) => (
+              <span class:list={['hv-view', {'hv-view-on': i === 0}]}>
+                <Icon name={(['kanban', 'table', 'calendar', 'timeline'] as const)[i] ?? 'kanban'} size={12} />
+                {view}
+              </span>
+            ))
+          }
+        </span>
+        <span class="hv-bhead-end">
+          <span class="hv-hbtn"><Icon name="filter" size={12} />Filter</span>
+          <span class="hv-faces">{people(3).map(src => <Image src={src} alt="" width={20} height={20} densities={[1, 2]} decoding="async" />)}</span>
+          <span class="hv-share"><Icon name="user-plus" size={12} />Share</span>
+        </span>
       </div>
-      <div class="hv-lanes">
+      <div class="hv-lists">
         {
-          v.lanes.map(lane => (
-            <div class:list={['hv-lane', `hv-lane-${lane.tone}`]}>
-              <div class="hv-lane-head">
-                <span class="hv-dot"></span>
-                <span class="hv-lane-name">{lane.name}</span>
-                <span class="hv-count">{lane.cards.length}</span>
-              </div>
-              {lane.cards.map(card => (
-                <div class="hv-card">
-                  <span class="hv-label"></span>
-                  <span class="hv-card-title">{card.title}</span>
-                  <span class="hv-card-meta">
-                    {card.flag && <span class="hv-flag"><svg viewBox="0 0 12 12" focusable="false"><path d="M2 1v10M2 2h7l-1.5 2L9 6H2" /></svg>High</span>}
-                    {card.talk && <span class="hv-talk"><svg viewBox="0 0 12 12" focusable="false"><path d="M1.5 2h9v6h-5L3 10.5V8H1.5z" /></svg>2</span>}
-                    <Image class="hv-card-avatar" src={nextAvatar()} alt="" width={18} height={18} densities={[1, 2]} decoding="async" />
+          v.lists.map(list => (
+            <div class="hv-list">
+              <span class="hv-list-head">
+                {list.name}
+                <i>{list.cards.length}</i>
+              </span>
+              {list.cards.map(card => (
+                <span class:list={['hv-card', {'hv-card-open': card.open, 'hv-card-done': card.done}]}>
+                  {card.labels && (
+                    <span class="hv-labels">
+                      {card.labels.map(label => (
+                        <span class:list={['hv-label', `tone-${label.tone}`]}>{label.name}</span>
+                      ))}
+                    </span>
+                  )}
+                  <span class="hv-card-title">
+                    {card.done && (
+                      <span class="hv-tick">
+                        <Icon name="check" size={9} />
+                      </span>
+                    )}
+                    {card.title}
                   </span>
-                </div>
+                  {card.priority && (
+                    <span class="hv-pri">
+                      <Icon name="flag" size={10} />
+                      Priority: {card.priority}
+                    </span>
+                  )}
+                  {(card.due || card.checklist || card.comments || card.people) && (
+                    <span class="hv-meta">
+                      {card.due && (
+                        <span class="hv-chip">
+                          <Icon name="clock" size={11} />
+                          {card.due}
+                        </span>
+                      )}
+                      {card.checklist && (
+                        <span class="hv-chip">
+                          <Icon name="checklist" size={11} />
+                          {card.checklist}
+                        </span>
+                      )}
+                      {card.comments && (
+                        <span class="hv-chip">
+                          <Icon name="comment" size={11} />
+                          {card.comments}
+                        </span>
+                      )}
+                      <span class="hv-card-people">
+                        {people(card.people).map(src => (
+                          <Image src={src} alt="" width={18} height={18} densities={[1, 2]} decoding="async" />
+                        ))}
+                      </span>
+                    </span>
+                  )}
+                </span>
               ))}
-              <span class="hv-add">+ Add a card</span>
+              <span class="hv-add">
+                <Icon name="plus" size={12} />
+                Add a card
+              </span>
             </div>
           ))
         }
       </div>
     </div>
-    <div class="hv-comments">
-      <span class="hv-comments-title"><i></i>{v.commentsTitle}</span>
-      {
-        v.comments.map(msg => (
-          <div class:list={['hv-msg', {'hv-msg-mine': msg.mine}]}>
-            <span class="hv-msg-who">{msg.who}</span>
-            <span class="hv-bubble">{msg.text}</span>
-          </div>
-        ))
-      }
-      <span class="hv-compose">Write a comment…</span>
-    </div>
+  </div>
+  <div class="hv-peek">
+    <span class="hv-peek-list">{v.panel.list}</span>
+    <span class="hv-peek-title">{v.panel.title}</span>
+    <span class="hv-peek-row">
+      <span class:list={['hv-label', `tone-${v.panel.label.tone}`]}>{v.panel.label.name}</span>
+      <span class="hv-pri"><Icon name="flag" size={10} />Priority: {v.panel.priority}</span>
+    </span>
+    <span class="hv-peek-tab"><Icon name="comment" size={12} />{v.panel.tab}</span>
+    {
+      v.panel.comments.map((c, i) => (
+        <span class="hv-comment">
+          <Image class="hv-comment-face" src={AVATARS[i % AVATARS.length]!} alt="" width={22} height={22} densities={[1, 2]} decoding="async" />
+          <span>
+            <b>{c.who}</b>
+            <em>{c.text}</em>
+          </span>
+        </span>
+      ))
+    }
+    <span class="hv-compose">{v.panel.compose}</span>
   </div>
 </div>

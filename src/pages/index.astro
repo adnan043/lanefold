@@ -218,6 +218,8 @@ const [wide, tall, ...small] = HOME.features.items;
                   {view.art === 'table' && <>{[0, 1, 2, 3, 4].map(() => <span><b></b><i></i><em></em></span>)}</>}
                   {view.art === 'calendar' && <>{Array.from({length: 21}, (_, d) => <span class:list={{dot: [2, 6, 9, 15, 17].includes(d)}}></span>)}</>}
                   {view.art === 'timeline' && <><span class="t1"></span><span class="t2"></span><span class="t3"></span><span class="t4"></span></>}
+                  {view.art === 'dashboard' && <>{[56, 82, 40, 68, 94, 60, 76].map(h => <span class={`h${h}`}></span>)}</>}
+                  {view.art === 'workload' && <>{['w80', 'w55', 'w35', 'w65'].map(w => <span><i></i><b class={w}></b></span>)}</>}
                 </div>
                 <h3>{view.title}</h3>
                 <p>{view.body}</p>
