@@ -1,17 +1,17 @@
 /* Workload view of a board: a heat map, people x lists (docs/product/features/board-views-redesign.md). Tokens only; logical
    properties only (RTL). Shades mix the accent into the card colour; the darkest step keeps body text at 4.5:1 in both themes. */
-.lf-hm-legend { display: flex; align-items: center; justify-content: flex-end; gap: 0.375rem; color: var(--subtle); font-size: 0.75rem; }
+.lf-hm-legend { display: flex; align-items: center; justify-content: flex-end; gap: 0.375rem; color: var(--subtle); font-size: var(--vt-small); }
 .lf-hm-legend i { inline-size: 1.125rem; block-size: 0.75rem; border-radius: 3px; border: 1px solid var(--line); }
 .lf-hm-card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--ink); overflow-x: auto; }
-.lf-hm { inline-size: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.lf-hm { inline-size: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--vt-body); font-variant-numeric: tabular-nums; }
 .lf-hm-caption { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .lf-hm th, .lf-hm td { padding: 0.625rem 0.5rem; border-block-end: 1px solid var(--line); vertical-align: middle; }
-.lf-hm thead th { border-block-end-color: var(--line-strong); color: var(--subtle); font-size: 0.75rem; font-weight: 500; }
+.lf-hm thead th { border-block-end-color: var(--line-strong); color: var(--muted); font-size: var(--vt-small); font-weight: 500; }
 .lf-hm tbody tr:last-child th, .lf-hm tbody tr:last-child td { border-block-end: 0; }
 
 /* The person column stays in view when a board with many lists scrolls sideways. */
 .lf-hm .lf-hm-who { position: sticky; inset-inline-start: 0; z-index: 1; min-inline-size: 11rem; max-inline-size: 16rem; background: var(--card); text-align: start; }
-.lf-hm-person { display: inline-flex; align-items: center; gap: 0.625rem; max-inline-size: 100%; min-block-size: 2.25rem; padding: 0.125rem 0.375rem; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 0.875rem; font-weight: 500; text-align: start; cursor: pointer; }
+.lf-hm-person { display: inline-flex; align-items: center; gap: 0.625rem; max-inline-size: 100%; min-block-size: 2.25rem; padding: 0.125rem 0.375rem; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: var(--vt-body); font-weight: 500; text-align: start; cursor: pointer; }
 .lf-hm-person > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lf-hm-person:hover { background: var(--hover); }
 .lf-hm-person:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -23,18 +23,18 @@
 .lf-hm-lane-in > span[dir] { max-inline-size: 7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lf-hm-dot { inline-size: 0.5rem; block-size: 0.5rem; border-radius: 50%; background: var(--line-strong); }
 .lf-hm-dot[data-colored] { background: var(--dot); }
-.lf-hm-lane[data-over] { color: var(--danger); font-weight: 600; }
-.lf-hm-limit { padding: 0 0.375rem; border-radius: 999px; background: var(--danger-soft); color: var(--danger); font-size: 0.6875rem; font-weight: 700; }
+.lf-hm-lane[data-over] { color: var(--danger); }
+.lf-hm-limit { padding: 0 0.375rem; border-radius: 999px; background: var(--danger-soft); color: var(--danger); font-size: var(--vt-eyebrow); font-weight: 600; }
 
 .lf-hm-cell { text-align: center; }
 .lf-hm-cell[data-level='0'] { color: var(--line-strong); }
 .lf-hm-cell[data-level='1'], .lf-hm-legend i[data-level='1'] { background: color-mix(in srgb, var(--accent) 12%, var(--card)); }
 .lf-hm-cell[data-level='2'], .lf-hm-legend i[data-level='2'] { background: color-mix(in srgb, var(--accent) 24%, var(--card)); }
 .lf-hm-cell[data-level='3'], .lf-hm-legend i[data-level='3'] { background: color-mix(in srgb, var(--accent) 38%, var(--card)); font-weight: 600; }
-.lf-hm-cell[data-level='4'], .lf-hm-legend i[data-level='4'] { background: color-mix(in srgb, var(--accent) 55%, var(--card)); font-weight: 700; }
+.lf-hm-cell[data-level='4'], .lf-hm-legend i[data-level='4'] { background: color-mix(in srgb, var(--accent) 55%, var(--card)); font-weight: 600; }
 
 .lf-hm .lf-hm-n { text-align: end; white-space: nowrap; }
-.lf-hm-open { font-weight: 700; }
+.lf-hm-open { font-weight: 600; }
 .lf-hm td[data-tone='bad'] { color: var(--danger); font-weight: 600; }
 .lf-hm td[data-tone='warn'] { color: var(--warning); }
 .lf-hm td[data-tone='zero'] { color: var(--subtle); }
@@ -42,7 +42,7 @@
 
 /* What the table says, in words: a list over its limit, cards nobody has, who has the fewest. */
 .lf-hm-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
-.lf-hm-note { display: flex; align-items: flex-start; gap: 0.625rem; padding: 0.75rem 0.875rem; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); color: var(--ink); font-size: 0.8125rem; line-height: 1.5; }
+.lf-hm-note { display: flex; align-items: flex-start; gap: 0.625rem; padding: 0.75rem 0.875rem; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); color: var(--ink); font-size: var(--vt-small); line-height: 1.5; }
 .lf-hm-note > svg { flex: none; margin-block-start: 0.125rem; color: var(--info); }
 .lf-hm-note[data-tone='bad'] { border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); background: var(--danger-soft); }
 .lf-hm-note[data-tone='bad'] > svg { color: var(--danger); }
