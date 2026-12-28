@@ -2154,8 +2154,9 @@ hr {
   }
 }
 
+/* The Lanefold mark has no tile (2026-12-28): nothing to round. */
 .brand-logo-default {
-  border-radius: 23%;
+  border-radius: 0;
 }
 
 /* The bar while the next page loads (src/lib/page-progress.ts), in the site's own colour. */
