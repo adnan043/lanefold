@@ -648,7 +648,6 @@
   "shortcuts.board": "Trên bảng",
   "shortcuts.selectCard": "Chọn hoặc bỏ chọn thẻ đang có tiêu điểm",
   "shortcuts.then": "rồi",
-  "tpl.strip": "Bắt đầu từ mẫu",
   "tpl.blank": "Bảng trống",
   "tpl.blank.desc": "Bắt đầu từ trống và tự thêm các danh sách.",
   "tpl.sprint": "Sprint",
@@ -1846,5 +1845,8 @@
   "bx.archive.listArchived": "Danh sách {lane} đã lưu trữ: hãy khôi phục danh sách trước.",
   "bx.archive.restoreList": "Khôi phục danh sách",
   "bx.archive.backIn": "{title} đã trở lại {lane}.",
-  "bx.archive.undone": "Đã lưu trữ lại."
+  "bx.archive.undone": "Đã lưu trữ lại.",
+  "bx.list.newHeading": "Bắt đầu bảng mới",
+  "bx.list.newHint": "Mỗi mẫu mở một bảng mới với các danh sách sẵn sàng.",
+  "bx.list.archivedNone": "Không có"
 }

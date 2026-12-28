@@ -652,7 +652,6 @@
   "shortcuts.board": "Panoda",
   "shortcuts.selectCard": "Odaktaki kartı seç veya seçimini kaldır",
   "shortcuts.then": "sonra",
-  "tpl.strip": "Şablonla başla",
   "tpl.blank": "Boş pano",
   "tpl.blank.desc": "Boş başlayın ve kendi listelerinizi ekleyin.",
   "tpl.sprint": "Sprint",
@@ -1859,5 +1858,8 @@
   "bx.archive.listArchived": "{lane} listesi arşivde: önce listeyi geri yükleyin.",
   "bx.archive.restoreList": "Listeyi geri yükle",
   "bx.archive.backIn": "{title} yeniden {lane} içinde.",
-  "bx.archive.undone": "Yeniden arşivlendi."
+  "bx.archive.undone": "Yeniden arşivlendi.",
+  "bx.list.newHeading": "Yeni pano başlat",
+  "bx.list.newHint": "Her biri listeleri hazır yeni bir pano açar.",
+  "bx.list.archivedNone": "Yok"
 }

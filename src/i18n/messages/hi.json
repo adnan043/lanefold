@@ -652,7 +652,6 @@
   "shortcuts.board": "बोर्ड पर",
   "shortcuts.selectCard": "फ़ोकस वाला कार्ड चुनें या उसका चुनाव हटाएँ",
   "shortcuts.then": "फिर",
-  "tpl.strip": "टेम्पलेट से शुरू करें",
   "tpl.blank": "खाली बोर्ड",
   "tpl.blank.desc": "खाली से शुरू करें और अपनी सूचियाँ जोड़ें।",
   "tpl.sprint": "स्प्रिंट",
@@ -1859,5 +1858,8 @@
   "bx.archive.listArchived": "सूची {lane} संग्रहीत है: पहले सूची पुनर्स्थापित करें।",
   "bx.archive.restoreList": "सूची पुनर्स्थापित करें",
   "bx.archive.backIn": "{title} फिर से {lane} में है।",
-  "bx.archive.undone": "फिर से संग्रहीत किया गया।"
+  "bx.archive.undone": "फिर से संग्रहीत किया गया।",
+  "bx.list.newHeading": "नया बोर्ड शुरू करें",
+  "bx.list.newHint": "हर एक तैयार सूचियों के साथ नया बोर्ड खोलता है।",
+  "bx.list.archivedNone": "कोई नहीं"
 }

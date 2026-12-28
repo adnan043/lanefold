@@ -656,7 +656,6 @@
   "shortcuts.board": "En un tablero",
   "shortcuts.selectCard": "Seleccionar o deseleccionar la tarjeta enfocada",
   "shortcuts.then": "luego",
-  "tpl.strip": "Empieza con una plantilla",
   "tpl.blank": "Tablero en blanco",
   "tpl.blank.desc": "Empieza vacío y añade tus propias listas.",
   "tpl.sprint": "Sprint",
@@ -1872,5 +1871,8 @@
   "bx.archive.listArchived": "La lista {lane} está archivada: restaura primero la lista.",
   "bx.archive.restoreList": "Restaurar lista",
   "bx.archive.backIn": "{title} vuelve a estar en {lane}.",
-  "bx.archive.undone": "Archivada de nuevo."
+  "bx.archive.undone": "Archivada de nuevo.",
+  "bx.list.newHeading": "Empezar un tablero nuevo",
+  "bx.list.newHint": "Cada una abre un tablero nuevo con sus listas listas.",
+  "bx.list.archivedNone": "Ninguno"
 }

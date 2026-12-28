@@ -648,7 +648,6 @@
   "shortcuts.board": "在看板中",
   "shortcuts.selectCard": "选中或取消选中当前聚焦的卡片",
   "shortcuts.then": "然后",
-  "tpl.strip": "从模板开始",
   "tpl.blank": "空白看板",
   "tpl.blank.desc": "从空白开始，添加你自己的列表。",
   "tpl.sprint": "冲刺",
@@ -1846,5 +1845,8 @@
   "bx.archive.listArchived": "列表 {lane} 已归档:请先恢复该列表。",
   "bx.archive.restoreList": "恢复列表",
   "bx.archive.backIn": "{title} 已回到 {lane}。",
-  "bx.archive.undone": "已再次归档。"
+  "bx.archive.undone": "已再次归档。",
+  "bx.list.newHeading": "新建看板",
+  "bx.list.newHint": "每个模板都会打开一个列表已就绪的新看板。",
+  "bx.list.archivedNone": "无"
 }

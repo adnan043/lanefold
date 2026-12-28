@@ -656,7 +656,6 @@
   "shortcuts.board": "Em um quadro",
   "shortcuts.selectCard": "Selecionar ou desmarcar o cartão em foco",
   "shortcuts.then": "depois",
-  "tpl.strip": "Comece com um modelo",
   "tpl.blank": "Quadro em branco",
   "tpl.blank.desc": "Comece vazio e adicione suas próprias listas.",
   "tpl.sprint": "Sprint",
@@ -1872,5 +1871,8 @@
   "bx.archive.listArchived": "A lista {lane} está arquivada: restaure a lista primeiro.",
   "bx.archive.restoreList": "Restaurar lista",
   "bx.archive.backIn": "{title} voltou para {lane}.",
-  "bx.archive.undone": "Arquivado de novo."
+  "bx.archive.undone": "Arquivado de novo.",
+  "bx.list.newHeading": "Começar um novo quadro",
+  "bx.list.newHint": "Cada um abre um novo quadro com as listas prontas.",
+  "bx.list.archivedNone": "Nenhum"
 }

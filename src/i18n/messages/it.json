@@ -656,7 +656,6 @@
   "shortcuts.board": "In una bacheca",
   "shortcuts.selectCard": "Seleziona o deseleziona la card attiva",
   "shortcuts.then": "poi",
-  "tpl.strip": "Parti da un modello",
   "tpl.blank": "Board vuota",
   "tpl.blank.desc": "Parti da zero e aggiungi le tue liste.",
   "tpl.sprint": "Sprint",
@@ -1872,5 +1871,8 @@
   "bx.archive.listArchived": "La lista {lane} è archiviata: ripristina prima la lista.",
   "bx.archive.restoreList": "Ripristina lista",
   "bx.archive.backIn": "{title} è di nuovo in {lane}.",
-  "bx.archive.undone": "Archiviata di nuovo."
+  "bx.archive.undone": "Archiviata di nuovo.",
+  "bx.list.newHeading": "Inizia una nuova bacheca",
+  "bx.list.newHint": "Ognuna apre una nuova bacheca con le liste già pronte.",
+  "bx.list.archivedNone": "Nessuna"
 }
