@@ -401,6 +401,14 @@ const ICONS = {
       <path d="M9 3v18" />
     </>
   ),
+  /** The Timeline view: staggered bars. */
+  timeline: (
+    <>
+      <path d="M8 6h10" />
+      <path d="M6 12h9" />
+      <path d="M11 18h7" />
+    </>
+  ),
   'layout-kanban': (
     <>
       <path d="M6 5v11" />

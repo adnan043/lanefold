@@ -1,0 +1,544 @@
+/* Timeline view (docs/product/features/timeline-view.md). A solid panel on the board background: titles in a sticky
+   column at the inline start, days running toward the inline end (right-to-left languages run it from the right).
+   Positions come from custom properties set in timeline.tsx: --tl-days and --tl-day on the canvas, --o (offset in
+   days) and --n (length in days) on each tick, bar and background mark. Logical properties only
+   (tests/rtl-contract.test.ts). */
+
+.lf-tl-view {
+  padding: 0.75rem;
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--ink);
+}
+
+/* ---- toolbar ---- */
+.lf-tl-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+}
+.lf-tl-range {
+  margin: 0;
+  margin-inline-start: 0.5rem;
+  font-size: 1.0625rem;
+  font-weight: 650;
+}
+.lf-tl-zoom {
+  display: inline-flex;
+  margin-inline-start: auto;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.lf-tl-zoom-btn {
+  min-block-size: 30px;
+  padding-inline: 0.75rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.lf-tl-zoom-btn:hover {
+  background: var(--hover);
+}
+.lf-tl-zoom-btn[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.lf-tl-zoom-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* ---- layout: the timeline, then the tray ---- */
+.lf-tl-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 15rem;
+  gap: 1rem;
+  align-items: start;
+}
+.lf-tl-scroll {
+  position: relative;
+  overflow: auto;
+  max-block-size: calc(100dvh - 15rem);
+  min-block-size: 12rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  overscroll-behavior-inline: contain;
+}
+.lf-tl-scroll[data-carrying] {
+  cursor: copy;
+}
+.lf-tl-canvas {
+  --tl-title: 14rem;
+  --tl-track: calc(var(--tl-days) * var(--tl-day));
+  inline-size: calc(var(--tl-title) + var(--tl-track));
+  min-inline-size: 100%;
+}
+
+/* ---- the scale (sticky at the top) ---- */
+.lf-tl-head {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: var(--tl-title) var(--tl-track);
+  border-block-end: 1px solid var(--line);
+  background: var(--card);
+}
+.lf-tl-corner {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 4;
+  display: flex;
+  align-items: flex-end;
+  padding: 0.375rem 0.75rem;
+  border-inline-end: 1px solid var(--line);
+  background: var(--card);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.lf-tl-top,
+.lf-tl-bottom {
+  position: relative;
+  block-size: 1.5rem;
+}
+.lf-tl-tick {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(var(--o) * var(--tl-day));
+  inline-size: calc(var(--n) * var(--tl-day));
+  box-sizing: border-box;
+  padding-inline: 0.375rem;
+  overflow: clip;
+  border-inline-start: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.5rem;
+  white-space: nowrap;
+  text-overflow: clip;
+}
+/* A label stays in view beside the titles while its stretch is on screen. */
+.lf-tl-tick-label {
+  position: sticky;
+  inset-inline-start: calc(var(--tl-title) + 0.375rem);
+}
+.lf-tl-top .lf-tl-tick {
+  color: var(--ink);
+  font-weight: 600;
+}
+.lf-tl-canvas[data-zoom='weeks'] .lf-tl-bottom .lf-tl-tick {
+  padding-inline: 0;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.lf-tl-tick[data-today] {
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+/* ---- body: background marks under the rows ---- */
+.lf-tl-body {
+  position: relative;
+}
+.lf-tl-bg {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: var(--tl-title);
+  inline-size: var(--tl-track);
+  pointer-events: none;
+}
+.lf-tl-weekend,
+.lf-tl-drop {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(var(--o) * var(--tl-day));
+  inline-size: var(--tl-day);
+  background: color-mix(in oklab, var(--ink) 5%, transparent);
+}
+.lf-tl-drop {
+  background: color-mix(in oklab, var(--accent) 22%, transparent);
+}
+.lf-tl-today {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc((var(--o) + 0.5) * var(--tl-day) - 1px);
+  inline-size: 2px;
+  background: var(--accent);
+  z-index: 1;
+}
+.lf-tl-empty {
+  position: sticky;
+  inset-inline-start: 0;
+  max-inline-size: 40rem;
+  margin: 0;
+  padding: 1.25rem 0.75rem;
+  color: var(--muted);
+}
+
+/* ---- a list's section ---- */
+.lf-tl-section {
+  position: relative;
+}
+.lf-tl-lane {
+  margin: 0;
+  border-block-end: 1px solid var(--line);
+  background: color-mix(in oklab, var(--card) 88%, var(--ink));
+  font: inherit;
+}
+.lf-tl-lane-btn {
+  position: sticky;
+  inset-inline-start: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  max-inline-size: min(28rem, 80vw);
+  min-block-size: 2rem;
+  padding-inline: 0.5rem 0.75rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.lf-tl-lane-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.lf-tl-lane-name {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lf-tl-lane-dot {
+  flex: none;
+  inline-size: 10px;
+  block-size: 10px;
+  border-radius: 999px;
+  background: var(--tl-lane);
+}
+.lf-tl-count {
+  flex: none;
+  min-inline-size: 1.25rem;
+  padding: 0 0.375rem;
+  border-radius: 999px;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.lf-tl-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ---- one card's row ---- */
+.lf-tl-row {
+  display: grid;
+  grid-template-columns: var(--tl-title) var(--tl-track);
+  min-block-size: 2.25rem;
+  border-block-end: 1px solid color-mix(in oklab, var(--line) 60%, transparent);
+}
+.lf-tl-row:hover {
+  background: color-mix(in oklab, var(--ink) 3%, transparent);
+}
+.lf-tl-title {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 2;
+  min-inline-size: 0;
+  padding-inline: 0.75rem;
+  overflow: hidden;
+  border: 0;
+  border-inline-end: 1px solid var(--line);
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.lf-tl-title:hover {
+  text-decoration: underline;
+}
+.lf-tl-title:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.lf-tl-row[data-done] .lf-tl-title {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.lf-tl-track {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+/* ---- bars and markers ---- */
+.lf-tl-item {
+  position: absolute;
+  inset-block: 0.375rem;
+  inset-inline-start: calc(var(--o) * var(--tl-day) + 2px);
+  inline-size: max(6px, calc(var(--n) * var(--tl-day) - 4px));
+  z-index: 1;
+}
+.lf-tl-bar {
+  display: flex;
+  align-items: center;
+  inline-size: 100%;
+  block-size: 100%;
+  padding-inline: 0.5rem;
+  overflow: hidden;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.lf-tl-bar-text {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lf-tl-item[data-write] .lf-tl-bar {
+  cursor: grab;
+  touch-action: none;
+}
+.lf-tl-bar:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.lf-tl-item[data-held] .lf-tl-bar {
+  box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--accent);
+  cursor: grabbing;
+}
+.lf-tl-row[data-done] .lf-tl-bar {
+  opacity: 0.55;
+}
+
+/* A one-date card: a diamond on its due day, a circle on its start day. */
+.lf-tl-item:is([data-kind='due'], [data-kind='start']) {
+  inset-block: calc(50% - 7px);
+  inset-inline-start: calc((var(--o) + 0.5) * var(--tl-day) - 7px);
+  inline-size: 14px;
+  block-size: 14px;
+}
+.lf-tl-item:is([data-kind='due'], [data-kind='start']) .lf-tl-bar {
+  padding: 0;
+  border-radius: 3px;
+}
+.lf-tl-item[data-kind='due'] .lf-tl-bar {
+  rotate: 45deg;
+}
+.lf-tl-item[data-kind='start'] .lf-tl-bar {
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 3px var(--accent);
+}
+
+/* A bar that runs past the window's edge: squared off, with a small arrow pointing out. */
+.lf-tl-item[data-clip-start] .lf-tl-bar {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+.lf-tl-item[data-clip-end] .lf-tl-bar {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.lf-tl-item[data-clip-start]::before,
+.lf-tl-item[data-clip-end]::after {
+  content: '';
+  position: absolute;
+  inset-block-start: calc(50% - 5px);
+  border-block: 5px solid transparent;
+}
+.lf-tl-item[data-clip-start]::before {
+  inset-inline-start: -5px;
+  border-inline-end: 5px solid var(--accent);
+}
+.lf-tl-item[data-clip-end]::after {
+  inset-inline-end: -5px;
+  border-inline-start: 5px solid var(--accent);
+}
+
+/* Resize handles at both ends of a bar. */
+.lf-tl-handle {
+  position: absolute;
+  inset-block: 0;
+  z-index: 2;
+  inline-size: 8px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.lf-tl-handle[data-edge='start'] {
+  inset-inline-start: -2px;
+}
+.lf-tl-handle[data-edge='end'] {
+  inset-inline-end: -2px;
+}
+.lf-tl-handle::after {
+  content: '';
+  position: absolute;
+  inset-block: 25%;
+  inset-inline-start: 3px;
+  inline-size: 2px;
+  border-radius: 2px;
+  background: var(--accent-ink);
+  opacity: 0;
+}
+.lf-tl-item:hover .lf-tl-handle::after {
+  opacity: 0.8;
+}
+
+/* A card whose dates are off screen: a link at that edge that pages to it. */
+.lf-tl-jump {
+  position: sticky;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  padding: 0.125rem 0.5rem;
+  border: 1px dashed var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.lf-tl-jump[data-side='before'] {
+  inset-inline-start: calc(var(--tl-title) + 0.5rem);
+  margin-inline-start: 0.5rem;
+}
+.lf-tl-jump[data-side='after'] {
+  inset-inline-end: 0.5rem;
+  margin-inline: auto 0.5rem;
+}
+.lf-tl-jump:hover {
+  color: var(--ink);
+  border-style: solid;
+}
+.lf-tl-jump:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* ---- the tray ---- */
+.lf-tl-tray {
+  display: grid;
+  gap: 0.5rem;
+  max-block-size: calc(100dvh - 15rem);
+  overflow: auto;
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.lf-tl-tray-title {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0;
+  font-size: 0.875rem;
+}
+.lf-tl-tray-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lf-tl-tray-card {
+  display: grid;
+  gap: 0.125rem;
+  inline-size: 100%;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.lf-tl-tray-card[data-write] {
+  cursor: grab;
+  touch-action: pan-y;
+}
+.lf-tl-tray-card:hover {
+  background: var(--hover);
+}
+.lf-tl-tray-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.lf-tl-tray-card[data-carried] {
+  opacity: 0.4;
+}
+.lf-tl-tray-name {
+  overflow: hidden;
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lf-tl-tray-list-name {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+/* The carried card follows the pointer: placed from the viewport's top-left corner by a translate in pixels (pointer
+   coordinates are physical in every language). */
+.lf-tl-ghost {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 1000;
+  display: grid;
+  gap: 0.125rem;
+  max-inline-size: 16rem;
+  padding: 0.375rem 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.22);
+  font-size: 0.8125rem;
+  pointer-events: none;
+}
+.lf-tl-ghost-day {
+  color: var(--accent-text);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+@media (max-width: 900px) {
+  .lf-tl-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lf-tl-canvas {
+    --tl-title: 9rem;
+  }
+  .lf-tl-tray {
+    max-block-size: none;
+  }
+}

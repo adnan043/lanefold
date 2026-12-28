@@ -2,10 +2,10 @@ import {addMonths, monthGrid, parseISODate, toISODate} from '../../../portal/ui/
 import type {CardT, LaneT} from '../../api';
 import {byPosition} from '../../board-state';
 
-/** Pure logic of the Table and Calendar views and the view choice: no React, no network (tests/board-views.test.ts). */
+/** Pure logic of the Table and Calendar views and the view choice (the Timeline's own: timeline-logic.ts): no React, no network (tests/board-views.test.ts). */
 
-export type BoardView = 'board' | 'table' | 'calendar' | 'dashboard' | 'workload';
-export const BOARD_VIEWS: BoardView[] = ['board', 'table', 'calendar', 'dashboard', 'workload'];
+export type BoardView = 'board' | 'table' | 'calendar' | 'timeline' | 'dashboard' | 'workload';
+export const BOARD_VIEWS: BoardView[] = ['board', 'table', 'calendar', 'timeline', 'dashboard', 'workload'];
 export const isBoardView = (value: unknown): value is BoardView => typeof value === 'string' && (BOARD_VIEWS as string[]).includes(value);
 
 export const viewStorageKey = (userId: number | null, boardId: number) => `lanefold.boardView.${userId ?? 0}.${boardId}`;

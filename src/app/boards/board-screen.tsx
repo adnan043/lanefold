@@ -49,6 +49,7 @@ void loadStyles(polishCss, a11yCss, viewsCss, dashboardCss, trelloCss);
 // The other views load when picked (a view stored for this board loads with the screen, behind a skeleton).
 const TableView = lazy(withStyles(() => import('./views/table-view').then(m => ({default: m.TableView}))));
 const CalendarView = lazy(withStyles(() => import('./views/calendar-view').then(m => ({default: m.CalendarView}))));
+const TimelineView = lazy(withStyles(() => import('./views/timeline').then(m => ({default: m.TimelineView}))));
 const DashboardView = lazy(withStyles(() => import('./views/dashboard').then(m => ({default: m.DashboardView}))));
 const WorkloadView = lazy(withStyles(() => import('./views/workload').then(m => ({default: m.WorkloadView}))));
 // The Board view as rows loads only once a board is grouped (swimlanes.tsx).
@@ -136,10 +137,10 @@ export function BoardScreen() {
   const matchFn = useMemo(() => (isActive(filter) ? cardFilter(filter, new Date()) : null), [filter, today]);
   const facets = useMemo(() => collectFacets(query.data?.lanes ?? []), [query.data?.lanes]);
   const counts = useMemo(() => (matchFn ? countMatches(query.data?.lanes ?? [], matchFn) : {shown: 0, total: 0}), [matchFn, query.data?.lanes]);
-  // Only the Calendar and Dashboard read a filtered copy; the Board and Table views take `matchFn` instead, so they
+  // Only the Calendar and Dashboard read a filtered copy; the Board, Table and Timeline views take `matchFn` instead, so they
   // never pay for copying every lane on each sync (the Table loads pages by the unfiltered lanes).
   const filteredData = useMemo(
-    () => (view !== 'board' && view !== 'table' && query.data && matchFn ? {...query.data, lanes: query.data.lanes.map(l => ({...l, cards: l.cards.filter(matchFn)}))} : query.data),
+    () => (view !== 'board' && view !== 'table' && view !== 'timeline' && query.data && matchFn ? {...query.data, lanes: query.data.lanes.map(l => ({...l, cards: l.cards.filter(matchFn)}))} : query.data),
     [query.data, matchFn, view]
   );
   // A write that failed never leaves an Undo bar behind.
@@ -439,6 +440,8 @@ export function BoardScreen() {
       <Suspense fallback={<LoadingBlock rows={6} />}>
       {view === 'table' ? (
         <TableView data={data} match={matchFn} userId={meId} actions={actions} onOpenCard={handlers.onEditCard} onUndoable={showUndo} onClearFilter={clearFilter} />
+      ) : view === 'timeline' ? (
+        <TimelineView data={data} match={matchFn} userId={meId} actions={actions} onOpenCard={handlers.onEditCard} onUndoable={showUndo} />
       ) : view === 'calendar' ? (
         <CalendarView data={filteredData ?? data} actions={actions} onOpenCard={handlers.onEditCard} />
       ) : view === 'dashboard' ? (
