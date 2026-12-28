@@ -16,7 +16,7 @@ import {bumpRev} from '../board-rev';
  * Phase 1 board extras. Mounted ONCE at `/` in `app.ts`.
  *
  *   GET  /workspaces/:id/boards/archived?before=   archived boards I may see (keyset on id, 30 a page)
- *   GET  /boards/:id/archived-cards?before=        archived cards of one board (keyset on id, 30 a page)
+ *   GET  /boards/:id/archived-cards?before=        archived cards of one board, with their list (keyset on id, 30 a page)
  *   GET  /boards/:id/archived-lanes?before=        archived lanes of one board, with card_count (keyset on id, 30 a page)
  *   POST /lanes/:id/restore                        bring an archived lane back at the end of the board (write rights)
  *   POST /boards/:id/duplicate {name?, cards?}     copy a board's settings, lanes and labels, and (cards: true, the
@@ -117,14 +117,17 @@ export const boardExtraRoutes = new Hono()
       where: {workspaceId: access.workspaceId, boardId, archivedAt: {not: null}, ...(before ? {id: {lt: before}} : {})},
       orderBy: {id: 'desc'},
       take: PAGE + 1,
-      select: {id: true, title: true, archivedAt: true, lane: {select: {name: true, archivedAt: true}}},
+      select: {id: true, title: true, archivedAt: true, lane: {select: {id: true, name: true, colorHex: true, archivedAt: true}}},
     });
     const page = rows.slice(0, PAGE);
     return c.json({
       items: page.map(r => ({
         id: r.id,
         title: r.title,
+        laneId: r.lane.id,
         laneName: r.lane.name,
+        // The list's colour (a #rrggbb the lane route validated), for the dot beside the card; null when it has none.
+        laneColor: r.lane.colorHex,
         laneArchived: r.lane.archivedAt !== null,
         archivedAt: r.archivedAt?.toISOString() ?? null,
       })),

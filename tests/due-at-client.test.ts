@@ -29,10 +29,10 @@ describe('dueAt on board faces, the Overdue filter, the dashboard and My Day', (
 
   it('the dashboard counts it overdue only once its time passed', () => {
     const lanes = [lane([card(due)])];
-    expect(dashboardStats(lanes, '2026-12-01', 0, new Date('2026-12-01T08:59:00Z')).overdue).toBe(0);
-    expect(dashboardStats(lanes, '2026-12-01', 0, new Date('2026-12-01T09:01:00Z')).overdue).toBe(1);
-    // date-only cards keep the calendar rule
-    expect(dashboardStats([lane([card({dueDate: '2026-11-30'})])], '2026-12-01').overdue).toBe(1);
+    expect(dashboardStats(lanes, new Date('2026-12-01T08:59:00Z')).overdue).toBe(0);
+    expect(dashboardStats(lanes, new Date('2026-12-01T09:01:00Z')).overdue).toBe(1);
+    // date-only cards keep the calendar rule (local noon: the viewer's day is 2026-12-01 in any time zone)
+    expect(dashboardStats([lane([card({dueDate: '2026-11-30'})])], new Date(2026, 11, 1, 12)).overdue).toBe(1);
   });
 
   it('My Day moves an open card to Overdue when its time passes, and back to Today on clock skew', () => {

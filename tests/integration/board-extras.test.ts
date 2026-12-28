@@ -51,6 +51,11 @@ describe.skipIf(!DATABASE_URL)('board extras (integration, real Postgres)', () =
     const list = await ann.get(`/site-api/boards/${boardA}/archived-cards`);
     expect(list.status).toBe(200);
     expect((list.json.items as J[]).map(c => [c.id, c.title, c.laneName])).toEqual([[card, 'Old news', 'To do']]);
+    // The list's id (Restore list) and colour (the dot) come with it; a list with no colour answers null.
+    const item = (list.json.items as J[])[0]!;
+    expect(typeof item.laneId).toBe('number');
+    expect(item.laneColor).toBeNull();
+    expect(item.laneArchived).toBe(false);
     expect(list.json.canRestore).toBe(true);
     expect((await ann.post(`/site-api/cards/${card}/restore`)).status).toBe(200);
     expect((await ann.get(`/site-api/boards/${boardA}/archived-cards`)).json.items).toHaveLength(0);

@@ -274,3 +274,140 @@
   min-width: 0;
   text-overflow: ellipsis;
 }
+
+/* ---- the board's archive side panel (archive-panel.tsx, docs/product/features/board-views-redesign.md) ---- */
+.lf-arch {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.lf-arch-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  padding-block-end: 0.75rem;
+  border-block-end: 1px solid var(--line);
+}
+.lf-arch-tools .segmented {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.lf-arch-tools .search-input {
+  width: 100%;
+}
+.lf-arch-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+.lf-arch-count {
+  padding: 0 0.4375rem;
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.lf-arch-group {
+  display: grid;
+  gap: 0.25rem;
+}
+.lf-arch-h {
+  margin: 0.375rem 0.5rem 0.125rem;
+  color: var(--subtle);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.lf-arch-list {
+  display: grid;
+  gap: 0.125rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lf-arch-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3.25rem;
+  padding: 0.5rem;
+  border-radius: var(--radius-sm);
+}
+.lf-arch-row:hover {
+  background: var(--hover);
+}
+.lf-arch-row > svg {
+  flex: none;
+  color: var(--muted);
+}
+.lf-arch-dot {
+  flex: none;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 3px;
+  background: var(--line-strong);
+}
+.lf-arch-dot[data-colored] {
+  background: var(--dot);
+}
+.lf-arch-dot[data-hidden] {
+  background: transparent;
+  border: 1px dashed var(--subtle);
+}
+.lf-arch-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 0.125rem;
+}
+.lf-arch-title {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.lf-arch-meta {
+  color: var(--subtle);
+  font-size: 0.75rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lf-arch-meta.is-warn {
+  color: var(--warning);
+  white-space: normal;
+}
+.lf-arch-none {
+  margin: 0.5rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+/* A card just restored: said in place, with Undo (a full border and a soft fill, never a one-sided stripe). */
+.lf-arch-done {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lf-arch-done-row {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding-block: 0.5rem;
+  padding-inline: 0.75rem 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--success) 40%, var(--line));
+  border-radius: var(--radius-sm);
+  background: var(--success-soft);
+}
+.lf-arch-done-row > svg {
+  flex: none;
+  color: var(--success);
+}
+.lf-arch-done-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}

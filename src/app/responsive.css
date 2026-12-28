@@ -80,7 +80,6 @@
 /* Touch targets: 44 px under a coarse pointer for the app's own controls (the kit's buttons are covered in styles/a11y.css). */
 @media (pointer: coarse) {
   :root .app-shell .app-nav-link,
-  :root .app-shell .app-rail-toggle,
   :root .lf-fb-opt,
   :root .lane-menu .lm-item,
   :root .lane-menu .lm-section,

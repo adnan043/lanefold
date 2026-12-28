@@ -1,40 +1,93 @@
-/* Dashboard view of a board. One hue (the accent) for "done", a neutral for "open"; logical properties (RTL-safe). */
-.lf-db-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0.625rem; margin: 0; padding: 0; list-style: none; }
-.lf-db-tile { display: flex; align-items: center; gap: 0.75rem; padding: 0.875rem 1rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow-sm); transition: box-shadow 0.15s ease, transform 0.15s ease; }
-.lf-db-tile:hover { box-shadow: var(--shadow-md); transform: translateY(-1px); }
-@media (prefers-reduced-motion: reduce) { .lf-db-tile, .lf-db-tile:hover { transition: none; transform: none; } }
-.lf-db-ico { flex: none; display: grid; place-items: center; inline-size: 2.5rem; block-size: 2.5rem; border-radius: var(--radius-sm); }
-.lf-db-ico[data-tone='info'] { background: var(--info-soft); color: var(--info); }
-.lf-db-ico[data-tone='accent'] { background: var(--accent-soft); color: var(--accent-text); }
-.lf-db-ico[data-tone='success'] { background: var(--success-soft); color: var(--success); }
-.lf-db-ico[data-tone='danger'] { background: var(--danger-soft); color: var(--danger); }
-.lf-db-ico[data-tone='warning'] { background: var(--warning-soft); color: var(--warning); }
-.lf-db-ico[data-tone='neutral'] { background: var(--hover); color: var(--subtle); }
-.lf-db-txt { display: flex; flex-direction: column; gap: 0.125rem; min-inline-size: 0; }
-.lf-db-num { font-size: 1.75rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.lf-db-tile[data-tone='bad'] .lf-db-num { color: var(--danger); }
-.lf-db-cap { font-size: 0.8125rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lf-db-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 0.75rem; margin-block-start: 0.75rem; }
-.lf-db-card { padding: 0.75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--card); min-inline-size: 0; }
-.lf-db-h { margin: 0 0 0.5rem; font-size: 0.9375rem; }
-.lf-db-bars { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.375rem; }
-.lf-db-barrow { display: grid; grid-template-columns: minmax(4rem, 9rem) 1fr 2.5rem; align-items: center; gap: 0.5rem; font-size: 0.8125rem; }
-.lf-db-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lf-db-track { display: block; block-size: 0.75rem; }
-.lf-db-fill { display: block; block-size: 100%; min-inline-size: 2px; background: var(--accent); border-start-end-radius: 4px; border-end-end-radius: 4px; }
-.lf-db-val { text-align: end; font-variant-numeric: tabular-nums; }
-.lf-db-legend { display: flex; gap: 1rem; font-size: 0.8125rem; margin-block-end: 0.5rem; }
-.lf-db-key { display: inline-block; inline-size: 0.75rem; block-size: 0.75rem; margin-inline-end: 0.375rem; border-radius: 2px; }
-.lf-db-key.is-done, .lf-db-seg.is-done { background: var(--accent); }
-.lf-db-key.is-open, .lf-db-seg.is-open { background: color-mix(in srgb, currentColor 30%, var(--card)); }
-.lf-db-cols { display: flex; align-items: stretch; gap: 0.25rem; block-size: 9rem; }
-.lf-db-col { flex: 1; display: flex; flex-direction: column; min-inline-size: 0; }
-.lf-db-stack { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; }
-.lf-db-seg { inline-size: 100%; }
-.lf-db-seg.is-open { border-start-start-radius: 4px; border-start-end-radius: 4px; }
-.lf-db-tick { font-size: 0.6875rem; text-align: center; opacity: 0.75; white-space: nowrap; overflow: hidden; margin-block-start: 0.25rem; }
-.lf-db-table { margin-block-start: 0.5rem; font-size: 0.8125rem; }
-.lf-db-table table { inline-size: 100%; border-collapse: collapse; }
-.lf-db-table th, .lf-db-table td { padding: 0.25rem; text-align: start; border-block-end: 1px solid var(--line); }
+/* Dashboard view of a board ("needs attention first", docs/product/features/board-views-redesign.md). Tokens only; logical
+   properties only (RTL); sizes and list colours arrive through the CSSOM (the CSP blocks style="" attributes). */
+.lf-dash2-grid { display: grid; grid-template-columns: minmax(17rem, 22rem) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+.lf-dash2-side, .lf-dash2-main { display: flex; flex-direction: column; gap: 1.25rem; min-inline-size: 0; }
+.lf-dash2-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1.25rem; align-items: start; }
+@media (max-width: 64rem) { .lf-dash2-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* A panel: the card surface, a 1px line, a heading row. */
+.lf-dpanel { display: flex; flex-direction: column; gap: 0.75rem; padding: 1.125rem 1.25rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--ink); min-inline-size: 0; }
+.lf-dpanel-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.lf-dpanel-h { margin: 0; font-size: var(--vt-h); font-weight: 600; line-height: 1.4; letter-spacing: -0.01em; }
+.lf-dpanel-note { margin: 0; color: var(--muted); font-size: var(--vt-small); line-height: 1.5; }
+.lf-dpanel-warn { display: flex; align-items: center; gap: 0.375rem; margin: 0; color: var(--danger); font-size: var(--vt-small); }
+.lf-dpanel-link { display: inline-flex; align-items: center; gap: 0.25rem; align-self: flex-start; padding: 0.375rem 0.5rem; border: 0; border-radius: 6px; background: transparent; color: var(--accent-text); font: inherit; font-size: var(--vt-small); font-weight: 600; cursor: pointer; }
+.lf-dpanel-link:hover { background: var(--accent-soft); }
+.lf-dpanel-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* The summary: the open count, then one line per number. */
+.lf-ds-big { display: flex; flex-direction: column; gap: 0.375rem; margin: 0; padding-block-end: 0.875rem; border-block-end: 1px solid var(--line); }
+.lf-ds-bignum { font-size: var(--vt-display); font-weight: 700; line-height: 1; letter-spacing: -0.025em; font-variant-numeric: tabular-nums; }
+.lf-ds-bigcap { font-size: var(--vt-small); font-weight: 500; color: var(--muted); }
+.lf-ds-list { display: grid; gap: 0.25rem; margin: 0; }
+.lf-ds-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-block-size: 2rem; font-size: var(--vt-body); }
+.lf-ds-row dt { color: var(--muted); }
+.lf-ds-row dd { display: flex; align-items: center; gap: 0.375rem; margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.lf-ds-row dd[data-tone='bad'] { color: var(--danger); }
+.lf-ds-row dd[data-tone='warn'] { color: var(--warning); }
+.lf-ds-row dd[data-tone='good'] { color: var(--success); }
+.lf-ds-num { display: inline-flex; align-items: center; gap: 0.125rem; padding: 0.125rem 0.375rem; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; }
+button.lf-ds-num { cursor: pointer; }
+button.lf-ds-num:hover { background: var(--hover); }
+button.lf-ds-num:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.lf-ds-pct { color: var(--subtle); font-size: var(--vt-small); font-weight: 400; }
+
+/* Needs attention: cards late or due within 7 days, each opens its card. */
+.lf-att-count { padding: 0.0625rem 0.5rem; border-radius: 999px; background: var(--danger-soft); color: var(--danger); font-size: var(--vt-eyebrow); font-weight: 600; line-height: 1.6; }
+.lf-att-list { display: grid; gap: 0.125rem; margin: 0; padding: 0; list-style: none; }
+.lf-att { display: flex; align-items: flex-start; gap: 0.75rem; inline-size: 100%; padding: 0.625rem; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.lf-att:hover { background: var(--hover); }
+.lf-att:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lf-att-chip { flex: none; margin-block-start: 0.0625rem; padding: 0.125rem 0.4375rem; border-radius: 4px; font-size: var(--vt-eyebrow); font-weight: 600; line-height: 1.6; white-space: nowrap; }
+.lf-att-chip[data-tone='bad'] { background: var(--danger-soft); color: var(--danger); }
+.lf-att-chip[data-tone='warn'] { background: var(--warning-soft); color: var(--warning); }
+.lf-att-text { display: flex; flex-direction: column; gap: 0.1875rem; min-inline-size: 0; }
+.lf-att-title { font-size: var(--vt-body); font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
+.lf-att-meta { color: var(--muted); font-size: var(--vt-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Cards per list: one column per list, in board order, in the list's own colour (the accent when it has none). */
+.lf-flow-scroll { overflow-x: auto; }
+.lf-flow { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(3.75rem, 1fr); gap: 0.625rem; margin: 0; padding: 0; list-style: none; }
+.lf-flow-col { display: flex; flex-direction: column; align-items: center; gap: 0.375rem; min-inline-size: 0; }
+.lf-flow-val { font-size: var(--vt-body); font-weight: 600; font-variant-numeric: tabular-nums; }
+.lf-flow-col[data-over] .lf-flow-val { color: var(--danger); }
+.lf-flow-track { display: flex; align-items: flex-end; inline-size: 100%; block-size: 10rem; }
+.lf-flow-bar { display: block; inline-size: 100%; min-block-size: 2px; border-radius: 6px; background: var(--accent); }
+.lf-flow-bar[data-colored] { background: var(--bar); }
+.lf-flow-col[data-over] .lf-flow-bar { outline: 2px solid var(--danger); outline-offset: 2px; }
+.lf-flow-name { inline-size: 100%; padding-block-start: 0.375rem; border-block-start: 1px solid var(--line); color: var(--muted); font-size: var(--vt-small); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* People: open, late and done per person; a name filters the board to their cards. */
+.lf-ppl { inline-size: 100%; border-collapse: collapse; font-size: var(--vt-body); font-variant-numeric: tabular-nums; }
+.lf-ppl th, .lf-ppl td { padding: 0.5625rem 0.375rem; border-block-end: 1px solid var(--line); text-align: start; }
+.lf-ppl thead th { padding-block-start: 0; }
+.lf-ppl tbody tr:last-child th, .lf-ppl tbody tr:last-child td { border-block-end: 0; }
+.lf-ppl .lf-ppl-n { text-align: end; inline-size: 4.5rem; }
+.lf-ppl tbody .lf-ppl-n { font-weight: 600; }
+.lf-ppl td[data-tone='bad'] { color: var(--danger); font-weight: 600; }
+.lf-ppl td[data-tone='good'] { color: var(--success); }
+.lf-ppl td[data-tone='zero'] { color: var(--subtle); font-weight: 400; }
+.lf-ppl-who { display: inline-flex; align-items: center; gap: 0.5rem; max-inline-size: 100%; padding: 0.125rem 0.25rem; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-weight: 500; text-align: start; cursor: pointer; }
+.lf-ppl-who:hover { background: var(--hover); }
+.lf-ppl-who:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.lf-ppl-who > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lf-ppl-who.is-none { color: var(--muted); }
+.lf-ppl-empty { flex: none; inline-size: 1.5rem; block-size: 1.5rem; border: 1px dashed var(--line-strong); border-radius: 50%; }
+
+/* Due dates: late, this week, later, none, as bars of the open cards. */
+.lf-due { display: grid; gap: 0.875rem; margin: 0; padding: 0; list-style: none; }
+.lf-due-row { display: grid; gap: 0.375rem; }
+.lf-due-top { display: flex; justify-content: space-between; gap: 0.75rem; font-size: var(--vt-body); }
+.lf-due-label { color: var(--muted); }
+.lf-due-val { font-weight: 600; font-variant-numeric: tabular-nums; }
+.lf-due-val[data-tone='bad'] { color: var(--danger); }
+.lf-due-val[data-tone='warn'] { color: var(--warning); }
+.lf-due-track { display: block; block-size: 0.5rem; border-radius: 4px; background: var(--hover); overflow: hidden; }
+.lf-due-fill { display: block; block-size: 100%; border-radius: 4px; }
+.lf-due-fill[data-tone='bad'] { background: var(--danger); }
+.lf-due-fill[data-tone='warn'] { background: var(--warning); }
+.lf-due-fill[data-tone='info'] { background: var(--accent); }
+.lf-due-fill[data-tone='neutral'] { background: var(--line-strong); }
+
 .lf-db-sr { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-@media (forced-colors: active) { .lf-db-key, .lf-db-seg, .lf-db-fill { forced-color-adjust: none; border: 1px solid CanvasText; } }
+@media (forced-colors: active) { .lf-flow-bar, .lf-due-fill, .lf-att-chip { forced-color-adjust: none; border: 1px solid CanvasText; } }

@@ -1,69 +1,116 @@
-import {addDays, parseISODate, startOfWeek} from '../../../portal/ui/date';
+import {addDays, parseISODate, todayISO} from '../../../portal/ui/date';
 import type {CardT, LaneT} from '../../api';
+import {dueDayOf, isOverdue} from '../../due';
 
 /** Pure numbers behind the Dashboard view: no React, no network (tests/dashboard-logic.test.ts). */
 
 export const DUE_SOON_DAYS = 7;
-export const WEEKS_SHOWN = 8;
+/** Cards in "Needs attention" before "Show all"; people in the People table before the rest are left out. */
+export const ATTENTION_SHOWN = 5;
+export const PEOPLE_SHOWN = 8;
 
-export type LaneCount = {laneId: number; name: string; count: number};
-export type AssigneeCount = {id: number; name: string; count: number};
-export type WeekBucket = {start: string; done: number; open: number};
+const HEX = /^#[0-9a-fA-F]{6}$/;
+
+export type LaneCount = {laneId: number; name: string; color: string | null; count: number; limit: number | null; over: boolean};
+export type PersonRow = {id: number; name: string; open: number; overdue: number; done: number};
+export type Tally = {open: number; overdue: number; done: number};
+export type AttentionCard = {card: CardT; laneName: string; late: boolean; day: string};
 export type DashboardStats = {
   total: number;
   done: number;
   open: number;
   overdue: number;
   dueSoon: number;
+  /** Open, due after the next 7 days. */
+  dueLater: number;
+  /** Open, with no (valid) due date. */
+  noDue: number;
   byLane: LaneCount[];
-  byAssignee: AssigneeCount[];
-  unassigned: number;
-  weeks: WeekBucket[];
+  /** Busiest first (open, then name); a card with several members counts for each of them. */
+  people: PersonRow[];
+  unassigned: Tally;
+  /** Open cards that are late or due within 7 days: late first (most late first), then by due day. */
+  attention: AttentionCard[];
+  /** Lists holding more cards than their limit (the board's own rule, lane.tsx: cardCount > wipLimit). */
+  overLimit: LaneCount[];
 };
 
-const validDue = (card: CardT): string | null => (card.dueDate && parseISODate(card.dueDate) ? card.dueDate : null);
+const validDue = (card: CardT): boolean => !!(card.dueDate && parseISODate(card.dueDate));
 
 /**
- * Counts over the cards the client holds. Archived cards are left out. "Overdue" and "due soon" only count open
- * cards (a completed card is never late; one with a due time is late once that instant passed); due soon is today through the next 7 days. A card with several members
- * counts once for each of them. There is no completion timestamp on a card, so the weekly chart buckets cards by
- * DUE week: how many of the cards due that week are done and how many are still open.
+ * Counts over the cards the client holds. Archived cards are left out. "Done" is a card marked complete (its tick), not
+ * the list it sits in. Overdue, due soon, due later and no due date only count open cards; overdue is the app's one rule
+ * (`isOverdue`: a due time that has passed, else a due day before today); due soon is today through the next 7 days,
+ * on the viewer's own calendar (`now`).
  */
-export function dashboardStats(lanes: LaneT[], today: string, firstDayOfWeek = 0, now: Date = new Date()): DashboardStats {
+export function dashboardStats(lanes: LaneT[], now: Date = new Date()): DashboardStats {
+  const today = todayISO(now);
   const soonEnd = addDays(today, DUE_SOON_DAYS);
-  const thisWeek = startOfWeek(today, firstDayOfWeek);
-  const firstWeek = addDays(thisWeek, -7 * (WEEKS_SHOWN - 1));
-  const weeks: WeekBucket[] = Array.from({length: WEEKS_SHOWN}, (_, i) => ({start: addDays(firstWeek, 7 * i), done: 0, open: 0}));
-  const people = new Map<number, AssigneeCount>();
+  const people = new Map<number, PersonRow>();
+  const unassigned: Tally = {open: 0, overdue: 0, done: 0};
   const byLane: LaneCount[] = [];
-  let total = 0, done = 0, overdue = 0, dueSoon = 0, unassigned = 0;
+  const attention: AttentionCard[] = [];
+  let total = 0, done = 0, overdue = 0, dueSoon = 0, dueLater = 0, noDue = 0;
 
   for (const lane of lanes) {
     const cards = lane.cards.filter(c => !c.archived);
-    byLane.push({laneId: lane.id, name: lane.name, count: cards.length});
+    const limit = lane.wipLimit;
+    byLane.push({
+      laneId: lane.id,
+      name: lane.name,
+      color: lane.colorHex && HEX.test(lane.colorHex) ? lane.colorHex : null,
+      count: cards.length,
+      limit,
+      over: limit !== null && lane.cardCount > limit,
+    });
     for (const card of cards) {
       total++;
+      const late = isOverdue(card, now);
       if (card.completed) done++;
-      const due = validDue(card);
-      if (!card.completed && due) {
-        // FE-2: a card with a due TIME is late once that instant has passed (today's 9:00 card at 10:00 too).
-        const at = card.dueAt ? Date.parse(card.dueAt) : NaN;
-        if (Number.isNaN(at) ? due < today : now.getTime() > at) overdue++;
-        else if (due <= soonEnd) dueSoon++;
-      }
-      if (due) {
-        const bucket = weeks.find(w => due >= w.start && due <= addDays(w.start, 6));
-        if (bucket) card.completed ? bucket.done++ : bucket.open++;
+      else if (!validDue(card)) noDue++;
+      else {
+        const day = dueDayOf(card) ?? card.dueDate!;
+        if (late) overdue++;
+        else if (day <= soonEnd) dueSoon++;
+        else dueLater++;
+        if (late || day <= soonEnd) attention.push({card, laneName: lane.name, late, day});
       }
       const members = card.members ?? [];
-      if (members.length === 0) unassigned++;
+      const tally = (t: Tally) => {
+        if (card.completed) t.done++;
+        else {
+          t.open++;
+          if (late) t.overdue++;
+        }
+      };
+      if (members.length === 0) tally(unassigned);
       for (const m of members) {
-        const entry = people.get(m.id) ?? {id: m.id, name: m.name, count: 0};
-        entry.count++;
-        people.set(m.id, entry);
+        let row = people.get(m.id);
+        if (!row) people.set(m.id, (row = {id: m.id, name: m.name, open: 0, overdue: 0, done: 0}));
+        tally(row);
       }
     }
   }
-  const byAssignee = [...people.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name) || a.id - b.id);
-  return {total, done, open: total - done, overdue, dueSoon, byLane, byAssignee, unassigned, weeks};
+  attention.sort((a, b) => Number(b.late) - Number(a.late) || a.day.localeCompare(b.day) || a.card.id - b.card.id);
+  const sortedPeople = [...people.values()].sort((a, b) => b.open - a.open || a.name.localeCompare(b.name) || a.id - b.id);
+  return {
+    total,
+    done,
+    open: total - done,
+    overdue,
+    dueSoon,
+    dueLater,
+    noDue,
+    byLane,
+    people: sortedPeople,
+    unassigned,
+    attention,
+    overLimit: byLane.filter(l => l.over),
+  };
 }
+
+/** The share of done cards as a whole percent (0 on an empty board). */
+export const donePercent = (s: Pick<DashboardStats, 'done' | 'total'>): number => (s.total > 0 ? Math.round((s.done / s.total) * 100) : 0);
+
+/** Bar length in percent of `max` (at least a sliver for a non-zero value, so it stays visible). */
+export const barPct = (value: number, max: number): number => (max <= 0 || value <= 0 ? 0 : Math.max(2, Math.min(100, (value / max) * 100)));

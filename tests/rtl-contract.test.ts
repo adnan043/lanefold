@@ -25,7 +25,8 @@ describe('app CSS style guard', () => {
     'src/app/app.css', 'src/app/design.css', 'src/app/responsive.css', 'src/app/phase3.css', 'src/app/tables.css',
     'src/app/boards/a11y.css', 'src/app/boards/lane-menu.css', 'src/app/boards/polish.css', 'src/app/boards/settings.css',
     'src/app/cards/cards.css', 'src/app/cards/a11y.css', 'src/app/notifications/bell.css',
-    'src/app/settings/settings.css', 'src/app/members/members.css',
+    'src/app/settings/settings.css', 'src/app/members/members.css', 'src/app/sidebar.css',
+    'src/app/boards/views/views.css', 'src/app/boards/views/dashboard.css', 'src/app/boards/views/workload.css',
   ];
   it('uses logical properties only (no physical left/right)', () => {
     const bad = /(margin|padding)-(left|right)|border-(left|right)\b|text-align:\s*(left|right)|float:\s*(left|right)|(^|[\s;{])(left|right):\s*[-\d.]/m;

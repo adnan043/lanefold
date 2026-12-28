@@ -36,7 +36,7 @@ import {useBoardView, ViewSwitcher} from './views/view-switcher';
 import viewsCss from './views/views.css?url';
 import dashboardCss from './views/dashboard.css?url';
 import trelloCss from './trello.css?url';
-import {cardFilter, collectFacets, countMatches, isActive, localISODate} from './filter-logic';
+import {cardFilter, collectFacets, countMatches, isActive, localISODate, type BoardFilter} from './filter-logic';
 import {FilterBar, useBoardFilter, useCollapseEmpty} from './filter-bar';
 import {RegionBoundary} from '../region-boundary';
 import {lazyWithRetry} from '../lazy';
@@ -122,6 +122,8 @@ export function BoardScreen() {
   const [view, setView] = useBoardView(meId, boardId);
   const [filter, setFilter] = useBoardFilter(meId, boardId);
   const clearFilter = useCallback(() => setFilter({}), [setFilter]);
+  // A Dashboard or Workload number opens its cards: the Board view, filtered (the banner shows it and clears it).
+  const showFiltered = useCallback((next: BoardFilter) => { setFilter(next); setView('board'); }, [setFilter, setView]);
   const [collapseEmpty, setCollapseEmpty] = useCollapseEmpty(boardId);
   // One shared predicate for the Board, Table and Calendar views. The filter only compares dates, so it is rebuilt when
   // the filter or the day changes, never on a board update: a new predicate re-renders every lane and card.
@@ -433,9 +435,16 @@ export function BoardScreen() {
       ) : view === 'calendar' ? (
         <CalendarView data={filteredData ?? data} actions={actions} onOpenCard={handlers.onEditCard} />
       ) : view === 'dashboard' ? (
-        <DashboardView data={filteredData ?? data} actions={actions} />
+        <DashboardView data={filteredData ?? data} actions={actions} onOpenCard={handlers.onEditCard} onFilter={showFiltered} onBack={() => setView('board')} />
       ) : view === 'workload' ? (
-        <WorkloadView boardId={board.id} rev={board.rev} onShowPerson={userId => { setFilter(filterToPerson(filter, userId)); setView('board'); }} />
+        <WorkloadView
+          boardId={board.id}
+          rev={board.rev}
+          boardLanes={data.lanes}
+          onShowPerson={userId => { setFilter(filterToPerson(filter, userId)); setView('board'); }}
+          onFilter={showFiltered}
+          onBack={() => setView('board')}
+        />
       ) : (
         <BoardCanvas
           data={data}

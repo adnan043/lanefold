@@ -349,98 +349,7 @@ button.app-nav-link {
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), var(--shadow-sm);
 }
 
-/* ---------- desktop icon rail: icons only, opens on hover / focus or when pinned by the arrow ---------- */
-.app-rail-toggle {
-  display: none;
-}
-@media (min-width: 961px) {
-  :root .app-shell[data-rail] {
-    grid-template-columns: 68px minmax(0, 1fr);
-    transition: grid-template-columns 0.18s ease;
-  }
-  :root .app-shell[data-rail='pinned'] {
-    grid-template-columns: 256px minmax(0, 1fr);
-  }
-  .app-shell[data-rail] .app-sidebar {
-    position: sticky;
-    z-index: 40;
-    inline-size: 68px;
-    overflow: hidden auto;
-    transition: inline-size 0.18s ease, box-shadow 0.18s ease;
-  }
-  .app-shell[data-rail='pinned'] .app-sidebar,
-  .app-shell[data-rail='collapsed']:not([data-rail-lock]) .app-sidebar:hover,
-  .app-shell[data-rail='collapsed']:not([data-rail-lock]) .app-sidebar:focus-within {
-    inline-size: 256px;
-  }
-  .app-shell[data-rail='collapsed']:not([data-rail-lock]) .app-sidebar:hover,
-  .app-shell[data-rail='collapsed']:not([data-rail-lock]) .app-sidebar:focus-within {
-    box-shadow: var(--shadow-lg);
-  }
-  .app-shell[data-rail] .app-brand {
-    position: relative;
-  }
-  .app-shell[data-rail] .app-rail-toggle {
-    position: absolute;
-    inset-block-start: 1rem;
-    inset-inline-end: 0.5rem;
-    display: none;
-    place-items: center;
-    inline-size: 26px;
-    block-size: 26px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: var(--card);
-    color: var(--muted);
-    cursor: pointer;
-  }
-  .app-shell[data-rail] .app-rail-toggle:hover {
-    background: var(--hover);
-    color: var(--ink);
-  }
-  .app-shell[data-rail] .app-rail-toggle:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-  .app-shell[data-rail='pinned'] .app-rail-toggle,
-  .app-shell[data-rail] .app-sidebar:hover .app-rail-toggle,
-  .app-shell[data-rail]:not([data-rail-lock]) .app-sidebar:focus-within .app-rail-toggle {
-    display: grid;
-  }
-  /* collapsed and not hovered: only the icons */
-  /* Decorative parts go; the NAMES only leave the screen (clipped, still read by screen readers and voice control). */
-  .app-shell[data-rail='collapsed'] .app-sidebar:is(:not(:hover):not(:focus-within), [data-locked]) :is(.app-nav-label, .lf-switcher .menu-trigger > svg:last-child) {
-    display: none;
-  }
-  .app-shell[data-rail='collapsed'] .app-sidebar:is(:not(:hover):not(:focus-within), [data-locked]) :is(.app-brand-name, .app-nav-text, .lf-switcher-name) {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-    border: 0;
-  }
-  .app-shell[data-rail='collapsed'] .app-sidebar:is(:not(:hover):not(:focus-within), [data-locked]) .lf-switcher .menu-trigger {
-    justify-content: center;
-    padding-inline: 0;
-  }
-  .app-shell[data-rail='collapsed'] .app-sidebar:is(:not(:hover):not(:focus-within), [data-locked]) .app-nav-link {
-    justify-content: center;
-  }
-  .app-shell[data-rail] .app-nav-text {
-    min-inline-size: 0;
-    white-space: nowrap;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .app-shell[data-rail],
-  .app-shell[data-rail] .app-sidebar {
-    transition: none;
-  }
-}
+/* The /app sidebar (icon rail + workspace panel) is styled in sidebar.css. */
 
 /* Board skeleton (BoardSkeleton, polish.tsx): shown as the board route's pending screen, before the board chunk and its
    CSS load, so it lives here. Lanes as wide as the real ones (trello.css), so nothing shifts when the board paints. */
@@ -476,9 +385,8 @@ button.app-nav-link {
 
 
 /* ---------- the frame, Trello-like (docs/product/features/trello-board-ui.md) ----------
-   A 48px top bar with the search field in its middle and a blue "Create" beside it; on a board the sidebar is out of
-   the way (the menu button opens it as a drawer at every width), the logo moves into the top bar and the screen title
-   is read by screen readers only (the board header shows the name). */
+   A 48px top bar with the search field in its middle and a blue "Create" beside it; on a board the screen title is
+   read by screen readers only (the board header shows the name). The sidebar is fixed (sidebar.css). */
 .app-shell .app-topbar {
   min-block-size: 48px;
   block-size: 48px;
@@ -595,34 +503,9 @@ button.app-nav-link {
   }
 }
 
-/* ---------- on a board ---------- */
-:root .app-shell[data-on-board],
-:root .app-shell[data-on-board][data-rail] {
-  grid-template-columns: minmax(0, 1fr);
-}
-:root .app-shell[data-on-board] .app-menu-button {
-  display: inline-flex;
-}
-:root .app-shell[data-on-board] .app-topbar-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.25rem 0.375rem;
-  border-radius: 6px;
-  color: var(--ink);
-  font-weight: 700;
-  font-size: 0.9375rem;
-  text-decoration: none;
-  white-space: nowrap;
-}
-:root .app-shell[data-on-board] .app-topbar-brand:hover {
-  background: var(--hover);
-}
-:root .app-shell[data-on-board] .app-topbar-brand img {
-  inline-size: 24px;
-  block-size: 24px;
-  border-radius: 6px;
-}
+/* ---------- on a board ----------
+   The sidebar stays (sidebar.css); the screen title is read by screen readers only, as the board header shows the
+   name. On phones and tablets, where the sidebar is the drawer, the logo moves into the top bar. */
 :root .app-shell[data-on-board] .app-title {
   position: absolute;
   inline-size: 1px;
@@ -631,36 +514,26 @@ button.app-nav-link {
   clip-path: inset(50%);
   white-space: nowrap;
 }
-:root .app-shell[data-on-board] .app-sidebar {
-  position: fixed;
-  inset-block: 0;
-  inset-inline: 0 auto;
-  z-index: 40;
-  inline-size: min(280px, 86vw);
-  block-size: 100dvh;
-  transform: translateX(-100%);
-  visibility: hidden;
-  box-shadow: var(--shadow-lg);
-}
-:root .app-shell[data-on-board] .app-sidebar:dir(rtl) {
-  transform: translateX(100%);
-}
-:root .app-shell[data-on-board][data-nav-open] .app-sidebar {
-  transform: none;
-  visibility: visible;
-}
-:root .app-shell[data-on-board][data-nav-open] .app-scrim {
-  display: block;
-  position: fixed;
-  inset: 0;
-  z-index: 30;
-  padding: 0;
-  border: 0;
-  background: var(--overlay);
-}
-@media (prefers-reduced-motion: no-preference) {
-  :root .app-shell[data-on-board] .app-sidebar {
-    transition: transform 0.2s ease, visibility 0.2s;
+@media (max-width: 960px) {
+  :root .app-shell[data-on-board] .app-topbar-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.25rem 0.375rem;
+    border-radius: 6px;
+    color: var(--ink);
+    font-weight: 700;
+    font-size: 0.9375rem;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  :root .app-shell[data-on-board] .app-topbar-brand:hover {
+    background: var(--hover);
+  }
+  :root .app-shell[data-on-board] .app-topbar-brand img {
+    inline-size: 24px;
+    block-size: 24px;
+    border-radius: 6px;
   }
 }
 @media (max-width: 560px) {
