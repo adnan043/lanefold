@@ -84,17 +84,48 @@ export const HOME = {
   /** The picture next to the headline: illustrative only, hidden from screen readers. */
   visual: {
     title: 'Launch board',
-    lanes: [
-      {name: 'To do', tone: 'info', cards: [{title: 'Draft release notes', flag: false}, {title: 'Review pricing copy', flag: false}]},
-      {name: 'In progress', tone: 'warning', cards: [{title: 'Fix login on mobile', flag: true, talk: true}, {title: 'Write the launch checklist', flag: false}]},
-      {name: 'Done', tone: 'success', cards: [{title: 'Set up the workspace', flag: false}]},
+    /** The board header's views, the first one open. */
+    views: ['Board', 'Table', 'Calendar', 'Timeline'],
+    /** The sidebar: the board's own pages, then the workspace's boards (`tone`: the board's colour square). */
+    boardNav: ['Dashboard', 'Workload', 'Archived cards', 'Activity'],
+    boards: [
+      {name: 'Launch board', tone: 'blue'},
+      {name: 'Marketing site', tone: 'violet'},
+      {name: 'Bug triage', tone: 'red'},
+      {name: 'Hiring', tone: 'teal'},
     ],
-    commentsTitle: 'Fix login on mobile',
-    nav: ['Boards', 'My Day', 'Members'],
-    comments: [
-      {who: 'Sam', text: 'Login fails on small phones. Can someone look?', mine: false},
-      {who: 'You', text: 'On it, moving the card now.', mine: true},
+    /** Lists and cards as the app draws them: label pills, a priority badge, then dates, checklist, comments and people. */
+    lists: [
+      {
+        name: 'To do',
+        cards: [
+          {title: 'Draft release notes', labels: [{name: 'Docs', tone: 'blue'}], due: 'Jan 12', people: 1},
+          {title: 'Review pricing copy', labels: [{name: 'Marketing', tone: 'violet'}], checklist: '1/3'},
+        ],
+      },
+      {
+        name: 'In progress',
+        cards: [
+          {title: 'Fix login on mobile', labels: [{name: 'Bug', tone: 'red'}], priority: 'High', comments: 2, people: 2, open: true},
+          {title: 'Write the launch checklist', checklist: '3/5', due: 'Jan 9', people: 1},
+        ],
+      },
+      {name: 'Review', cards: [{title: 'New onboarding emails', labels: [{name: 'Design', tone: 'amber'}], comments: 1, people: 1}]},
+      {name: 'Done', cards: [{title: 'Set up the workspace', done: true, people: 1}, {title: 'Import the Trello board', done: true}]},
     ],
+    /** The open card, as its panel shows it. */
+    panel: {
+      list: 'In progress',
+      title: 'Fix login on mobile',
+      label: {name: 'Bug', tone: 'red'},
+      priority: 'High',
+      tab: 'Comments · Activity',
+      comments: [
+        {who: 'Sam', text: 'Login fails on small phones. Can someone look?'},
+        {who: 'Ana', text: '@Sam on it. Moving it to Review after the fix.'},
+      ],
+      compose: 'Write a comment…',
+    },
   },
   features: {
     eyebrow: 'What you get',
@@ -111,7 +142,7 @@ export const HOME = {
     ],
   },
   /** The strip of small pills under the hero: things that are built, nothing invented. */
-  chips: ['Kanban boards', 'Card comments', '@mentions', 'My Day', 'Command palette', 'Keyboard shortcuts', 'Calendar', 'Board dashboard', 'Workload', 'Flows', 'Labels', 'Checklists', 'Trello import', 'CSV export', 'Dark mode', '20 languages'],
+  chips: ['Kanban boards', 'Swimlanes', 'Table view', 'Timeline', 'Calendar', 'Card comments', '@mentions', 'Board activity', 'My Day', 'Command palette', 'Keyboard shortcuts', 'Board dashboard', 'Workload', 'Flows', 'Labels', 'Checklists', 'Trello import', 'CSV export', 'Dark mode', '20 languages'],
   /** Three alternating rows, each a feature with a small drawing (`art`). */
   spotlight: {
     eyebrow: 'A closer look',
@@ -140,16 +171,18 @@ export const HOME = {
       },
     ],
   },
-  /** Four ways to see one board (`art` picks the drawing). */
+  /** Six ways to see one board (`art` picks the drawing, one per view the app has: BOARD_VIEWS and the board menu). */
   views: {
     eyebrow: 'Views',
-    title: 'One board, four ways to see it',
+    title: 'One board, six ways to see it',
     body: 'Switch views in a click. The cards stay the same, only the picture changes.',
     items: [
-      {art: 'board', title: 'Board', body: 'Lanes and cards you drag across, by mouse, touch or keyboard.'},
-      {art: 'table', title: 'Dashboard', body: 'Cards per lane and per person, overdue, due soon and a weekly chart.'},
-      {art: 'calendar', title: 'Calendar', body: 'Cards on the days they are due.'},
-      {art: 'timeline', title: 'Workload', body: 'Who is carrying how much: open, overdue and due-soon cards per person.'},
+      {art: 'board', title: 'Board', body: 'Lists and cards you drag across, by mouse, touch or keyboard, with swimlanes by person, label or priority.'},
+      {art: 'table', title: 'Table', body: 'Every card as a row you sort, filter and edit in place.'},
+      {art: 'calendar', title: 'Calendar', body: 'Cards on the days they are due. Drag one to a new day.'},
+      {art: 'timeline', title: 'Timeline', body: 'Bars from start to due, by week, month or quarter. Drag to move or resize.'},
+      {art: 'dashboard', title: 'Dashboard', body: 'Cards per list and per person, overdue, due soon and a weekly chart.'},
+      {art: 'workload', title: 'Workload', body: 'Who is carrying how much: open, overdue and due-soon cards per person.'},
     ],
   },
   /** Who it is for: plain examples, no customer names. */

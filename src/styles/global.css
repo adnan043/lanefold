@@ -146,6 +146,27 @@
   }
 }
 
+/*
+ * The public website's brand: the teal of the Lanefold mark (public/logo.svg), so the buttons, links, highlights and
+ * glows of the landing, pricing and every other page on Base.astro (`data-surface="site"` on <html>) match the logo.
+ * The app (App.astro) keeps its own accent and the person's choice in Settings > Appearance. The website is always
+ * light, so there is one set. The same values as the app's checked teal preset (accents.css): --accent is 5.9:1 on
+ * white, white on it too, --accent-text 4.5:1+ on --accent-soft (tests/contrast.test.ts).
+ */
+:root[data-surface='site'] {
+  --accent: #097167;
+  --accent-hover: #07554d;
+  --accent-ink: #ffffff;
+  --accent-soft: #def7f4;
+  --accent-text: #064b45;
+  --info: #0b6a85;
+  --info-soft: #ddf1f6;
+  --brand-1: #2dd4bf; /* the mark's three folds, for decoration only (never text) */
+  --brand-2: #14b8a6;
+  --brand-3: #0d9488;
+  --brand-tile: #0c2421; /* the app icon's tile */
+}
+
 * {
   box-sizing: border-box;
 }
