@@ -34,7 +34,7 @@ No new data and no new route: the page shows the board's name, background, Priva
 
 ## Board menu in the sidebar (⋯)
 
-Each board in the sidebar's Starred and Boards lists has a ⋯ menu. It shows when you hover over the row, when the row
+Each board in the sidebar's Starred and Boards lists has a vertical ⋮ menu (the kit's `Menu` with `icon="more-vertical"`). It shows when you hover over the row, when the row
 has keyboard focus, or while the menu is open, and always on touch screens. It offers:
 
 - **Star board / Remove star**: for anyone who can see the board. It uses the same write chain as the boards page

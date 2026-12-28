@@ -115,7 +115,7 @@ export function BoardRowMenu({board, workspaceId}: {board: BoardSummary; workspa
 
   return (
     <span className="lf-panel-more">
-      <Menu items={items} label={t('boards.menuFor', {name: board.name})} />
+      <Menu items={items} label={t('boards.menuFor', {name: board.name})} icon="more-vertical" />
     </span>
   );
 }

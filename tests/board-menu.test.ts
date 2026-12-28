@@ -22,6 +22,8 @@ describe('board menu', () => {
     expect(src).toContain('...(board.canCopy ?');
     expect(src).toContain('...(board.canAdmin ?');
     expect(src).toMatch(/const archive = \(\) =>\s*void confirm\(/);
+    // A vertical ⋮ on the sidebar rows (the kit's other menus keep the horizontal ⋯).
+    expect(src).toContain('icon="more-vertical"');
     const shell = readFileSync('src/app/shell.tsx', 'utf8');
     expect(shell).toContain('<BoardRowMenu board={b} workspaceId={workspaceId} />');
   });
