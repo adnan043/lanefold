@@ -3,12 +3,13 @@ import {queryOptions, useMutation, useQuery, useQueryClient} from '@tanstack/rea
 import {Link} from '../nav';
 
 import {useI18n, useT} from '../../i18n';
-import {Badge, Button, buttonClass, Card, Icon, initials, LoadingBlock, Notice, PageHeader, Person, useConfirm, useToast} from '../../portal/ui';
+import {Avatar, Badge, Button, buttonClass, Icon, initials, LoadingBlock, Notice, Person, useConfirm, useToast} from '../../portal/ui';
+import {useMe} from '../../portal/shared';
 import {api, type ApiError, call} from '../api';
 import {useWorkspace} from '../workspace';
 import {useWriteCooldown} from '../write-cooldown';
 import {blockerAction, blockerKey, type BlockerReason, canEndPlanNow, fillExportPages, hasMoreMembers, isCapped} from './account-logic';
-import {SettingsNav} from './nav';
+import {SettingsPage, SettingsRow, SettingsSection} from './parts';
 
 type Reason = BlockerReason;
 type Preflight = {
@@ -74,15 +75,13 @@ function ExportCard() {
     onError: error => toast.danger((error as ApiError).status === 429 ? t('account.export.limited') : (error as ApiError).message || t('errors.unknown')),
   });
   return (
-    <Card
-      title={t('account.export.title')}
-      description={t('account.export.description')}
-      actions={
+    <SettingsSection title={t('account.dataTitle')}>
+      <SettingsRow label={t('account.export.title')} description={t('account.export.description')}>
         <Button variant="secondary" icon="download" onClick={() => download.mutate()} pending={download.isPending} pendingLabel={t('account.export.pending')}>
           {t('account.export.button')}
         </Button>
-      }
-    />
+      </SettingsRow>
+    </SettingsSection>
   );
 }
 
@@ -96,7 +95,8 @@ const preflightQuery = queryOptions({
 export function Account() {
   const t = useT();
   const {formatNumber, formatDate, errorMessage} = useI18n();
-  const {setCurrentId} = useWorkspace();
+  const {setCurrentId, workspaces} = useWorkspace();
+  const viewer = useMe().data?.viewer;
   const check = useQuery(preflightQuery);
   const queryClient = useQueryClient();
   const confirm = useConfirm();
@@ -217,212 +217,231 @@ export function Account() {
   const count = (n: number, cap: number) => (isCapped(n, cap) ? t('account.capped', {count: formatNumber(cap)}) : formatNumber(n));
 
   return (
-    <div className="app-page">
-      <SettingsNav />
-      <PageHeader title={t('account.title')} description={t('account.description')} />
+    <SettingsPage title={t('account.title')} description={t('account.description')}>
+      {viewer?.state === 'user' && (
+        <div className="lf-profile">
+          <Avatar name={viewer.name ?? ''} size="lg" />
+          <div className="lf-profile-text">
+            <p className="lf-profile-name">
+              <bdi>{viewer.name}</bdi>
+            </p>
+            <p className="lf-profile-meta">{t('account.workspacesCount', {count: formatNumber(workspaces?.length ?? 0)})}</p>
+          </div>
+          <a href="/dashboard/account" className={buttonClass({variant: 'secondary', size: 'sm'})}>
+            <Icon name="user" size={16} />
+            {t('account.profileLink')}
+          </a>
+        </div>
+      )}
       <ExportCard />
-      <Card tone="danger" title={t('account.beforeTitle')} description={t('account.beforeDescription')}>
-        {check.isPending ? (
-          <LoadingBlock rows={3} />
-        ) : check.error || !data ? (
-          <Notice
-            tone="danger"
-            action={
-              <Button variant="secondary" icon="refresh" onClick={() => void check.refetch()} pending={check.isFetching} pendingLabel={t('account.checking')}>
-                {t('common.retry')}
-              </Button>
-            }
-          >
-            {check.error ? (check.error as ApiError).message : t('errors.unknown')}
-          </Notice>
-        ) : (
-          <div className="lf-acct">
-            {data.canDelete ? <Notice tone="success">{t('account.ready')}</Notice> : <Notice tone="warning">{t('account.blocked')}</Notice>}
-            {data.blockers.length > 0 && (
-              <ul className="lf-blockers" aria-label={t('account.blockersLabel')}>
-                {data.blockers.map(b => {
-                  const action = blockerAction(b);
-                  const wsId = b.workspaceId;
-                  const name = b.name || t('account.subscriptionNoWorkspace');
-                  return (
-                    <li key={blockerKey(b)} className="lf-blocker">
-                      <div className="lf-blocker-head">
-                        <span className="lf-blocker-tile" aria-hidden="true">
-                          {initials(name) || '?'}
-                        </span>
-                        <div className="lf-blocker-text">
-                          <p className="lf-blocker-name">
-                            <strong dir="auto">{name}</strong> {b.archived && <Badge tone="warning">{t('account.archived')}</Badge>}
-                          </p>
-                          <p className="muted">{reasonText(b)}</p>
-                          {b.archived && action === 'restore' && <p className="muted">{t('account.archivedHint')}</p>}
-                        </div>
-                        {action === 'subscription' && b.subscriptionId && (
-                          <div className="lf-blocker-actions">
-                            <Button
-                              variant="danger"
-                              size="sm"
-                              onClick={() => void cancelSubscription(b.subscriptionId!)}
-                              pending={busy === `sub:${b.subscriptionId}`}
-                              pendingLabel={t('billing.cancelling')}
-                              disabled={(busy !== null && busy !== `sub:${b.subscriptionId}`) || cooldown.blocked}>
-                              {t('billing.cancelPlan')}
-                            </Button>
+      <SettingsSection title={t('settings.dangerZone')} tone="danger">
+        <div className="lf-set-pad lf-acct-wrap">
+          <div className="lf-set-row-text lf-acct-head">
+            <span className="lf-set-row-label">{t('account.beforeTitle')}</span>
+            <span className="lf-set-row-desc">{t('account.beforeDescription')}</span>
+          </div>
+          {check.isPending ? (
+            <LoadingBlock rows={3} />
+          ) : check.error || !data ? (
+            <Notice
+              tone="danger"
+              action={
+                <Button variant="secondary" icon="refresh" onClick={() => void check.refetch()} pending={check.isFetching} pendingLabel={t('account.checking')}>
+                  {t('common.retry')}
+                </Button>
+              }
+            >
+              {check.error ? (check.error as ApiError).message : t('errors.unknown')}
+            </Notice>
+          ) : (
+            <div className="lf-acct">
+              {data.canDelete ? <Notice tone="success">{t('account.ready')}</Notice> : <Notice tone="warning">{t('account.blocked')}</Notice>}
+              {data.blockers.length > 0 && (
+                <ul className="lf-blockers" aria-label={t('account.blockersLabel')}>
+                  {data.blockers.map(b => {
+                    const action = blockerAction(b);
+                    const wsId = b.workspaceId;
+                    const name = b.name || t('account.subscriptionNoWorkspace');
+                    return (
+                      <li key={blockerKey(b)} className="lf-blocker">
+                        <div className="lf-blocker-head">
+                          <span className="lf-blocker-tile" aria-hidden="true">
+                            {initials(name) || '?'}
+                          </span>
+                          <div className="lf-blocker-text">
+                            <p className="lf-blocker-name">
+                              <strong dir="auto">{name}</strong> {b.archived && <Badge tone="warning">{t('account.archived')}</Badge>}
+                            </p>
+                            <p className="muted">{reasonText(b)}</p>
+                            {b.archived && action === 'restore' && <p className="muted">{t('account.archivedHint')}</p>}
                           </div>
-                        )}
-                        {(action === 'restore' || action === 'plan') && wsId !== null && (
-                          <div className="lf-blocker-actions">
-                            {canEndPlanNow(b) && (
+                          {action === 'subscription' && b.subscriptionId && (
+                            <div className="lf-blocker-actions">
                               <Button
                                 variant="danger"
                                 size="sm"
-                                onClick={() => void endPlanNow(wsId, b.name)}
-                                pending={busy === `end:${wsId}`}
-                                pendingLabel={t('account.endPlan.pending')}
-                                disabled={(busy !== null && busy !== `end:${wsId}`) || cooldown.blocked}>
-                                {t('account.action.endPlan')}
+                                onClick={() => void cancelSubscription(b.subscriptionId!)}
+                                pending={busy === `sub:${b.subscriptionId}`}
+                                pendingLabel={t('billing.cancelling')}
+                                disabled={(busy !== null && busy !== `sub:${b.subscriptionId}`) || cooldown.blocked}>
+                                {t('billing.cancelPlan')}
                               </Button>
-                            )}
-                            <Link
-                              to={action === 'restore' ? '/settings/workspace' : '/settings/billing'}
-                              onClick={() => setCurrentId(wsId)}
-                              className={buttonClass({variant: 'secondary', size: 'sm'})}>
-                              {t(action === 'restore' ? 'account.action.restore' : 'account.action.plan')}
-                              <Icon name="arrow-right" size={14} />
-                            </Link>
-                          </div>
-                        )}
-                      </div>
-                      {action === 'guests' && wsId !== null && (b.boards?.length ?? 0) > 0 && (
-                        <div className="lf-blocker-people">
-                          <p className="lf-blocker-label">{t('account.guestBoardsLabel')}</p>
-                          <ul className="lf-candidates">
-                            {b.boards!.map(k => (
-                              <li key={k.boardId} className="lf-candidate">
-                                <Link
-                                  to="/b/$boardId"
-                                  params={{boardId: String(k.boardId)}}
-                                  onClick={() => setCurrentId(wsId)}
-                                  className={buttonClass({variant: 'secondary', size: 'sm'})}>
-                                  <bdi>{k.name}</bdi>
-                                  <Icon name="arrow-right" size={14} />
-                                </Link>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                      {action === 'handover' && wsId !== null && (
-                        <div className="lf-blocker-people">
-                          {b.candidates.length > 0 && <p className="lf-blocker-label">{t('account.candidatesLabel')}</p>}
-                          <ul className="lf-candidates">
-                            {b.candidates.map(k => {
-                              const name = k.name ?? t('workspaceSettings.transfer.unnamed');
-                              const key = `${wsId}:${k.userId}`;
-                              return (
-                                <li key={k.userId} className="lf-candidate">
-                                  <Person name={name} />
-                                  <Button
-                                    variant="secondary"
-                                    size="sm"
-                                    icon="user"
-                                    aria-label={t('account.action.makeOwner', {name})}
-                                    onClick={() => void makeOwner(wsId, b.name, k.userId, name)}
-                                    pending={busy === key}
-                                    pendingLabel={t('account.makeOwner.pending')}
-                                    disabled={(busy !== null && busy !== key) || cooldown.blocked}>
-                                    {t('account.makeOwner.confirm')}
-                                  </Button>
-                                </li>
-                              );
-                            })}
-                          </ul>
-                          {hasMoreMembers(b.otherMembers, b.candidates.length) && (
-                            <Link to="/members" onClick={() => setCurrentId(wsId)}className={buttonClass({variant: 'ghost', size: 'sm'})}>
-                              {t('account.action.transfer')}
-                              <Icon name="arrow-right" size={14} />
-                            </Link>
+                            </div>
+                          )}
+                          {(action === 'restore' || action === 'plan') && wsId !== null && (
+                            <div className="lf-blocker-actions">
+                              {canEndPlanNow(b) && (
+                                <Button
+                                  variant="danger"
+                                  size="sm"
+                                  onClick={() => void endPlanNow(wsId, b.name)}
+                                  pending={busy === `end:${wsId}`}
+                                  pendingLabel={t('account.endPlan.pending')}
+                                  disabled={(busy !== null && busy !== `end:${wsId}`) || cooldown.blocked}>
+                                  {t('account.action.endPlan')}
+                                </Button>
+                              )}
+                              <Link
+                                to={action === 'restore' ? '/settings/workspace' : '/settings/billing'}
+                                onClick={() => setCurrentId(wsId)}
+                                className={buttonClass({variant: 'secondary', size: 'sm'})}>
+                                {t(action === 'restore' ? 'account.action.restore' : 'account.action.plan')}
+                                <Icon name="arrow-right" size={14} />
+                              </Link>
+                            </div>
                           )}
                         </div>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            <div className="lf-acct-summary">
-              <section className="lf-acct-panel" data-kind="removed">
-                <h4>
-                  <span className="lf-acct-panel-icon" aria-hidden="true">
-                    <Icon name="trash" size={16} />
-                  </span>
-                  {t('account.removed.heading')}
-                </h4>
-                <dl>
-                  <div>
-                    <dt><Icon name="users" size={16} />{t('account.removed.memberships')}</dt>
-                    <dd>{count(data.summary.removed.memberships, data.summary.cap)}</dd>
-                  </div>
-                </dl>
-                {(data.summary.removed.workspaces?.length ?? 0) > 0 && (
-                  <ul className="lf-acct-gone" aria-label={t('account.removed.workspacesLabel')}>
-                    {data.summary.removed.workspaces!.map(w => (
-                      <li key={w.workspaceId}>
-                        <Icon name="layers" size={16} />
-                        <span>
-                          <bdi>
-                            {w.withContent ? t('account.removed.withContent', {name: w.name}) : t('account.removed.emptyWorkspace', {name: w.name})}
-                          </bdi>
-                          {w.planEndsAt && <span className="muted"> {t('account.removed.planEnds', {date: day(w.planEndsAt)})}</span>}
-                        </span>
+                        {action === 'guests' && wsId !== null && (b.boards?.length ?? 0) > 0 && (
+                          <div className="lf-blocker-people">
+                            <p className="lf-blocker-label">{t('account.guestBoardsLabel')}</p>
+                            <ul className="lf-candidates">
+                              {b.boards!.map(k => (
+                                <li key={k.boardId} className="lf-candidate">
+                                  <Link
+                                    to="/b/$boardId"
+                                    params={{boardId: String(k.boardId)}}
+                                    onClick={() => setCurrentId(wsId)}
+                                    className={buttonClass({variant: 'secondary', size: 'sm'})}>
+                                    <bdi>{k.name}</bdi>
+                                    <Icon name="arrow-right" size={14} />
+                                  </Link>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                        {action === 'handover' && wsId !== null && (
+                          <div className="lf-blocker-people">
+                            {b.candidates.length > 0 && <p className="lf-blocker-label">{t('account.candidatesLabel')}</p>}
+                            <ul className="lf-candidates">
+                              {b.candidates.map(k => {
+                                const name = k.name ?? t('workspaceSettings.transfer.unnamed');
+                                const key = `${wsId}:${k.userId}`;
+                                return (
+                                  <li key={k.userId} className="lf-candidate">
+                                    <Person name={name} />
+                                    <Button
+                                      variant="secondary"
+                                      size="sm"
+                                      icon="user"
+                                      aria-label={t('account.action.makeOwner', {name})}
+                                      onClick={() => void makeOwner(wsId, b.name, k.userId, name)}
+                                      pending={busy === key}
+                                      pendingLabel={t('account.makeOwner.pending')}
+                                      disabled={(busy !== null && busy !== key) || cooldown.blocked}>
+                                      {t('account.makeOwner.confirm')}
+                                    </Button>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                            {hasMoreMembers(b.otherMembers, b.candidates.length) && (
+                              <Link to="/members" onClick={() => setCurrentId(wsId)}className={buttonClass({variant: 'ghost', size: 'sm'})}>
+                                {t('account.action.transfer')}
+                                <Icon name="arrow-right" size={14} />
+                              </Link>
+                            )}
+                          </div>
+                        )}
                       </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-              <section className="lf-acct-panel" data-kind="kept">
-                <h4>
-                  <span className="lf-acct-panel-icon" aria-hidden="true">
-                    <Icon name="archive" size={16} />
-                  </span>
-                  {t('account.kept.heading')}
-                </h4>
-                <dl>
-                  <div>
-                    <dt><Icon name="reply" size={16} />{t('account.kept.comments')}</dt>
-                    <dd>{count(data.summary.anonymised.comments, data.summary.cap)}</dd>
-                  </div>
-                  <div>
-                    <dt><Icon name="layout-kanban" size={16} />{t('account.kept.cards')}</dt>
-                    <dd>{count(data.summary.anonymised.cards, data.summary.cap)}</dd>
-                  </div>
-                </dl>
-              </section>
-            </div>
-            <div className="lf-acct-foot">
-              <p id="account-delete-hint" className="muted">
-                <Icon name={data.canDelete ? 'lock' : 'info'} size={14} />
-                {data.canDelete ? t('account.deleteHint') : t('account.deleteBlockedHint')}
-              </p>
-              <div className="lf-acct-foot-actions">
-                <Button variant="secondary" icon="refresh" onClick={() => void check.refetch()} pending={check.isFetching} pendingLabel={t('account.checking')}>
-                  {t('account.recheck')}
-                </Button>
-                {data.canDelete ? (
-                  <a href="/dashboard/account?tab=danger" className={buttonClass({variant: 'danger'})} aria-describedby="account-delete-hint">
-                    <Icon name="trash" size={16} />
-                    {t('account.delete')}
-                  </a>
-                ) : (
-                  <Button variant="danger" icon="trash" disabled aria-describedby="account-delete-hint">
-                    {t('account.delete')}
+                    );
+                  })}
+                </ul>
+              )}
+              <div className="lf-acct-summary">
+                <section className="lf-acct-panel" data-kind="removed">
+                  <h4>
+                    <span className="lf-acct-panel-icon" aria-hidden="true">
+                      <Icon name="trash" size={16} />
+                    </span>
+                    {t('account.removed.heading')}
+                  </h4>
+                  <dl>
+                    <div>
+                      <dt><Icon name="users" size={16} />{t('account.removed.memberships')}</dt>
+                      <dd>{count(data.summary.removed.memberships, data.summary.cap)}</dd>
+                    </div>
+                  </dl>
+                  {(data.summary.removed.workspaces?.length ?? 0) > 0 && (
+                    <ul className="lf-acct-gone" aria-label={t('account.removed.workspacesLabel')}>
+                      {data.summary.removed.workspaces!.map(w => (
+                        <li key={w.workspaceId}>
+                          <Icon name="layers" size={16} />
+                          <span>
+                            <bdi>
+                              {w.withContent ? t('account.removed.withContent', {name: w.name}) : t('account.removed.emptyWorkspace', {name: w.name})}
+                            </bdi>
+                            {w.planEndsAt && <span className="muted"> {t('account.removed.planEnds', {date: day(w.planEndsAt)})}</span>}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+                <section className="lf-acct-panel" data-kind="kept">
+                  <h4>
+                    <span className="lf-acct-panel-icon" aria-hidden="true">
+                      <Icon name="archive" size={16} />
+                    </span>
+                    {t('account.kept.heading')}
+                  </h4>
+                  <dl>
+                    <div>
+                      <dt><Icon name="reply" size={16} />{t('account.kept.comments')}</dt>
+                      <dd>{count(data.summary.anonymised.comments, data.summary.cap)}</dd>
+                    </div>
+                    <div>
+                      <dt><Icon name="layout-kanban" size={16} />{t('account.kept.cards')}</dt>
+                      <dd>{count(data.summary.anonymised.cards, data.summary.cap)}</dd>
+                    </div>
+                  </dl>
+                </section>
+              </div>
+              <div className="lf-acct-foot">
+                <p id="account-delete-hint" className="muted">
+                  <Icon name={data.canDelete ? 'lock' : 'info'} size={14} />
+                  {data.canDelete ? t('account.deleteHint') : t('account.deleteBlockedHint')}
+                </p>
+                <div className="lf-acct-foot-actions">
+                  <Button variant="secondary" icon="refresh" onClick={() => void check.refetch()} pending={check.isFetching} pendingLabel={t('account.checking')}>
+                    {t('account.recheck')}
                   </Button>
-                )}
+                  {data.canDelete ? (
+                    <a href="/dashboard/account?tab=danger" className={buttonClass({variant: 'danger'})} aria-describedby="account-delete-hint">
+                      <Icon name="trash" size={16} />
+                      {t('account.delete')}
+                    </a>
+                  ) : (
+                    <Button variant="danger" icon="trash" disabled aria-describedby="account-delete-hint">
+                      {t('account.delete')}
+                    </Button>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-        )}
-      </Card>
-    </div>
+          )}
+        </div>
+      </SettingsSection>
+    </SettingsPage>
   );
 }

@@ -46,9 +46,10 @@ describe('card labels: names or colour bars', () => {
 
   it('Settings > Appearance offers the same choice without a mouse, and Reset brings names and light back', () => {
     const src = read('src/app/settings/appearance.tsx');
-    expect(src).toContain('name="labels"');
-    expect(src).toMatch(/value: 'text', title: t\('appearance\.labels\.text'\)/);
-    expect(src).toMatch(/value: 'bars', title: t\('appearance\.labels\.bars'\)/);
+    // A segmented control (a radio group: arrow keys move and pick) in its own row.
+    expect(src).toContain("label={t('appearance.labels.title')}");
+    expect(src).toMatch(/value: 'text', label: t\('appearance\.labels\.text'\)/);
+    expect(src).toMatch(/value: 'bars', label: t\('appearance\.labels\.bars'\)/);
     const reset = src.slice(src.indexOf('const reset = async'), src.indexOf('return (', src.indexOf('const reset = async')));
     expect(reset).toContain("applyLabelMode('text')");
     expect(reset).toContain("applyTheme('light')");

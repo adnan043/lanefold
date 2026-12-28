@@ -3,12 +3,12 @@ import {Link} from '../nav';
 import {useState, type FormEvent} from 'react';
 
 import {useI18n, useT, type MessageKey} from '../../i18n';
-import {Button, buttonClass, Card, EmptyState, Field, LoadingBlock, Modal, Notice, PageHeader, Select, useForm, useToast} from '../../portal/ui';
+import {Badge, Button, buttonClass, EmptyState, Field, Icon, IconButton, initials, LoadingBlock, Modal, Notice, Select, useForm, useToast} from '../../portal/ui';
 import {ApiError, call} from '../api';
 import {useDraft} from '../use-draft';
 import {useWorkspace} from '../workspace';
 import {useWriteCooldown} from '../write-cooldown';
-import {SettingsNav} from './nav';
+import {SettingsPage, SettingsRow, SettingsSection} from './parts';
 
 const isCode = (err: unknown, code: string) => err instanceof ApiError && err.code === code;
 
@@ -70,25 +70,28 @@ function RenameForm({workspaceId, name, canEdit}: {workspaceId: number; name: st
   return (
     <form
       noValidate
-      className="lf-form"
+      className="lf-ws-ident"
       onSubmit={form.submit(values => {
         setStatus(null);
         rename.mutate(values.name.trim());
       }) as (event: FormEvent) => void}>
-      <Field id="f-name" label={t('workspaceSettings.name')} error={form.error('name')} hint={canEdit ? undefined : t('workspaceSettings.adminOnly')}>
-        <input {...form.field('name')} readOnly={!canEdit} autoComplete="off" placeholder={t('onboarding.namePlaceholder')} />
-      </Field>
-      {status && (
-        <p className="field-error" role="alert">
-          {status}
-        </p>
-      )}
+      <span className="lf-ws-mark" aria-hidden="true">
+        {initials(name) || '·'}
+      </span>
+      <div className="lf-ws-name">
+        <Field id="f-name" label={t('workspaceSettings.name')} error={form.error('name')} hint={canEdit ? undefined : t('workspaceSettings.adminOnly')}>
+          <input {...form.field('name')} readOnly={!canEdit} autoComplete="off" placeholder={t('onboarding.namePlaceholder')} />
+        </Field>
+        {status && (
+          <p className="field-error" role="alert">
+            {status}
+          </p>
+        )}
+      </div>
       {canEdit && (
-        <div className="lf-form-actions">
-          <Button type="submit" pending={rename.isPending} pendingLabel={t('common.saving')} disabled={unchanged || form.blocked}>
-            {t('common.save')}
-          </Button>
-        </div>
+        <Button type="submit" className="lf-ws-save" pending={rename.isPending} pendingLabel={t('common.saving')} disabled={unchanged || form.blocked}>
+          {t('common.save')}
+        </Button>
       )}
     </form>
   );
@@ -313,11 +316,13 @@ function ArchivedList() {
   };
   if (!list.data?.length) return null;
   return (
-    <Card title={t('workspaceSettings.archive.restoreTitle')} description={t('workspaceSettings.archive.restoreDescription')}>
-      <ul className="lf-settings-list">
+    <SettingsSection title={t('workspaceSettings.archive.restoreTitle')} description={t('workspaceSettings.archive.restoreDescription')}>
+      <ul className="lf-ws-archived">
         {list.data.map(ws => (
-          <li key={ws.id}>
-            <span>{ws.name}</span>{' '}
+          <li key={ws.id} className="lf-set-row">
+            <span className="lf-set-row-label">
+              <bdi>{ws.name}</bdi>
+            </span>
             <Button variant="secondary" size="sm" type="button" pending={busyId === ws.id} pendingLabel={t('workspaceSettings.archive.restoring')} disabled={(busyId !== null && busyId !== ws.id) || cooldown.blocked} onClick={() => void restore(ws)}>
               {t('workspaceSettings.archive.restore')}
             </Button>
@@ -325,11 +330,11 @@ function ArchivedList() {
         ))}
       </ul>
       {error && (
-        <p className="field-error" role="alert">
+        <p className="field-error lf-set-pad" role="alert">
           {error}
         </p>
       )}
-    </Card>
+    </SettingsSection>
   );
 }
 
@@ -341,15 +346,14 @@ function ArchivedList() {
 export function WorkspaceSettings() {
   const t = useT();
   const roleLabel = useRoleLabel();
+  const {formatNumber} = useI18n();
   const {current, pending} = useWorkspace();
   const [transferOpen, setTransferOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const canEdit = current?.role === 'owner' || current?.role === 'admin';
   const isOwner = current?.role === 'owner';
   return (
-    <div className="app-page">
-      <SettingsNav />
-      <PageHeader title={t('workspaceSettings.title')} description={t('workspaceSettings.description')} />
+    <SettingsPage title={t('workspaceSettings.title')} description={t('workspaceSettings.description')}>
       {pending ? (
         <LoadingBlock rows={3} />
       ) : !current ? (
@@ -358,46 +362,80 @@ export function WorkspaceSettings() {
         </EmptyState>
       ) : (
         <>
-          <Card>
+          <SettingsSection>
             {/* Keyed by id and name: a rename elsewhere or a switch of workspace resets the form. */}
             <RenameForm key={`${current.id}:${current.name}`} workspaceId={current.id} name={current.name} canEdit={canEdit} />
-          </Card>
-          <Card>
-            <dl className="lf-settings-list">
-              <dt>{t('workspaceSettings.slug')}</dt>
-              <dd>{current.slug}</dd>
-              <dt>{t('workspaceSettings.plan')}</dt>
-              <dd>{t(`billing.plan.${current.plan}` as MessageKey)}</dd>
-              <dt>{t('workspaceSettings.role')}</dt>
-              <dd>{roleLabel(current.role)}</dd>
-              <dt>{t('workspaceSettings.members')}</dt>
-              <dd>{t('workspaceSettings.memberCount', {count: current.memberCount})}</dd>
+            <dl className="lf-ws-facts">
+              <div>
+                <dt className="lf-set-eyebrow">{t('workspaceSettings.slug')}</dt>
+                <dd>
+                  <code dir="ltr">{current.slug}</code>
+                  <CopySlug slug={current.slug} />
+                </dd>
+              </div>
+              <div>
+                <dt className="lf-set-eyebrow">{t('workspaceSettings.plan')}</dt>
+                <dd>
+                  <Badge>{t(`billing.plan.${current.plan}` as MessageKey)}</Badge>
+                  <Link to="/settings/billing" className="lf-ws-link">
+                    {t('nav.billing')}
+                    <Icon name="chevron-right" size={14} />
+                  </Link>
+                </dd>
+              </div>
+              <div>
+                <dt className="lf-set-eyebrow">{t('workspaceSettings.role')}</dt>
+                <dd>{roleLabel(current.role)}</dd>
+              </div>
+              <div>
+                <dt className="lf-set-eyebrow">{t('workspaceSettings.members')}</dt>
+                <dd>
+                  {formatNumber(current.memberCount)}
+                  <Link to="/members" className="lf-ws-link">
+                    {t('workspaceSettings.manageMembers')}
+                    <Icon name="chevron-right" size={14} />
+                  </Link>
+                </dd>
+              </div>
             </dl>
-            <div className="lf-form-actions">
-              <Link to="/members" className={buttonClass({variant: 'secondary'})}>
-                {t('workspaceSettings.manageMembers')}
-              </Link>
-            </div>
-          </Card>
+          </SettingsSection>
           {isOwner && (
-            <Card title={t('workspaceSettings.transfer.title')} description={t('workspaceSettings.transfer.description')}>
-              <Button variant="danger" onClick={() => setTransferOpen(true)}>
-                {t('workspaceSettings.transfer.button')}
-              </Button>
+            <SettingsSection title={t('settings.dangerZone')} tone="danger">
+              <SettingsRow label={t('workspaceSettings.transfer.title')} description={t('workspaceSettings.transfer.description')}>
+                <Button variant="danger" size="sm" onClick={() => setTransferOpen(true)}>
+                  {t('workspaceSettings.transfer.button')}
+                </Button>
+              </SettingsRow>
+              <SettingsRow label={t('workspaceSettings.archive.title')} description={t('workspaceSettings.archive.description')}>
+                <Button variant="danger" size="sm" onClick={() => setArchiveOpen(true)}>
+                  {t('workspaceSettings.archive.button')}
+                </Button>
+              </SettingsRow>
               <TransferDialog open={transferOpen} onClose={() => setTransferOpen(false)} workspaceId={current.id} workspaceName={current.name} />
-            </Card>
-          )}
-          {isOwner && (
-            <Card title={t('workspaceSettings.archive.title')} description={t('workspaceSettings.archive.description')}>
-              <Button variant="danger" onClick={() => setArchiveOpen(true)}>
-                {t('workspaceSettings.archive.button')}
-              </Button>
               <ArchiveDialog open={archiveOpen} onClose={() => setArchiveOpen(false)} workspaceId={current.id} workspaceName={current.name} />
-            </Card>
+            </SettingsSection>
           )}
         </>
       )}
       {!pending && <ArchivedList />}
-    </div>
+    </SettingsPage>
+  );
+}
+
+/** Copies the workspace's address name; says so in a toast (or that the browser refused). */
+function CopySlug({slug}: {slug: string}) {
+  const t = useT();
+  const toast = useToast();
+  return (
+    <IconButton
+      icon="copy"
+      size="sm"
+      label={t('workspaceSettings.copySlug')}
+      onClick={() => {
+        const failed = () => toast.danger(t('workspaceSettings.slugCopyFailed'));
+        if (!navigator.clipboard) return failed();
+        navigator.clipboard.writeText(slug).then(() => toast.success(t('workspaceSettings.slugCopied')), failed);
+      }}
+    />
   );
 }

@@ -1,12 +1,12 @@
 import {infiniteQueryOptions, useInfiniteQuery, useQuery} from '@tanstack/react-query';
 
 import {type MessageKey, useI18n, useT} from '../../i18n';
-import {Button, buttonClass, Card, EmptyState, LoadingBlock, Notice, PageHeader} from '../../portal/ui';
+import {Button, buttonClass, EmptyState, Icon, LoadingBlock, Notice} from '../../portal/ui';
 import {type ApiError, call} from '../api';
 import {Link} from '../nav';
 import {useWorkspace} from '../workspace';
 import {billingQuery, upgradeOffered} from './billing-query';
-import {SettingsNav} from './nav';
+import {SettingsPage, SettingsSection} from './parts';
 
 type Person = {id: number; name: string | null} | null;
 export type AuditEvent = {
@@ -66,6 +66,9 @@ export const AUDIT_ACTIONS = new Set([
   'flow.delete',
 ]);
 
+/** Widths (in tenths) of the faded lines behind the Team plan offer: different, so they read as sentences. */
+const GHOST_ROWS = [7, 5, 8, 6, 9, 4] as const;
+
 const ROLES = new Set(['owner', 'admin', 'member', 'viewer']);
 const PLANS = new Set(['free', 'pro', 'team']);
 
@@ -101,9 +104,7 @@ export function AuditLog() {
   };
 
   return (
-    <div className="app-page">
-      <SettingsNav />
-      <PageHeader title={t('audit.title')} description={t('audit.description')} />
+    <SettingsPage title={t('audit.title')} description={t('audit.description')}>
       {loadingWorkspace || (canSee && audit.isPending) ? (
         <LoadingBlock rows={5} />
       ) : !current ? null : !canSee ? (
@@ -119,24 +120,36 @@ export function AuditLog() {
           {audit.error ? errorMessage(audit.error as ApiError) : t('errors.unknown')}
         </Notice>
       ) : !first.available ? (
-        <EmptyState
-          icon="lock"
-          title={t('audit.planTitle')}
-          action={
-            upgradeOffered(billing.data) ? (
+        // Not on this plan: the shape of the log, faded and with no words in it, behind what unlocks it.
+        <div className="lf-audit-locked">
+          <ol className="lf-audit-ghost" aria-hidden="true">
+            {GHOST_ROWS.map(width => (
+              <li key={width}>
+                <span className="lf-audit-ghost-dot" />
+                <span className="lf-audit-ghost-line" data-w={width} />
+                <span className="lf-audit-ghost-time" />
+              </li>
+            ))}
+          </ol>
+          <div className="lf-audit-offer">
+            <span className="lf-audit-lock" aria-hidden="true">
+              <Icon name="lock" size={20} />
+            </span>
+            <h3>{t('audit.planTitle')}</h3>
+            <p>{t('audit.planBody')}</p>
+            {upgradeOffered(billing.data) && (
               <Link to="/settings/billing" className={buttonClass()}>
                 {t('audit.seePlans')}
               </Link>
-            ) : undefined
-          }>
-          {t('audit.planBody')}
-        </EmptyState>
+            )}
+          </div>
+        </div>
       ) : events.length === 0 ? (
         <EmptyState icon="activity" title={t('audit.emptyTitle')}>
           {t('audit.emptyBody')}
         </EmptyState>
       ) : (
-        <Card>
+        <SettingsSection>
           <ol className="lf-audit-list">
             {events.map(event => (
               <li key={event.id} className="lf-audit-row">
@@ -160,8 +173,8 @@ export function AuditLog() {
               </Button>
             </div>
           )}
-        </Card>
+        </SettingsSection>
       )}
-    </div>
+    </SettingsPage>
   );
 }

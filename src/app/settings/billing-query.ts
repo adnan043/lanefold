@@ -42,3 +42,7 @@ export const billingQuery = (id: number) =>
 /** Show upgrade prompts ("See plans", "Change plan") only when the pricing UI is on AND a bigger plan can be bought now. */
 export const upgradeOffered = (data: Pick<WorkspaceBilling, 'entitlements' | 'upgradeAvailable'> | undefined | null): boolean =>
   !!data && data.entitlements.upgradeUi && data.upgradeAvailable !== false && data.entitlements.upgradeAvailable !== false;
+
+/** How full a limit is: from 90% it warns, at the limit it is red (the same moment the server starts refusing). */
+export const usageTone = (used: number, limit: number | null): 'ok' | 'warning' | 'danger' =>
+  limit === null || limit <= 0 ? (limit === 0 && used > 0 ? 'danger' : 'ok') : used >= limit ? 'danger' : used / limit >= 0.9 ? 'warning' : 'ok';

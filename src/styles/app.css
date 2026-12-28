@@ -1178,6 +1178,11 @@
   fill: var(--accent);
 }
 
+/* The bar fills from the start of the line: from the right in right-to-left languages. */
+.progress:dir(rtl) {
+  transform: scaleX(-1);
+}
+
 /* ------------------------------------------------------------ table -- */
 
 .table-wrap {
@@ -1398,6 +1403,30 @@
 
 .select-value {
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A rich select (options with a lead mark and a second line): a taller button with both lines. */
+.select.select-rich .select-trigger {
+  gap: 0.75rem;
+  min-block-size: 3.5rem;
+  padding-block: 0.5rem;
+  padding-inline-start: 0.625rem;
+}
+.select-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.select-rich .select-value {
+  font-weight: 600;
+}
+.select-description {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.8125rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2049,6 +2078,31 @@
 
 .menu-item .menu-item-check {
   color: var(--accent);
+}
+
+/* A rich option (Select with `description`): the label over a quieter line. */
+.menu-item-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+  padding-block: 0.375rem;
+}
+.menu-item-text .menu-item-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.menu-item-description {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.menu-item[aria-selected='true'] .menu-item-description {
+  font-weight: 400;
 }
 
 .menu-item[aria-selected='true'] {
