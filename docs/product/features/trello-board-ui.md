@@ -11,7 +11,7 @@ icons, illustrations or photos. Layout, density, colour logic and behaviour are 
 | # | Question | Answer |
 |---|---|---|
 | 1 | Default theme | **Light** by default; dark (and system, high contrast) stay as choices in Settings |
-| 2 | Sidebar on a board | **Hidden** by default, a button opens it |
+| 2 | Sidebar on a board | **Hidden** by default, a button opens it. *Replaced on 2026-12-28: the sidebar is fixed on every page, board pages included ([fixed-sidebar.md](fixed-sidebar.md))* |
 | 3 | Brand colour | **Blue, like Trello's** (light `#1868DB`, dark `#669DF1`), replacing the green |
 | 4 | Labels on cards | **Text** labels by default; a click collapses them to bars (remembered per person) |
 | 5 | Card numbers on the card face | **Hidden** by default; a board setting shows them |
@@ -56,9 +56,8 @@ Assumed (say if wrong):
 **Frame**
 6. **Top bar** 48 px: the search field in the middle (opens the palette, Ctrl K), a blue **Create** (the New board
    dialog, workspace members and up), theme, notifications, avatar.
-7. **Board pages**: the sidebar is hidden at every width; the menu button opens it as a drawer (Esc or the scrim closes
-   it). The logo moves into the top bar; the screen title is for screen readers only. Not remembered per person: the
-   drawer is one click away, as in Trello.
+7. **Board pages**: the screen title is for screen readers only (the board header shows the name). *Until 2026-12-28 the
+   sidebar was hidden on a board and opened as a drawer; it is now fixed there too ([fixed-sidebar.md](fixed-sidebar.md)).*
 8. **Board header** (56 px, `black 56%`; 24% failed 4.5:1 for white text over pale backgrounds): name (rename in place
    for board admins), star, Private, Board / Table / Calendar | Filter (count, Clear all), Saved filters, Select, member
    faces, Share (the one light button), settings (Chat was there until it was removed on 2026-12-25). The top card and the floating bottom bar are gone.
