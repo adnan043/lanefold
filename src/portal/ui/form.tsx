@@ -255,7 +255,11 @@ export function Select({
   ref,
   ...rest
 }: Omit<SelectHTMLAttributes<HTMLSelectElement>, 'onChange' | 'value'> & {
-  options: {value: string; label: string}[];
+  /**
+   * `description`: a second, quieter line (in the list and on the button); `lead`: a small mark before the label (a
+   * code, a swatch); `lang`: the label's own language (a language named in itself).
+   */
+  options: {value: string; label: string; description?: string; lead?: ReactNode; lang?: string}[];
   value?: string | number;
   onChange?: (event: {target: {value: string; name?: string}; currentTarget: {value: string}}) => void;
   placeholder?: string;
@@ -267,6 +271,7 @@ export function Select({
   const listId = useId();
   const current = String(value ?? '');
   const chosen = options.find(option => option.value === current);
+  const rich = options.some(option => option.description !== undefined || option.lead !== undefined);
 
   const items = () => [...(list.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? [])];
   const focusItem = (index: number) => {
@@ -334,7 +339,7 @@ export function Select({
   };
 
   return (
-    <span className={className ? `select ${className}` : 'select'}>
+    <span className={['select', rich ? 'select-rich' : '', className].filter(Boolean).join(' ')}>
       <button
         ref={node => {
           button.current = node;
@@ -361,7 +366,19 @@ export function Select({
             setOpen(true);
           }
         }}>
-        <span className="select-value">{chosen?.label ?? placeholder ?? ''}</span>
+        {rich && chosen ? (
+          <>
+            {chosen.lead}
+            <span className="select-text">
+              <span className="select-value" lang={chosen.lang}>
+                {chosen.label}
+              </span>
+              {chosen.description && <span className="select-description">{chosen.description}</span>}
+            </span>
+          </>
+        ) : (
+          <span className="select-value">{chosen?.label ?? placeholder ?? ''}</span>
+        )}
       </button>
       <Icon name="chevrons-up-down" size={16} className="select-chevron" />
       {open &&
@@ -376,7 +393,19 @@ export function Select({
                 className="menu-item"
                 tabIndex={-1}
                 onClick={() => pick(option.value)}>
-                <span className="menu-item-label">{option.label}</span>
+                {option.lead}
+                {option.description !== undefined ? (
+                  <span className="menu-item-text">
+                    <span className="menu-item-label" lang={option.lang}>
+                      {option.label}
+                    </span>
+                    <span className="menu-item-description">{option.description}</span>
+                  </span>
+                ) : (
+                  <span className="menu-item-label" lang={option.lang}>
+                    {option.label}
+                  </span>
+                )}
                 {option.value === current && <Icon name="check" size={16} className="menu-item-check" />}
               </button>
             ))}
