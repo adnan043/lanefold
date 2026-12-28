@@ -1,5 +1,10 @@
 # Lanefold: status (checked against code and docs, 2026-11-03)
 
+## Update: Timeline view (2026-12-28, roadmap item 5). Read with the updates below.
+- Board views in the toolbar: board, table, calendar, **timeline**. Dated cards are bars from start to due day under their list (one row per card, lists fold); a card with one date is a one-day marker; undated cards wait in an "Unscheduled" tray. Zoom Weeks / Months / Quarters with Today, kept per person per board.
+- People who can write drag a bar to move it, its ends to change start or due, or a tray card onto a day; Space + arrows does the same from the keyboard. Each change is one `PATCH /cards/:id/details` (existing route: write access and the date order checked there) with one Undo; a due time moves with its day.
+- No new route, no migration (spec `features/timeline-view.md`; integration test `tests/integration/timeline-dates.test.ts`).
+
 ## Update: swimlanes (2026-12-28, roadmap item 4). Read with the updates below.
 - The Board view has **Group by** in its header: no grouping, assignee, label or priority. Grouped, the board shows one row per person, label or priority across the lists, with a row for cards that have none; board members, board labels and every priority get a row even when empty, unless "Hide empty rows" is on. Rows fold. The choice is kept per person per board on that device.
 - Dragging a card into another row changes it (assigns or unassigns, adds or removes the label, sets the priority) through the existing bulk route, so the server checks write access and answers the exact inverse; one Undo takes back the change and the move. Ticking cards and reordering lists are off while grouped.

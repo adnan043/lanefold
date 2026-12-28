@@ -47,7 +47,7 @@ Effort is from the gap report §6 and is a rough guess. "Plan" is the plan gatin
 | 2c | UI work between items (owner, 2026-12-23 to 28): fixed sidebar, board views redesign, boards page + sidebar board menu, settings redesign, new logo | – | – | all | `feat/fixed-sidebar`, `feat/board-views-redesign`, `feat/boards-page`, `feat/settings-redesign`, `feat/brand` | Done: specs in `features/` (`fixed-sidebar`, `board-views-redesign`, `boards-page`, `settings-redesign`, `brand`) |
 | 3 | Board activity feed | K8 | 1 to 2 d | all | `feat/board-activity` | Done: spec `features/board-activity.md`; new read route `GET /boards/:id/activity` |
 | 4 | **Swimlanes** | B7 | 1 w | all | `feat/swimlanes` | Done: spec `features/swimlanes.md`; Group by (assignee, label, priority) on the Board view, a drop across rows changes the card; no new route |
-| 5 | **Timeline view** | V4 | 1 to 2 w | all | `feat/timeline-view` | Not started |
+| 5 | **Timeline view** | V4 | 1 to 2 w | all | `feat/timeline-view` | Done: spec `features/timeline-view.md`; bars from start to due under each list, unscheduled tray, drag to move / resize / schedule with Undo; no new route |
 | 6 | Colour covers + card ageing (one PR) | C9, C18 | 1.5 d | all | `feat/card-covers-ageing` | Not started |
 | 7 | **Advanced search**: operators, comments and checklists | S1, S4 | 1 to 2 w | all | `feat/advanced-search` | Not started |
 | 8 | Card-level keyboard shortcuts | X1 | 1 to 2 d | all | `feat/card-shortcuts` | Not started |
@@ -66,7 +66,7 @@ Effort is from the gap report §6 and is a rough guess. "Plan" is the plan gatin
 ## Open questions left to each item's grilling session
 
 - Item 4: settled 2026-12-28: yes, a drop across rows changes the grouped field, with one Undo (`features/swimlanes.md`).
-- Item 5: what the timeline shows for cards with only a due date, or no dates.
+- Item 5: settled 2026-12-28: one date = a one-day marker (no made-up start); no dates = the Unscheduled tray (`features/timeline-view.md`).
 - Item 7: the operator grammar, and whether search spans every workspace the user belongs to.
 - Item 9: reuse `card_links` or a new table; how a link to a card on a private board shows to someone without access.
 - Item 11: which triggers and actions ship first; whether HTTP actions are allowed (outbound calls from a job only); run-log retention.
