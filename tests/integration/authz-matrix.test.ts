@@ -150,6 +150,8 @@ const TABLE: Row[] = [
   row('GET /boards/:id/labels', 'resource', {path: r => `/boards/${r.board}/labels`, priv: true}),
   // ---- board-workload.ts: who has how much open work on one board (read access) ----
   row('GET /boards/:id/workload', 'resource', {path: r => `/boards/${r.board}/workload`, priv: true}),
+  // ---- board-activity.ts: the board's activity feed (read access) ----
+  row('GET /boards/:id/activity', 'resource', {path: r => `/boards/${r.board}/activity`, priv: true}),
   // ---- board-people.ts: everyone on one board, names and board roles (read access) ----
   row('GET /boards/:id/people', 'resource', {path: r => `/boards/${r.board}/people`, priv: true}),
   // ---- board-members.ts --------------------------------------------------------------------
