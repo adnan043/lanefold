@@ -1,5 +1,12 @@
 # Lanefold: status (checked against code and docs, 2026-11-03)
 
+## Update: board activity feed (2026-12-28, roadmap item 3). Read with the updates below.
+- On a board, the sidebar's Board group has **Activity** under Archived cards: a side panel listing every recorded change on the board, newest first, 30 at a time, as sentences with the card's title and list names. A row about a card still on the board opens it; the panel re-reads when the board changes. Comment text and emails never appear (spec `features/board-activity.md`).
+- One new read route, `GET /boards/:id/activity` (read access; in the authorization matrix; integration test `tests/integration/board-activity.test.ts`). No migration: it reads the existing `activity` rows.
+
+## Update: UI work (2026-12-23 to 2026-12-28, not roadmap items). Read with the updates below.
+- Fixed sidebar (icon rail + workspace panel, `features/fixed-sidebar.md`); board views redesign (Dashboard, Workload heat map, Archive panel, `features/board-views-redesign.md`); boards page and the sidebar board menu (`features/boards-page.md`); settings redesign with the settings menu in the sidebar (`features/settings-redesign.md`); a new Lanefold mark and no screen title in the top bar (`features/brand.md`).
+
 ## Update: Chat removed (2026-12-25). Read with the updates below.
 - Chat is gone: the Chat screen, the board chat, its routes, realtime channels, notifications kind, export lists and
   catalog strings, and its tables (migration `20261225100000_drop_chat` deletes every message; `20261225100100` rebuilds
