@@ -1,6 +1,6 @@
 /**
  * The card's quick-actions menu (the pencil on a board card) opens the card with one part of it ready: the labels or
- * members picker, the due date, the attachments (cover). The card sets the action, then opens the card; the card panel
+ * members picker, the due date, the cover picker. The card sets the action, then opens the card; the card panel
  * runs it once the card has loaded. One pending action at most, for one card; a stale one is dropped.
  */
 export type QuickTarget = 'labels' | 'members' | 'dates' | 'cover';
@@ -29,5 +29,5 @@ export const QUICK_TARGET_SELECTOR: Record<QuickTarget, {selector: string; press
   labels: {selector: '#cd-labels-add', press: true},
   members: {selector: '#cd-members-add', press: true},
   dates: {selector: '#cd-dueDate', press: true},
-  cover: {selector: '#cd-attachments', press: false},
+  cover: {selector: '#cd-cover-button', press: true},
 };

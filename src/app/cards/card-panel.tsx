@@ -22,15 +22,18 @@ import {MovePopover} from './move-popover';
 import {SaveTemplateDialog} from '../templates/save-template-dialog';
 import {Section, useAction} from './parts';
 import {CardBar} from './card-bar';
+import {CoverButton} from './cover-picker';
+import {isCoverColor} from '../../lib/card-cover';
 import {type CardActions, cardDetailQuery, type DetailT, useCardActions} from './use-card';
 import {useDraft, usePeekDraft} from '../use-draft';
 import cardsCss from './cards.css?url';
 import a11yCss from './a11y.css?url';
 import trelloCardCss from './trello-card.css?url';
+import coversCss from '../boards/covers.css?url';
 import {loadStyles} from '../styles';
 
 // This module's CSS loads with its chunk, not in the /app host page (styles.ts).
-void loadStyles(cardsCss, a11yCss, trelloCardCss);
+void loadStyles(cardsCss, a11yCss, trelloCardCss, coversCss);
 
 // Shown only on a card that repeats: its editor is its own chunk (PERF-2), fetched in parallel with the panel's reads.
 const RecurrenceSection = lazyWithRetry(() => import('../recurrence/recurrence-section').then(m => m.RecurrenceSection)).Component;
@@ -248,8 +251,10 @@ function TopBar({detail, actions, boardActions, boardId, cardId, close}: {detail
   // The board screen already holds the board; `select` keeps this from re-rendering on every board change.
   const privateBoard = useQuery({...boardQuery(boardId), select: d => d.board.visibility === 'private'}).data ?? false;
   const cover = detail?.attachments.find(a => a.id === detail.card.coverAttachmentId);
+  // A colour cover is a band of its colour behind the bar (covers.css); an image cover wins if both ever arrive.
+  const coverColor = !cover && isCoverColor(detail?.card.coverColor) ? detail?.card.coverColor : undefined;
   return (
-    <div className="cd-top" data-cover={cover ? '' : undefined}>
+    <div className="cd-top" data-cover={cover ? '' : undefined} data-cover-color={coverColor}>
       {cover && <img className="cd-top-img" src={`/site-api/attachments/${cover.id}/view`} alt="" loading="lazy" decoding="async" />}
       <div className="cd-top-bar">
         <MovePopover boardId={boardId} cardId={cardId} canWrite={detail?.canWrite ?? false} actions={boardActions} />
@@ -283,9 +288,7 @@ function TopBar({detail, actions, boardActions, boardId, cardId, close}: {detail
             }
           />
         )}
-        {cover && detail?.canWrite && (
-          <IconButton icon="image" label={t('cd.coverRemove')} disabled={busy === 'cover'} onClick={() => void run('cover', () => actions.setCover(null))} />
-        )}
+        {detail?.canWrite && <CoverButton detail={detail} actions={actions} />}
         {detail?.canWrite && (
           <Menu
             label={t('card.menu', {title: detail.card.title})}

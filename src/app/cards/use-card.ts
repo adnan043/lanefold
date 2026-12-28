@@ -3,6 +3,7 @@ import {useMemo} from 'react';
 
 import {putFile} from '../../platform/files-browser';
 import {ApiError, type BoardData, call, type CardT} from '../api';
+import type {CoverColor} from '../../lib/card-cover';
 import {patchCard} from '../board-state';
 import type {ReactionT} from '../emoji';
 import {syncBoardNow, tracked} from '../use-board-sync';
@@ -41,6 +42,8 @@ export type FieldT = {id: number; name: string; type: FieldType; options: FieldO
 /** text → string, number → number, date → 'YYYY-MM-DD', checkbox → boolean, dropdown → option id; no key = no value. */
 export type FieldValueT = string | number | boolean;
 export type CommentT = {id: number; authorId: number | null; authorName: string | null; body: string; edited: boolean; createdAt: string; mine: boolean; mentions: PersonT[]; reactions: ReactionT[]};
+/** What the cover picker sets: an image on the card, a colour (strip or full), or no cover. One cover at a time. */
+export type CoverChoice = {attachmentId: number} | {color: CoverColor; full: boolean} | null;
 export type CardDetailT = CardT & {
   boardId: number;
   descriptionMd: string;
@@ -326,8 +329,12 @@ export function useCardActions(boardId: number, cardId: number) {
         card: d.card.coverAttachmentId === id ? {...d.card, coverAttachmentId: null} : d.card,
       }));
     };
-    const setCover = async (attachmentId: number | null) => {
-      await send('PUT', `/cards/${cardId}/cover`, {attachmentId});
+    /** The card's cover (docs/product/features/card-covers-aging.md); the answer's summary carries the colour. */
+    const setCover = async (choice: CoverChoice) => {
+      const res = await send<Written & {coverAttachmentId?: number | null}>('PUT', `/cards/${cardId}/cover`, choice ?? {attachmentId: null});
+      const attachmentId = res.coverAttachmentId ?? null;
+      // The board's copy shows the image cover too (the summary has no attachment id): patch it now, not at the next sync.
+      qc.setQueryData<BoardData>(['board', boardId], d => (d ? {...d, lanes: patchCard(d.lanes, cardId, {coverAttachmentId: attachmentId})} : d));
       set(d => ({
         ...d,
         card: {...d.card, coverAttachmentId: attachmentId},

@@ -336,6 +336,8 @@ export function TableView({
       header: head('title', t('views.table.title')),
       cell: ({card}) => (
         <span className="lf-vt-title">
+          {/* A colour cover shows as a small dot of its colour (covers.css); decorative, the card panel names it. */}
+          {card.coverColor && card.coverAttachmentId == null && <span className="lf-cover-dot" data-cover-color={card.coverColor} aria-hidden="true" />}
           <button type="button" className="lf-vt-open" aria-label={t('views.table.openCard', {title: card.title})} dir="auto" onClick={() => onOpenCard(card)}>
             {card.title}
           </button>

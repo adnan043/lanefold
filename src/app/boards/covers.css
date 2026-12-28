@@ -1,0 +1,247 @@
+/* Colour covers and card aging (docs/product/features/card-covers-aging.md). Loaded with the board screen and the card
+   panel. Every colour is picked by an attribute, never an inline style (the CSP): `data-cover-color="<name>"` (the ten
+   names of src/lib/card-cover.ts) sets --cover and --cover-ink, a light shade in light mode and a deep one in dark mode;
+   --cover-ink is 4.5:1 or more on --cover (tests/card-covers.test.ts). `data-age="1|2|3"` on a board card is its aging
+   step (card-aging.ts): only the surface, the cover and the labels fade, never the text. */
+
+/* ---- cover colours: light (also high contrast, a light theme) ---- */
+[data-cover-color='green'] { --cover: #4bce97; --cover-ink: #172b4d; }
+[data-cover-color='yellow'] { --cover: #eed12b; --cover-ink: #172b4d; }
+[data-cover-color='orange'] { --cover: #fea362; --cover-ink: #172b4d; }
+[data-cover-color='red'] { --cover: #f87168; --cover-ink: #172b4d; }
+[data-cover-color='purple'] { --cover: #9f8fef; --cover-ink: #172b4d; }
+[data-cover-color='blue'] { --cover: #579dff; --cover-ink: #172b4d; }
+[data-cover-color='sky'] { --cover: #6cc3e0; --cover-ink: #172b4d; }
+[data-cover-color='lime'] { --cover: #94c748; --cover-ink: #172b4d; }
+[data-cover-color='pink'] { --cover: #e774bb; --cover-ink: #172b4d; }
+[data-cover-color='grey'] { --cover: #9ba3b0; --cover-ink: #172b4d; }
+
+/* ---- cover colours: dark ---- */
+:root[data-theme='dark'] [data-cover-color='green'] { --cover: #216e4e; --cover-ink: #ffffff; }
+:root[data-theme='dark'] [data-cover-color='yellow'] { --cover: #7f5f01; --cover-ink: #ffffff; }
+:root[data-theme='dark'] [data-cover-color='orange'] { --cover: #a54800; --cover-ink: #ffffff; }
+:root[data-theme='dark'] [data-cover-color='red'] { --cover: #ae2e24; --cover-ink: #ffffff; }
+:root[data-theme='dark'] [data-cover-color='purple'] { --cover: #5e4db2; --cover-ink: #ffffff; }
+:root[data-theme='dark'] [data-cover-color='blue'] { --cover: #0055cc; --cover-ink: #ffffff; }
+:root[data-theme='dark'] [data-cover-color='sky'] { --cover: #206a83; --cover-ink: #ffffff; }
+:root[data-theme='dark'] [data-cover-color='lime'] { --cover: #4c6b1f; --cover-ink: #ffffff; }
+:root[data-theme='dark'] [data-cover-color='pink'] { --cover: #943d73; --cover-ink: #ffffff; }
+:root[data-theme='dark'] [data-cover-color='grey'] { --cover: #596773; --cover-ink: #ffffff; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']):not([data-theme='contrast']) [data-cover-color='green'] { --cover: #216e4e; --cover-ink: #ffffff; }
+  :root:not([data-theme='light']):not([data-theme='contrast']) [data-cover-color='yellow'] { --cover: #7f5f01; --cover-ink: #ffffff; }
+  :root:not([data-theme='light']):not([data-theme='contrast']) [data-cover-color='orange'] { --cover: #a54800; --cover-ink: #ffffff; }
+  :root:not([data-theme='light']):not([data-theme='contrast']) [data-cover-color='red'] { --cover: #ae2e24; --cover-ink: #ffffff; }
+  :root:not([data-theme='light']):not([data-theme='contrast']) [data-cover-color='purple'] { --cover: #5e4db2; --cover-ink: #ffffff; }
+  :root:not([data-theme='light']):not([data-theme='contrast']) [data-cover-color='blue'] { --cover: #0055cc; --cover-ink: #ffffff; }
+  :root:not([data-theme='light']):not([data-theme='contrast']) [data-cover-color='sky'] { --cover: #206a83; --cover-ink: #ffffff; }
+  :root:not([data-theme='light']):not([data-theme='contrast']) [data-cover-color='lime'] { --cover: #4c6b1f; --cover-ink: #ffffff; }
+  :root:not([data-theme='light']):not([data-theme='contrast']) [data-cover-color='pink'] { --cover: #943d73; --cover-ink: #ffffff; }
+  :root:not([data-theme='light']):not([data-theme='contrast']) [data-cover-color='grey'] { --cover: #596773; --cover-ink: #ffffff; }
+}
+
+/* ---- on a board card: a band across the top (strip), or the whole card (full) ---- */
+.app-shell .lf-card-band {
+  display: block;
+  block-size: 2rem;
+  margin-block: -0.5rem 0.25rem;
+  margin-inline: -0.75rem;
+  border-start-start-radius: 8px;
+  border-start-end-radius: 8px;
+  background: var(--cover);
+}
+.app-shell .lf-card[data-cover-full] {
+  --card-bg: var(--cover);
+  --card-bg-hover: var(--cover);
+  --card-ink: var(--cover-ink);
+  --card-muted: var(--cover-ink);
+  min-block-size: 3.5rem;
+  justify-content: center;
+}
+.app-shell .lf-card[data-cover-full] .lf-card-title {
+  color: var(--cover-ink);
+  font-size: 1rem;
+  font-weight: 600;
+}
+.app-shell .lf-card[data-cover-full]:hover {
+  box-shadow: var(--card-shadow), inset 0 0 0 2px color-mix(in srgb, var(--cover-ink) 35%, transparent);
+}
+
+/* ---- card aging: the surface moves towards the list's colour; the cover and the labels grow paler ---- */
+.app-shell .lf-card[data-age='1']:not([data-cover-full]) {
+  background: color-mix(in srgb, var(--card-bg) 67%, var(--list-bg));
+}
+.app-shell .lf-card[data-age='2']:not([data-cover-full]) {
+  background: color-mix(in srgb, var(--card-bg) 33%, var(--list-bg));
+}
+.app-shell .lf-card[data-age='3']:not([data-cover-full]) {
+  background:
+    repeating-linear-gradient(135deg, transparent 0 7px, color-mix(in srgb, var(--card-ink) 6%, transparent) 7px 8px),
+    var(--list-bg);
+}
+.app-shell .lf-card[data-age='1']:not([data-cover-full]):hover {
+  background: color-mix(in srgb, var(--card-bg-hover) 67%, var(--list-bg));
+}
+.app-shell .lf-card[data-age='2']:not([data-cover-full]):hover {
+  background: color-mix(in srgb, var(--card-bg-hover) 33%, var(--list-bg));
+}
+.app-shell .lf-card[data-age='1'] :is(.lf-card-cover, .lf-card-band) {
+  opacity: 0.85;
+}
+.app-shell .lf-card[data-age='2'] :is(.lf-card-cover, .lf-card-band) {
+  opacity: 0.7;
+}
+.app-shell .lf-card[data-age='3'] :is(.lf-card-cover, .lf-card-band) {
+  opacity: 0.55;
+}
+/* Labels hold text: they lose colour (saturation), not lightness, so their text keeps its contrast. */
+.app-shell .lf-card[data-age='1'] .lf-card-labels {
+  filter: saturate(0.75);
+}
+.app-shell .lf-card[data-age='2'] .lf-card-labels {
+  filter: saturate(0.5);
+}
+.app-shell .lf-card[data-age='3'] .lf-card-labels {
+  filter: saturate(0.3);
+}
+/* The badge ("2w"): the card's muted text, so it reads like the other meta. */
+.app-shell .lf-card-age {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--card-muted);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+.app-shell .lf-card[data-cover-full] .lf-card-age {
+  align-self: flex-start;
+  color: var(--cover-ink);
+}
+
+/* ---- the card panel's top bar: a colour cover is a band behind the lane chip ---- */
+.cd-top[data-cover-color] {
+  block-size: 7rem;
+  background: var(--cover);
+}
+
+/* ---- the Table view: a small dot of the cover colour before the title ---- */
+.lf-cover-dot {
+  display: inline-block;
+  flex: none;
+  inline-size: 0.625rem;
+  block-size: 0.625rem;
+  margin-inline-end: 0.375rem;
+  border-radius: 2px;
+  background: var(--cover);
+  vertical-align: middle;
+}
+
+/* ---- the cover picker (cover-picker.tsx) ---- */
+.cv-pop {
+  inline-size: 18rem;
+}
+.cv-title {
+  margin: 0 0 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: center;
+}
+.cv-label {
+  margin: 0.75rem 0 0.375rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.cv-sizes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+.cv-size {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  block-size: 3.5rem;
+  padding: 0.375rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  cursor: pointer;
+}
+.cv-size[aria-pressed='true'] {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.cv-size:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.cv-size i {
+  display: block;
+  border-radius: 3px;
+  background: var(--cover, var(--line-strong));
+}
+.cv-size[data-size='strip'] i:first-child {
+  block-size: 0.875rem;
+}
+.cv-size[data-size='strip'] b,
+.cv-size[data-size='strip'] em {
+  display: block;
+  block-size: 0.3rem;
+  border-radius: 2px;
+  background: var(--line-strong);
+}
+.cv-size[data-size='strip'] em {
+  inline-size: 60%;
+}
+.cv-size[data-size='full'] i {
+  flex: 1;
+}
+.cv-swatches {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 0.375rem;
+}
+.cv-swatch {
+  block-size: 2rem;
+  border: 0;
+  border-radius: 4px;
+  background: var(--cover);
+  cursor: pointer;
+}
+.cv-swatch:hover {
+  filter: brightness(0.95);
+}
+.cv-swatch[aria-pressed='true'] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.cv-images {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.375rem;
+}
+.cv-image {
+  block-size: 3rem;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  cursor: pointer;
+}
+.cv-image img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+.cv-image[aria-pressed='true'] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.cv-remove {
+  margin-block-start: 0.75rem;
+}
+.cv-error {
+  margin: 0.5rem 0 0;
+}

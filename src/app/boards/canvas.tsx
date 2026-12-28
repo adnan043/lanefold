@@ -27,7 +27,7 @@ import {findCard, moveCardInLanes} from '../board-state';
 import {pauseBoardSync} from '../use-board-sync';
 import type {BoardActions, Undoable} from './actions';
 import {groupDrop} from './bulk-run';
-import {CardFace} from './card';
+import {CardFace, coverAttrs} from './card';
 import {useSelectedIds, useSelection, useSelectMode} from './selection';
 import {useBulkRunner} from './use-bulk-runner';
 import {LaneComposer} from './composers';
@@ -359,7 +359,7 @@ export function BoardCanvas({
       </div>
       <DragOverlay>
         {activeCard ? (
-          <div className="lf-card lf-card-overlay lf-drag-group">
+          <div className="lf-card lf-card-overlay lf-drag-group" {...coverAttrs(activeCard)}>
             <CardFace card={activeCard} canWrite={false} />
             <DragGroupBadge cardId={activeCard.id} />
           </div>
