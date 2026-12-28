@@ -119,7 +119,9 @@
 }
 
 /* ---- the card panel's top bar: a colour cover is a band behind the lane chip ---- */
-.cd-top[data-cover-color] {
+/* `.cd-dialog` too: the panel's own sheet (trello-card.css, loaded later) paints .cd-dialog .cd-top. */
+.cd-top[data-cover-color],
+.cd-dialog .cd-top[data-cover-color] {
   block-size: 7rem;
   background: var(--cover);
 }
