@@ -1966,5 +1966,20 @@
   "ba.board.removed": "{name} removeu {person} deste quadro",
   "ba.board.joined": "{name} entrou neste quadro",
   "ba.board.left": "{name} saiu deste quadro",
-  "ba.other": "{name} fez uma alteração"
+  "ba.other": "{name} fez uma alteração",
+  "sw.groupBy": "Agrupar por",
+  "sw.groupedBy": "Grupo: {value}",
+  "sw.by.none": "Sem agrupamento",
+  "sw.by.assignee": "Responsável",
+  "sw.by.label": "Etiqueta",
+  "sw.by.priority": "Prioridade",
+  "sw.hideEmpty": "Ocultar linhas vazias",
+  "sw.showEmpty": "Mostrar linhas vazias",
+  "sw.noOne": "Ninguém atribuído",
+  "sw.noLabel": "Sem etiqueta",
+  "sw.noPriority": "Sem prioridade",
+  "sw.empty": "Nenhuma linha para mostrar. Mostre as linhas vazias ou limpe o filtro.",
+  "sw.changed": "Cartão movido",
+  "sw.dnd.over": "{title} está sobre {row}, {list}.",
+  "sw.dnd.dropped": "{title} solto em {row}, {list}."
 }

@@ -1953,5 +1953,20 @@
   "ba.board.removed": "{name}, {person} kişisini bu panodan çıkardı",
   "ba.board.joined": "{name} bu panoya katıldı",
   "ba.board.left": "{name} bu panodan ayrıldı",
-  "ba.other": "{name} bir değişiklik yaptı"
+  "ba.other": "{name} bir değişiklik yaptı",
+  "sw.groupBy": "Gruplandır",
+  "sw.groupedBy": "Grup: {value}",
+  "sw.by.none": "Gruplandırma yok",
+  "sw.by.assignee": "Sorumlu",
+  "sw.by.label": "Etiket",
+  "sw.by.priority": "Öncelik",
+  "sw.hideEmpty": "Boş satırları gizle",
+  "sw.showEmpty": "Boş satırları göster",
+  "sw.noOne": "Kimse atanmadı",
+  "sw.noLabel": "Etiket yok",
+  "sw.noPriority": "Öncelik yok",
+  "sw.empty": "Gösterilecek satır yok. Boş satırları gösterin veya filtreyi temizleyin.",
+  "sw.changed": "Kart taşındı",
+  "sw.dnd.over": "{title}, {row}, {list} üzerinde.",
+  "sw.dnd.dropped": "{title}, {row}, {list} içine bırakıldı."
 }

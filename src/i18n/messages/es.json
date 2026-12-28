@@ -1966,5 +1966,20 @@
   "ba.board.removed": "{name} quitó a {person} de este tablero",
   "ba.board.joined": "{name} se unió a este tablero",
   "ba.board.left": "{name} salió de este tablero",
-  "ba.other": "{name} hizo un cambio"
+  "ba.other": "{name} hizo un cambio",
+  "sw.groupBy": "Agrupar por",
+  "sw.groupedBy": "Grupo: {value}",
+  "sw.by.none": "Sin agrupar",
+  "sw.by.assignee": "Responsable",
+  "sw.by.label": "Etiqueta",
+  "sw.by.priority": "Prioridad",
+  "sw.hideEmpty": "Ocultar filas vacías",
+  "sw.showEmpty": "Mostrar filas vacías",
+  "sw.noOne": "Sin asignar",
+  "sw.noLabel": "Sin etiqueta",
+  "sw.noPriority": "Sin prioridad",
+  "sw.empty": "No hay filas que mostrar. Muestra las filas vacías o quita el filtro.",
+  "sw.changed": "Tarjeta movida",
+  "sw.dnd.over": "{title} está sobre {row}, {list}.",
+  "sw.dnd.dropped": "{title} soltada en {row}, {list}."
 }

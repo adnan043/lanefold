@@ -1953,5 +1953,20 @@
   "ba.board.removed": "{name} ने {person} को इस बोर्ड से हटाया",
   "ba.board.joined": "{name} इस बोर्ड से जुड़े",
   "ba.board.left": "{name} ने यह बोर्ड छोड़ा",
-  "ba.other": "{name} ने बदलाव किया"
+  "ba.other": "{name} ने बदलाव किया",
+  "sw.groupBy": "इसके अनुसार समूह बनाएँ",
+  "sw.groupedBy": "समूह: {value}",
+  "sw.by.none": "कोई समूह नहीं",
+  "sw.by.assignee": "ज़िम्मेदार व्यक्ति",
+  "sw.by.label": "लेबल",
+  "sw.by.priority": "प्राथमिकता",
+  "sw.hideEmpty": "खाली पंक्तियाँ छिपाएँ",
+  "sw.showEmpty": "खाली पंक्तियाँ दिखाएँ",
+  "sw.noOne": "किसी को नहीं सौंपा गया",
+  "sw.noLabel": "कोई लेबल नहीं",
+  "sw.noPriority": "कोई प्राथमिकता नहीं",
+  "sw.empty": "दिखाने के लिए कोई पंक्ति नहीं। खाली पंक्तियाँ दिखाएँ या फ़िल्टर हटाएँ।",
+  "sw.changed": "कार्ड ले जाया गया",
+  "sw.dnd.over": "{title} अभी {row}, {list} के ऊपर है।",
+  "sw.dnd.dropped": "{title} को {row}, {list} में छोड़ा गया।"
 }

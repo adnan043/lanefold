@@ -1953,5 +1953,20 @@
   "ba.board.removed": "{name} {person} را از این برد حذف کرد",
   "ba.board.joined": "{name} به این برد پیوست",
   "ba.board.left": "{name} این برد را ترک کرد",
-  "ba.other": "{name} تغییری ایجاد کرد"
+  "ba.other": "{name} تغییری ایجاد کرد",
+  "sw.groupBy": "گروه‌بندی بر اساس",
+  "sw.groupedBy": "گروه: {value}",
+  "sw.by.none": "بدون گروه‌بندی",
+  "sw.by.assignee": "مسئول",
+  "sw.by.label": "برچسب",
+  "sw.by.priority": "اولویت",
+  "sw.hideEmpty": "پنهان کردن ردیف‌های خالی",
+  "sw.showEmpty": "نمایش ردیف‌های خالی",
+  "sw.noOne": "به کسی واگذار نشده",
+  "sw.noLabel": "بدون برچسب",
+  "sw.noPriority": "بدون اولویت",
+  "sw.empty": "ردیفی برای نمایش نیست. ردیف‌های خالی را نشان دهید یا فیلتر را پاک کنید.",
+  "sw.changed": "کارت جابه‌جا شد",
+  "sw.dnd.over": "{title} روی {row}، {list} است.",
+  "sw.dnd.dropped": "{title} در {row}، {list} رها شد."
 }

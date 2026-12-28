@@ -1953,5 +1953,20 @@
   "ba.board.removed": "{name} {person}-কে এই বোর্ড থেকে সরিয়েছেন",
   "ba.board.joined": "{name} এই বোর্ডে যোগ দিয়েছেন",
   "ba.board.left": "{name} এই বোর্ড ছেড়ে দিয়েছেন",
-  "ba.other": "{name} একটি পরিবর্তন করেছেন"
+  "ba.other": "{name} একটি পরিবর্তন করেছেন",
+  "sw.groupBy": "গ্রুপ করুন",
+  "sw.groupedBy": "গ্রুপ: {value}",
+  "sw.by.none": "গ্রুপ নেই",
+  "sw.by.assignee": "দায়িত্বপ্রাপ্ত",
+  "sw.by.label": "লেবেল",
+  "sw.by.priority": "অগ্রাধিকার",
+  "sw.hideEmpty": "খালি সারি লুকান",
+  "sw.showEmpty": "খালি সারি দেখান",
+  "sw.noOne": "কাউকে দেওয়া হয়নি",
+  "sw.noLabel": "লেবেল নেই",
+  "sw.noPriority": "অগ্রাধিকার নেই",
+  "sw.empty": "দেখানোর মতো কোনো সারি নেই। খালি সারি দেখান বা ফিল্টার সরান।",
+  "sw.changed": "কার্ড সরানো হয়েছে",
+  "sw.dnd.over": "{title} এখন {row}, {list}-এর উপরে।",
+  "sw.dnd.dropped": "{title} {row}, {list}-এ রাখা হয়েছে।"
 }

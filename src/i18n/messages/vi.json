@@ -1940,5 +1940,20 @@
   "ba.board.removed": "{name} đã xóa {person} khỏi bảng này",
   "ba.board.joined": "{name} đã tham gia bảng này",
   "ba.board.left": "{name} đã rời bảng này",
-  "ba.other": "{name} đã thực hiện một thay đổi"
+  "ba.other": "{name} đã thực hiện một thay đổi",
+  "sw.groupBy": "Nhóm theo",
+  "sw.groupedBy": "Nhóm: {value}",
+  "sw.by.none": "Không nhóm",
+  "sw.by.assignee": "Người phụ trách",
+  "sw.by.label": "Nhãn",
+  "sw.by.priority": "Mức ưu tiên",
+  "sw.hideEmpty": "Ẩn hàng trống",
+  "sw.showEmpty": "Hiện hàng trống",
+  "sw.noOne": "Chưa giao cho ai",
+  "sw.noLabel": "Không có nhãn",
+  "sw.noPriority": "Không có mức ưu tiên",
+  "sw.empty": "Không có hàng nào để hiển thị. Hãy hiện hàng trống hoặc xóa bộ lọc.",
+  "sw.changed": "Đã di chuyển thẻ",
+  "sw.dnd.over": "{title} đang ở trên {row}, {list}.",
+  "sw.dnd.dropped": "Đã thả {title} vào {row}, {list}."
 }

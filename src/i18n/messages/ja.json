@@ -1940,5 +1940,20 @@
   "ba.board.removed": "{name} が {person} をこのボードから外しました",
   "ba.board.joined": "{name} がこのボードに参加しました",
   "ba.board.left": "{name} がこのボードから抜けました",
-  "ba.other": "{name} が変更を加えました"
+  "ba.other": "{name} が変更を加えました",
+  "sw.groupBy": "グループ化",
+  "sw.groupedBy": "グループ: {value}",
+  "sw.by.none": "グループ化しない",
+  "sw.by.assignee": "担当者",
+  "sw.by.label": "ラベル",
+  "sw.by.priority": "優先度",
+  "sw.hideEmpty": "空の行を隠す",
+  "sw.showEmpty": "空の行を表示",
+  "sw.noOne": "担当者なし",
+  "sw.noLabel": "ラベルなし",
+  "sw.noPriority": "優先度なし",
+  "sw.empty": "表示する行がありません。空の行を表示するか、フィルターを解除してください。",
+  "sw.changed": "カードを移動しました",
+  "sw.dnd.over": "{title} は {row}、{list} の上にあります。",
+  "sw.dnd.dropped": "{title} を {row}、{list} にドロップしました。"
 }

@@ -1940,5 +1940,20 @@
   "ba.board.removed": "{name} 님이 {person} 님을 이 보드에서 제거했습니다",
   "ba.board.joined": "{name} 님이 이 보드에 참여했습니다",
   "ba.board.left": "{name} 님이 이 보드에서 나갔습니다",
-  "ba.other": "{name} 님이 변경했습니다"
+  "ba.other": "{name} 님이 변경했습니다",
+  "sw.groupBy": "그룹 기준",
+  "sw.groupedBy": "그룹: {value}",
+  "sw.by.none": "그룹 없음",
+  "sw.by.assignee": "담당자",
+  "sw.by.label": "레이블",
+  "sw.by.priority": "우선순위",
+  "sw.hideEmpty": "빈 행 숨기기",
+  "sw.showEmpty": "빈 행 표시",
+  "sw.noOne": "담당자 없음",
+  "sw.noLabel": "레이블 없음",
+  "sw.noPriority": "우선순위 없음",
+  "sw.empty": "표시할 행이 없습니다. 빈 행을 표시하거나 필터를 지우세요.",
+  "sw.changed": "카드를 옮겼습니다",
+  "sw.dnd.over": "{title}이(가) {row}, {list} 위에 있습니다.",
+  "sw.dnd.dropped": "{title}을(를) {row}, {list}에 놓았습니다."
 }

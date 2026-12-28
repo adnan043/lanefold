@@ -1966,5 +1966,20 @@
   "ba.board.removed": "{name} a retiré {person} de ce tableau",
   "ba.board.joined": "{name} a rejoint ce tableau",
   "ba.board.left": "{name} a quitté ce tableau",
-  "ba.other": "{name} a fait une modification"
+  "ba.other": "{name} a fait une modification",
+  "sw.groupBy": "Regrouper par",
+  "sw.groupedBy": "Groupe : {value}",
+  "sw.by.none": "Aucun regroupement",
+  "sw.by.assignee": "Responsable",
+  "sw.by.label": "Étiquette",
+  "sw.by.priority": "Priorité",
+  "sw.hideEmpty": "Masquer les lignes vides",
+  "sw.showEmpty": "Afficher les lignes vides",
+  "sw.noOne": "Personne d’assigné",
+  "sw.noLabel": "Sans étiquette",
+  "sw.noPriority": "Sans priorité",
+  "sw.empty": "Aucune ligne à afficher. Affichez les lignes vides ou effacez le filtre.",
+  "sw.changed": "Carte déplacée",
+  "sw.dnd.over": "{title} est au-dessus de {row}, {list}.",
+  "sw.dnd.dropped": "{title} déposée dans {row}, {list}."
 }
