@@ -29,10 +29,11 @@ describe('i18n catalogs', () => {
     for (const {code} of LOCALES) expect(NEEDS_REVIEW.has(code)).toBe(code !== 'en');
   });
 
-  it('keeps no strings of removed features (CODE-2: Timeline view, setup checklist, the board Export menu)', () => {
+  it('keeps no strings of removed features (CODE-2: setup checklist, the board Export menu)', () => {
     // Every other catalog has exactly en's keys (below), so en alone is enough. The Table view came back (roadmap item 2),
-    // and swimlanes (roadmap item 4: the Board view's "Group by", docs/product/features/swimlanes.md).
-    const removed = /^(views\.timeline$|views\.tl\.|setup\.|importExport\.export\.(menu|label)$)/;
+    // swimlanes (roadmap item 4: the Board view's "Group by", docs/product/features/swimlanes.md) and the Timeline view
+    // (roadmap item 5, docs/product/features/timeline-view.md).
+    const removed = /^(setup\.|importExport\.export\.(menu|label)$)/;
     expect(enKeys.filter(k => removed.test(k))).toEqual([]);
   });
 
@@ -76,7 +77,7 @@ describe('i18n catalogs', () => {
     // Allowed to equal English: examples, symbols, a key name, brand-like plan names and borrowed product terms.
     const SAME_AS_EN = new Set([
       'shell.searchHint', 'boards.share.emailExample', 'members.emailPlaceholder', 'onboarding.namePlaceholder',
-      'account.capped', 'views.table.number', 'views.tl.barLabel', 'billing.plan.free', 'billing.plan.pro', 'billing.plan.team',
+      'account.capped', 'views.table.number', 'tl.range', 'tl.kb.day', 'billing.plan.free', 'billing.plan.pro', 'billing.plan.team',
       'cd.suggestStoryPoints', 'tpl.lane.backlog',
     ]);
     it.runIf(NON_LATIN.includes(code))('has no string left in English (non-Latin script)', () => {
