@@ -180,6 +180,35 @@ describe('colour tokens (global.css)', () => {
   }
 });
 
+describe("the public website's teal (global.css :root[data-surface='site'])", () => {
+  const css = readFileSync('src/styles/global.css', 'utf8');
+  const i = css.indexOf(":root[data-surface='site'] {");
+  const b = css.slice(i, css.indexOf('}', i));
+  const root = css.slice(css.indexOf(':root {'), css.indexOf('}', css.indexOf(':root {')));
+  const hex = (body: string, name: string) => new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`).exec(body)![1]!;
+  it('exists, and Base.astro turns it on', () => {
+    expect(i).toBeGreaterThan(0);
+    expect(readFileSync('src/layouts/Base.astro', 'utf8')).toMatch(/<html[^>]*data-surface="site"/);
+    expect(readFileSync('src/layouts/App.astro', 'utf8')).not.toMatch(/data-surface="site"/);
+  });
+  it('buttons, links and notes are readable on every light surface', () => {
+    for (const s of ['--bg', '--surface', '--card', '--hover']) {
+      expect(contrastRatio(hex(b, '--accent'), hex(root, s)), s).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(hex(b, '--accent-hover'), hex(root, s)), s).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(hex(b, '--info'), hex(root, s)), s).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(contrastRatio(hex(b, '--accent-ink'), hex(b, '--accent'))).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(hex(b, '--accent-ink'), hex(b, '--accent-hover'))).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(hex(b, '--accent-text'), hex(b, '--accent-soft'))).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(hex(b, '--info'), hex(b, '--info-soft'))).toBeGreaterThanOrEqual(4.5);
+  });
+  it('is the teal of the mark, not the app blue', () => {
+    expect(hex(b, '--brand-2').toLowerCase()).toBe('#14b8a6');
+    expect(readFileSync('public/logo.svg', 'utf8')).toMatch(/#14B8A6/i);
+    expect(b).not.toMatch(/1868db/i);
+  });
+});
+
 describe('accent swatch check mark (accents.css)', () => {
   const css = readFileSync('src/app/settings/accents.css', 'utf8');
   const dots = [...css.matchAll(/\.lf-swatch\[data-accent='(\w+)'\] \{ --swatch-bg: (#[0-9a-f]{6}); \}/g)];
