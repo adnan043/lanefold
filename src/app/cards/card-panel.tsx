@@ -252,6 +252,9 @@ function TopBar({detail, actions, boardActions, boardId, cardId, close}: {detail
   const [savingTemplate, setSavingTemplate] = useState(false);
   // The board screen already holds the board; `select` keeps this from re-rendering on every board change.
   const privateBoard = useQuery({...boardQuery(boardId), select: d => d.board.visibility === 'private'}).data ?? false;
+  // "Mirror to board…" shows exactly when the "Mirrored on" section shows its button (card-links.tsx): never for a guest.
+  const guest = useQuery({...boardQuery(boardId), select: d => d.board.guest}).data ?? true;
+  const canMirror = detail !== undefined && detail.canWrite && !detail.card.archived && !guest;
   const cover = detail?.attachments.find(a => a.id === detail.card.coverAttachmentId);
   // A colour cover is a band of its colour behind the bar (covers.css); an image cover wins if both ever arrive.
   const coverColor = !cover && isCoverColor(detail?.card.coverColor) ? detail?.card.coverColor : undefined;
@@ -306,7 +309,7 @@ function TopBar({detail, actions, boardActions, boardId, cardId, close}: {detail
               },
               {label: t('ctpl.save'), icon: 'copy', onSelect: () => setSavingTemplate(true)},
               // Card links: opens the "Mirrored on" section's dialog (docs/product/features/card-links.md).
-              {label: t('cm.add'), icon: 'layers', onSelect: () => document.querySelector<HTMLElement>('.cd-mirror-open')?.click()},
+              ...(canMirror ? [{label: t('cm.add'), icon: 'layers' as const, onSelect: () => document.querySelector<HTMLElement>('.cd-mirror-open')?.click()}] : []),
               'separator',
               {
                 label: t('card.archive'),

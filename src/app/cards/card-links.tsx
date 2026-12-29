@@ -54,6 +54,19 @@ export function CardLinks({detail}: {detail: DetailT}) {
   const query = useQuery(linksQuery(cardId, detail.card.rev));
   const board = useQuery(boardQuery(detail.card.boardId)).data?.board;
   const [adding, setAdding] = useState(false);
+  // Escape or Close in the picker gives focus back to the "Link a card" button that opened it.
+  const addButton = useRef<HTMLButtonElement>(null);
+  const backToAdd = useRef(false);
+  useEffect(() => {
+    if (!adding && backToAdd.current) {
+      backToAdd.current = false;
+      addButton.current?.focus();
+    }
+  }, [adding]);
+  const closePicker = () => {
+    backToAdd.current = true;
+    setAdding(false);
+  };
   const [mirroring, setMirroring] = useState(false);
   const data = query.data;
   const canWrite = data?.canWrite === true && detail.canWrite;
@@ -85,7 +98,7 @@ export function CardLinks({detail}: {detail: DetailT}) {
         title={t('cl.title')}
         actions={
           canSearch ? (
-            <Button size="sm" variant="secondary" icon="plus" aria-expanded={adding} aria-controls="cd-link-picker" onClick={() => setAdding(v => !v)}>
+            <Button ref={addButton} size="sm" variant="secondary" icon="plus" aria-expanded={adding} aria-controls="cd-link-picker" onClick={() => setAdding(v => !v)}>
               {t('cl.add')}
             </Button>
           ) : undefined
@@ -96,7 +109,7 @@ export function CardLinks({detail}: {detail: DetailT}) {
             cardId={cardId}
             linked={new Set((data?.links ?? []).flatMap(l => (l.card ? [l.card.id] : [])))}
             onAdd={add}
-            onClose={() => setAdding(false)}
+            onClose={closePicker}
           />
         )}
         {query.isError && !data && <p className="field-error" role="alert">{t('states.loadError')}</p>}

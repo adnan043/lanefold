@@ -65,10 +65,20 @@ export function MirrorsHost({boardId, data, children}: {boardId: number; data: B
       remove: mirror =>
         void call('DELETE', `/mirrors/${mirror.id}`).then(() => {
           patch(mirrors => dropMirror(mirrors, mirror.id));
-          latest.current.toast.success(latest.current.t('mirror.removed'));
+          const source = mirror.source;
+          // Undo puts it back on this board, in the same list (at its end). A card the viewer can't open has no Undo:
+          // the server would refuse it (mirroring needs read on the source).
+          const undo = source
+            ? () =>
+                void call('POST', `/cards/${source.cardId}/mirrors`, {boardId, laneId: mirror.laneId}).then(
+                  () => void queryClient.invalidateQueries({queryKey: key}),
+                  fail
+                )
+            : null;
+          latest.current.toast.success(latest.current.t('mirror.removed'), undo ? {action: {label: latest.current.t('card.undo'), onSelect: undo}} : undefined);
         }, fail),
     };
-  }, [byLane, lanes, canWrite, navigate, queryClient, key]);
+  }, [boardId, byLane, lanes, canWrite, navigate, queryClient, key]);
   return <MirrorsContext.Provider value={value}>{children}</MirrorsContext.Provider>;
 }
 
@@ -127,9 +137,10 @@ const MirrorCard = memo(function MirrorCard({mirror, inLane, api}: {mirror: Mirr
         if (!source || (event.target as HTMLElement).closest('button, a, input, [role="menu"], [role="menuitem"]')) return;
         api.open(mirror);
       }}>
-      <span className="lf-mirror-mark" title={from}>
+      {/* A locked mirror's face already says "A card you can't open": the mark then stays silent (said once). */}
+      <span className="lf-mirror-mark" title={from} aria-hidden={source ? undefined : true}>
         <Icon name={source ? 'layers' : 'lock'} size={12} />
-        <span className="sr-only">{from}</span>
+        {source && <span className="sr-only">{from}</span>}
       </span>
       {source ? (
         // The source card's face, read-only here (no tick, no quick menu): its title opens it.
