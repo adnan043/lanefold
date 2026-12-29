@@ -18,7 +18,7 @@ This file is the master plan: one row per item, worked through **in order, one a
 | D9 | One feature per PR. The only pair is colour covers + card ageing (item 6). |
 | D10 | The unused tables (`time_entries`, `time_timers`, `card_dependencies`, the `cards.blocked_by_count` / `blocking_count` columns) are left alone. Whether item 9 reuses `card_links` is decided in that item's grilling session. |
 | D11 | Each feature adds sample rows to `prisma/seed.sql` where it has something to show, and every new write route refuses the read-only demo admin, with a test (`STORE-LISTING.md` §6, `docs/agent/store-apps.md`). |
-| D12 | The agent creates `feat/<name>` (or `fix/<name>`) from the latest `main`, commits there and writes the PR title and description. The developer pushes, opens and merges the PR. The next item starts from the new `main`. |
+| D12 | The agent creates `feat/<name>` (or `fix/<name>`) from the latest `main`, commits there and writes the PR title and description. The developer pushes, opens and merges the PR. Changed 2026-12-29: items are built in parallel waves of 2 or 3 (waves: 7+8+15, 14+16+13, 9+17+12, 10+11, 18+19), one agent, worktree, branch and test database per item; each wave starts from the latest `main`, every branch is checked to merge cleanly with the others, and the next wave starts from the new `main`. |
 
 ## How every item is built (definition of done)
 
@@ -57,7 +57,7 @@ Effort is from the gap report §6 and is a rough guess. "Plan" is the plan gatin
 | 12 | **Outgoing webhooks** | I4 | 1 to 2 w | Pro, Team | `feat/webhooks` | Not started |
 | 13 | **iCal feed** | I8 | 2 d | all | `feat/ical-feed` | Not started |
 | 14 | More custom field types: multi-select, URL, person | C10 | 1 to 2 d | all | `feat/custom-field-types` | Not started |
-| 15 | Board watch | K4 | 1 d | all | `feat/board-watch` | Not started |
+| 15 | Board watch | K4 | 1 d | all | `feat/board-watch` | Done: spec `features/board-watch.md`; eye toggle in the board header, watchers hear about every card on the board; new route `PUT /boards/:id/watch` (demo admin refused) |
 | 16 | Voting | C19 | 1 d | all | `feat/card-voting` | Not started |
 | 17 | **Flow metrics**: cumulative flow, cycle and lead time | R2, R3 | 1 to 2 w | Pro, Team | `feat/flow-metrics` | Not started |
 | 18 | **CSV and Jira import, workspace export** | I1, I2 | 1 to 2 w | import: all; workspace export: Team | `feat/import-export` | Not started |
