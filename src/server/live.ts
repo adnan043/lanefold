@@ -25,15 +25,74 @@ import {type BoardEvent, boardChannel, LIVE_EVENTS, userChannel} from '../lib/li
 type Scope = {
   boards: Map<number, number>; // boardId -> workspaceId
   users: Set<number>;
+  /** boardId -> the FIRST rev this request gave it: cards stamped since then changed here (mirror boards, below). */
+  since?: Map<number, bigint>;
 };
 
 const storage = new AsyncLocalStorage<Scope>();
-const newScope = (): Scope => ({boards: new Map(), users: new Set()});
+const newScope = (): Scope => ({boards: new Map(), users: new Set(), since: new Map()});
 const isEmpty = (s: Scope) => s.boards.size === 0 && s.users.size === 0;
 
-/** A board's revision moved (called where the rev is bumped). Outside a scope: nothing (the safety poll covers it). */
-export function noteBoardChanged(boardId: number, workspaceId: number): void {
-  storage.getStore()?.boards.set(boardId, workspaceId);
+/**
+ * A board's revision moved (called where the rev is bumped), to `rev` when the caller knows it. Outside a scope: nothing
+ * (the safety poll covers it).
+ */
+export function noteBoardChanged(boardId: number, workspaceId: number, rev?: bigint): void {
+  const scope = storage.getStore();
+  if (!scope) return;
+  scope.boards.set(boardId, workspaceId);
+  if (rev !== undefined && scope.since) {
+    const had = scope.since.get(boardId);
+    if (had === undefined || rev < had) scope.since.set(boardId, rev);
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------- mirror boards */
+
+/**
+ * Mirror cards (docs/product/features/card-links.md): a board showing a mirror of a card that changed in this request
+ * gets its rev bumped too, so its open copies re-read the mirror's live face through the changes delta. ONE statement
+ * after the answer, never inside the write's own transaction (locking board B while holding board A could deadlock):
+ * the cards of the changed boards stamped since this request's first rev on that board, their mirrors' boards (not
+ * the changed boards themselves), locked in id order with SKIP LOCKED (a board being written right now sends its own
+ * delta, with fresh mirrors). One index probe per changed board; nothing comes back when no card has a mirror.
+ * Runs whether or not Realtime is on (polling browsers need the rev too). Never throws.
+ */
+async function bumpMirrorBoards(db: PrismaClient | null, scope: Scope): Promise<void> {
+  const since = scope.since;
+  if (!db || !since || since.size === 0) return;
+  const ids: number[] = [];
+  const workspaces: number[] = [];
+  const revs: string[] = [];
+  for (const [boardId, rev] of since) {
+    const workspaceId = scope.boards.get(boardId);
+    if (workspaceId === undefined) continue;
+    ids.push(boardId);
+    workspaces.push(workspaceId);
+    revs.push(String(rev));
+  }
+  if (ids.length === 0) return;
+  try {
+    const bumped = await db.$queryRaw<{id: number; workspace_id: number}[]>`
+      WITH changed AS (
+        SELECT * FROM unnest(${ids}::int[], ${workspaces}::int[], ${revs}::bigint[]) AS t(board_id, workspace_id, since)
+      ), targets AS (
+        SELECT b.id FROM boards b
+        WHERE b.id IN (
+            SELECT m.board_id FROM changed ch
+            JOIN cards c ON c.board_id = ch.board_id AND c.workspace_id = ch.workspace_id AND c.updated_rev >= ch.since
+            JOIN card_mirrors m ON m.card_id = c.id AND m.workspace_id = c.workspace_id)
+          AND b.id <> ALL(${ids}::int[])
+        ORDER BY b.id
+        FOR UPDATE SKIP LOCKED
+      )
+      UPDATE boards SET rev = rev + 1, updated_at = now() FROM targets WHERE boards.id = targets.id
+      RETURNING boards.id, boards.workspace_id`;
+    // Published like any other change of this request (no `since`: their own cards did not change).
+    for (const b of bumped) scope.boards.set(b.id, b.workspace_id);
+  } catch (err) {
+    console.warn(`[live] mirror boards not bumped: ${err instanceof Error ? err.name : 'error'}`);
+  }
 }
 
 /** These people got a new notification. */
@@ -175,6 +234,7 @@ async function flush(requestUrl: string, db: PrismaClient | null, scope: Scope):
 export async function withLiveEvents<T>(requestUrl: string | null, work: () => Promise<T>): Promise<T> {
   const scope = newScope();
   const result = await storage.run(scope, work);
+  await bumpMirrorBoards(getDb(), scope);
   if (requestUrl) await flush(requestUrl, getDb(), scope);
   return result;
 }
@@ -190,10 +250,11 @@ export const liveEvents = createMiddleware(async (c, next) => {
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return next();
   const scope = newScope();
   await storage.run(scope, next);
-  if (isEmpty(scope) || realtimeOff()) return;
+  // Mirror boards are bumped even while Realtime is off (polling browsers read the rev); then the usual publish.
+  if (isEmpty(scope) || (realtimeOff() && (scope.since?.size ?? 0) === 0)) return;
   const db = (c.get('db' as never) as PrismaClient | undefined) ?? getDb();
   const url = c.req.url;
-  const run = flush(url, db, scope);
+  const run = bumpMirrorBoards(db, scope).then(() => flush(url, db, scope));
   let ctx: AfterCtx['executionCtx'] | undefined;
   try {
     ctx = c.executionCtx;

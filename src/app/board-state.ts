@@ -226,7 +226,9 @@ export function applyChanges(data: BoardData, delta: Delta): BoardData {
   });
   const b = delta.board;
   const board = {...data.board, ...(b ?? {}), rev: delta.rev, archived: delta.archived};
-  return {board, lanes};
+  // A delta with changes carries the board's mirrors in full (card-links.md); an empty one keeps what we hold.
+  const mirrors = delta.mirrors === undefined ? data.mirrors : sameJson(delta.mirrors, data.mirrors) ? data.mirrors : delta.mirrors;
+  return {board, lanes, ...(mirrors === undefined ? {} : {mirrors})};
 }
 
 /** True when revision `a` is strictly older than `b` (both decimal strings; anything unparsable is never older). */

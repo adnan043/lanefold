@@ -40,7 +40,7 @@ export async function bumpRevIfLive(tx: Tx, boardId: number, workspaceId: number
     WHERE id = ${boardId} AND workspace_id = ${workspaceId} AND EXISTS (SELECT 1 FROM lt) RETURNING rev`;
   const rev = rows[0]?.rev ?? null;
   // PERF-1: the browsers on this board hear about it after the answer (live.ts).
-  if (rev !== null) noteBoardChanged(boardId, workspaceId);
+  if (rev !== null) noteBoardChanged(boardId, workspaceId, rev);
   return rev;
 }
 
