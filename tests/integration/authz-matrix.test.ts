@@ -154,7 +154,7 @@ const TABLE: Row[] = [
   row('GET /boards/:id/labels', 'resource', {path: r => `/boards/${r.board}/labels`, priv: true}),
   // ---- board-workload.ts: who has how much open work on one board (read access) ----
   row('GET /boards/:id/workload', 'resource', {path: r => `/boards/${r.board}/workload`, priv: true}),
-  row('GET /boards/:id/metrics', 'resource', {path: r => `/boards/${r.board}/metrics`, priv: true, noPositive: true, note: 'a plan feature: a Free fixture answers 403 plan_required to members; flow-metrics.test.ts checks the readers'}),
+  row('GET /boards/:id/metrics', 'resource', {path: r => `/boards/${r.board}/metrics`, priv: true, noPositive: true, note: 'a plan feature: a Free fixture answers 403 plan_feature to members; flow-metrics.test.ts checks the readers'}),
   // ---- board-activity.ts: the board's activity feed (read access) ----
   row('GET /boards/:id/activity', 'resource', {path: r => `/boards/${r.board}/activity`, priv: true}),
   // ---- board-people.ts: everyone on one board, names and board roles (read access) ----

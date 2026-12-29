@@ -3,7 +3,6 @@ import {describe, expect, it} from 'vitest';
 import {
   cumulativeFlow,
   days1,
-  flowMetricsAllowed,
   parseDay,
   parseMetricsQuery,
   parseZone,
@@ -12,6 +11,7 @@ import {
   windowDays,
 } from '../src/server/flow-metrics';
 import {areaPaths, axisTicks, histogramRows, stackFlow} from '../src/app/boards/views/flow-logic';
+import {computeEntitlements} from '../src/server/entitlements';
 
 /** The flow metrics math (docs/product/features/flow-metrics.md): validation, day math, running totals, percentiles. */
 
@@ -33,7 +33,10 @@ describe('parseMetricsQuery', () => {
   });
 
   it('takes an IANA zone the runtime knows', () => {
-    for (const z of ['UTC', 'Europe/Berlin', 'America/Argentina/Buenos_Aires', 'Asia/Dhaka']) expect(parseMetricsQuery({tz: z}, NOW)).toMatchObject({ok: true, value: {tz: z}});
+    const canonical = (z: string) => new Intl.DateTimeFormat('en-US', {timeZone: z}).resolvedOptions().timeZone;
+    for (const z of ['UTC', 'Europe/Berlin', 'America/Argentina/Buenos_Aires', 'Asia/Dhaka']) expect(parseMetricsQuery({tz: z}, NOW)).toMatchObject({ok: true, value: {tz: canonical(z)}});
+    // Case variants become one spelling (one cache entry).
+    expect(parseMetricsQuery({tz: 'europe/berlin'}, NOW)).toMatchObject({ok: true, value: {tz: 'Europe/Berlin'}});
     for (const z of ['Mars/Olympus', '../etc/passwd', "UTC'; DROP TABLE cards; --", 'Europe/Berlin/X/Y', 'a'.repeat(65)]) {
       expect(parseMetricsQuery({tz: z}, NOW)).toMatchObject({ok: false, error: {field: 'tz'}});
     }
@@ -48,7 +51,7 @@ describe('day helpers', () => {
   });
 
   it('parseZone refuses anything that is not a zone name', () => {
-    expect(parseZone('Asia/Kolkata')).toBe('Asia/Kolkata');
+    expect(parseZone('ASIA/DHAKA')).toBe('Asia/Dhaka');
     expect(parseZone('Etc/GMT+5')).toBe('Etc/GMT+5');
     expect(parseZone('Nowhere/Land')).toBeNull();
   });
@@ -122,13 +125,15 @@ describe('percentiles and the summary', () => {
   });
 });
 
-describe('flowMetricsAllowed (D6: Pro and Team)', () => {
-  it('opens for Pro, Team and everyone while the app is free for all', () => {
-    expect(flowMetricsAllowed({billingMode: 'PAID', plan: 'pro'})).toBe(true);
-    expect(flowMetricsAllowed({billingMode: 'PAID', plan: 'team'})).toBe(true);
-    expect(flowMetricsAllowed({billingMode: 'PAID', plan: 'free'})).toBe(false);
-    expect(flowMetricsAllowed({billingMode: 'PAID', plan: 'unknown'})).toBe(false);
-    expect(flowMetricsAllowed({billingMode: 'FREE_FOR_ALL', plan: 'free'})).toBe(true);
+describe('features.flowMetrics (D6: Pro and Team)', () => {
+  const ws = {id: 1, plan: 'pro', memberCount: 1, graceUntil: null};
+  const limits = {plan: 'pro', maxMembers: 50, maxBoards: null, maxFileBytes: 1, flowRunsPerMonth: null, auditLog: false};
+  it('follows the resolved plan row (ranked at least as high as Pro), not the bare plan name', () => {
+    expect(computeEntitlements({limits: {...limits, flowMetrics: true}, workspace: ws, mode: 'PAID'}).features.flowMetrics).toBe(true);
+    expect(computeEntitlements({limits: {...limits, plan: 'free', flowMetrics: false}, workspace: {...ws, plan: 'free'}, mode: 'PAID'}).features.flowMetrics).toBe(false);
+    // The plan row is missing: the Free fallback applies, whatever the workspace's plan name says.
+    expect(computeEntitlements({limits: null, workspace: ws, mode: 'PAID'}).features.flowMetrics).toBe(false);
+    expect(computeEntitlements({limits: null, workspace: {...ws, plan: 'free'}, mode: 'FREE_FOR_ALL'}).features.flowMetrics).toBe(true);
   });
 });
 

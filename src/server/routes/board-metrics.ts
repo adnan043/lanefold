@@ -4,7 +4,7 @@ import {validator} from 'hono/validator';
 import {cache} from '../../platform/cache';
 import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
 import {getEntitlements} from '../entitlements';
-import {FLOW_CACHE_TTL, flowMetricsAllowed, loadFlowMetrics, parseMetricsQuery} from '../flow-metrics';
+import {FLOW_CACHE_TTL, loadFlowMetrics, parseMetricsQuery} from '../flow-metrics';
 import {idOf, invalid} from '../validation';
 import {noStore} from './card-detail';
 import {boardFor, refused} from './boards';
@@ -20,8 +20,9 @@ import {boardFor, refused} from './boards';
  * Rules (server side):
  *  - Signed in, READ access to the board (boardFor 'read': another workspace, a private board without a seat, somebody
  *    else's Inbox are all 404, never 403: no oracle). Viewers and guests with a seat may read it.
- *  - A plan feature (D6: Pro and Team; every workspace while the app is free for all), checked AFTER access: a Free
- *    workspace gets 403 `plan_required` (+ `upgradeAvailable`) and nothing is computed.
+ *  - A plan feature (D6: `entitlements.features.flowMetrics`: a plan ranking at least as high as Pro, or every workspace
+ *    while the app is free for all), checked AFTER access: otherwise 403 `plan_feature` (+ `upgradeAvailable`) and
+ *    nothing is computed.
  *  - `window` from a fixed set, `today` within 2 days of the server's date, `tz` an IANA zone: anything else is a 422.
  *  - Three reads in ONE round trip on a miss (flow-metrics.ts), never the board's whole history.
  *  - Cached in the Site Cache for 10 minutes under `flow:<board>:<window>:<today>:<tz>` (a `+` in a zone name is spelled `.plus.`: keys allow no `+`). The answer is the same for
@@ -48,8 +49,8 @@ export const boardMetricsRoutes = new Hono().get('/boards/:id/metrics', metricsQ
   const {workspaceId} = ctx.access;
   const entitlements = await getEntitlements(db, workspaceId);
   if (!entitlements) return c.json(problem('not_found', 'No such board.'), 404);
-  if (!flowMetricsAllowed(entitlements)) {
-    return c.json({...problem('plan_required', 'Flow metrics come with the Pro and Team plans.'), upgradeAvailable: entitlements.upgradeAvailable}, 403);
+  if (!entitlements.features.flowMetrics) {
+    return c.json({...problem('plan_feature', 'Flow metrics come with the Pro and Team plans.'), upgradeAvailable: entitlements.upgradeAvailable}, 403);
   }
   const query = c.req.valid('query');
   try {

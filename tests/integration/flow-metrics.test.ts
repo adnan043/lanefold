@@ -140,6 +140,25 @@ describe.skipIf(!DATABASE_URL)('flow metrics (integration, real Postgres)', () =
     expect(JSON.stringify(m)).not.toMatch(/@example\.test|"title"/);
   });
 
+  it('a reorder inside the first list does not start the cycle time', async () => {
+    const [r, other] = await add(todo, ['R', 'S']);
+    await db.card.update({where: {id: r!}, data: {createdAt: ago(13)}});
+    // Day 1: R reordered below S, still in To do.
+    expect((await ann.post(`/site-api/cards/${r}/move`, {laneId: todo, afterId: other})).status).toBe(200);
+    await db.activity.updateMany({where: {cardId: r, kind: 'card.moved', meta: {path: ['to'], equals: todo}}, data: {createdAt: ago(12)}});
+    // Day 10: R leaves To do. Day 12: R is completed.
+    expect((await ann.post(`/site-api/cards/${r}/move`, {laneId: doing, afterId: null})).status).toBe(200);
+    await db.activity.updateMany({where: {cardId: r, kind: 'card.moved', meta: {path: ['to'], equals: doing}}, data: {createdAt: ago(3)}});
+    await ann.request('PATCH', `/site-api/cards/${r}`, {completed: true});
+    await db.card.update({where: {id: r!}, data: {completedAt: ago(1)}});
+
+    const m = (await metrics(ann)).json;
+    expect(m.cycle).toMatchObject({count: 1, median: 2, skipped: 0});
+    expect(m.lead).toMatchObject({count: 1, median: 12});
+    // The reorder kept R in To do in the cumulative flow too.
+    expect(seriesOf(m, todo)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1]); // S was added today
+  });
+
   it('a card that left for another board counts here until it left, and there from then on', async () => {
     const other = (await ann.post(`/site-api/workspaces/${ws}/boards`, {name: 'Other', lanes: ['Inbox']})).json.board.id;
     const inbox = (await ann.get(`/site-api/boards/${other}`)).json.lanes[0].id;
@@ -180,11 +199,11 @@ describe.skipIf(!DATABASE_URL)('flow metrics (integration, real Postgres)', () =
     }
   });
 
-  it('a Free workspace gets 403 plan_required (nothing computed); free for all opens it', async () => {
+  it('a Free workspace gets 403 plan_feature (nothing computed); free for all opens it', async () => {
     await db.workspace.update({where: {id: ws}, data: {plan: 'free'}});
     const res = await metrics(ann);
     expect(res.status).toBe(403);
-    expect(res.json.error).toBe('plan_required');
+    expect(res.json.error).toBe('plan_feature');
     expect(typeof res.json.upgradeAvailable).toBe('boolean');
     expect(res.json.cfd).toBeUndefined();
     await db.workspace.update({where: {id: ws}, data: {plan: 'team'}});
@@ -205,6 +224,10 @@ describe.skipIf(!DATABASE_URL)('flow metrics (integration, real Postgres)', () =
     const secret = (await ann.post(`/site-api/workspaces/${ws}/boards`, {name: 'Secret', lanes: ['To do'], visibility: 'private'})).json.board.id;
     expect((await metrics(ben, '', secret)).status).toBe(404);
     expect((await metrics(ann, '', secret)).status).toBe(200);
+    // Someone else's Inbox board: 404, also for a member of its workspace.
+    const annId = (await db.user.findUniqueOrThrow({where: {email: 'ann@example.test'}, select: {id: true}})).id;
+    const inbox = (await db.board.create({data: {workspaceId: ws, name: 'Inbox', visibility: 'private', createdBy: annId, inboxOf: annId}, select: {id: true}})).id;
+    expect((await metrics(ben, '', inbox)).status).toBe(404);
     // A Free workspace's stranger still gets 404, not the plan's 403 (no oracle).
     await db.workspace.update({where: {id: ws}, data: {plan: 'free'}});
     expect((await metrics(eve)).status).toBe(404);

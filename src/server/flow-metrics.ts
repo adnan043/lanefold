@@ -1,6 +1,5 @@
 import {Prisma, type PrismaClient} from '../generated/prisma/client';
 import {DEFAULT_FLOW_WINDOW, FLOW_WINDOWS, type FlowMetrics, type FlowSeries, type FlowWindow, HISTOGRAM_EDGES, type TimeSummary} from '../lib/flow-metrics';
-import type {Entitlements} from './entitlements';
 
 export {FLOW_WINDOWS, HISTOGRAM_EDGES, type FlowMetrics};
 
@@ -52,12 +51,12 @@ export function parseDay(raw: string): Date | null {
   return Number.isNaN(d.getTime()) || dayOf(d) !== raw ? null : d;
 }
 
-/** An IANA time zone name the runtime knows (`Europe/Berlin`, `UTC`), or null. */
+/** An IANA time zone name the runtime knows, in its canonical spelling (`europe/berlin` → `Europe/Berlin`), or null. */
 export function parseZone(raw: string): string | null {
   if (raw.length > 64 || !ZONE.test(raw)) return null;
   try {
-    new Intl.DateTimeFormat('en-US', {timeZone: raw});
-    return raw;
+    // Canonical, so case variants share one cache entry and Postgres gets the spelling it knows.
+    return new Intl.DateTimeFormat('en-US', {timeZone: raw}).resolvedOptions().timeZone;
   } catch {
     return null;
   }
@@ -97,10 +96,6 @@ export function windowDays(today: string, window: number): string[] {
   const end = new Date(`${today}T00:00:00Z`).getTime();
   return Array.from({length: window}, (_, i) => dayOf(new Date(end - (window - 1 - i) * DAY_MS)));
 }
-
-/** Pro and Team (D6), or every workspace while the app is free for all. */
-export const flowMetricsAllowed = (e: Pick<Entitlements, 'billingMode' | 'plan'>): boolean =>
-  e.billingMode === 'FREE_FOR_ALL' || e.plan === 'pro' || e.plan === 'team';
 
 /* ------------------------------------------------------------------ math */
 
@@ -178,7 +173,7 @@ function windowSql({today, window, tz}: MetricsQuery) {
 
 /**
  * ONE aggregate statement: per day and list, how the count of open cards changed (+1 a card came in, -1 it left), and
- * per day the cards completed (lane null). Exported for the EXPLAIN check (tests/integration/flow-metrics.test.ts).
+ * per day the cards completed (lane null). Its plan and timings are in docs/product/features/flow-metrics.md.
  */
 export function flowDeltasSql({workspaceId, boardId, ...q}: FlowInput): Prisma.Sql {
   const {last, startAt, endAt, dayIndex} = windowSql(q);
@@ -306,7 +301,8 @@ export function flowTimesSql({workspaceId, boardId, ...q}: FlowInput): Prisma.Sq
       -- The card's moves on THIS board up to its completion (index activity (workspace_id, card_id, id DESC)).
       LEFT JOIN LATERAL (
         SELECT (array_agg(CASE WHEN (a.meta->>'from') ~ '^[0-9]{1,9}$' THEN (a.meta->>'from')::int END ORDER BY a.id))[1] AS first_from,
-               min(a.created_at) FILTER (WHERE (a.meta->>'from') = fl.id::text) AS left_first
+               -- A reorder inside the first list ({from: X, to: X}) is not leaving it.
+               min(a.created_at) FILTER (WHERE (a.meta->>'from') = fl.id::text AND (a.meta->>'to') IS DISTINCT FROM fl.id::text) AS left_first
         FROM activity a
         WHERE a.workspace_id = ${workspaceId}::int AND a.card_id = d.id AND a.board_id = ${boardId}::int
           AND a.kind = 'card.moved' AND a.created_at <= d.completed_at

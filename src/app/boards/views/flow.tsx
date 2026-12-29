@@ -48,7 +48,7 @@ export function FlowSection({boardId, workspaceId}: Props) {
     gcTime: 5 * 60_000,
     retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 2,
   });
-  const locked = query.error instanceof ApiError && query.error.code === 'plan_required';
+  const locked = query.error instanceof ApiError && query.error.code === 'plan_feature';
 
   return (
     <section className="lf-dpanel lf-fm" aria-labelledby="lf-fm-h">
