@@ -289,7 +289,10 @@ export function TableView({
   const values = fieldsQuery.data?.values;
 
   // A remembered sort on a field that is gone falls back to board order.
-  const activeSort: Sort = sort.key.startsWith('field:') && fields && !fields.some(f => `field:${f.id}` === sort.key) ? DEFAULT_SORT : sort;
+  // A remembered sort on Votes falls back too while the board's Voting is off (the column is hidden).
+  const voting = data.board.voting === true;
+  const activeSort: Sort =
+    (sort.key.startsWith('field:') && fields && !fields.some(f => `field:${f.id}` === sort.key)) || (sort.key === 'votes' && !voting) ? DEFAULT_SORT : sort;
   const {rows: unsorted, capped} = useMemo(() => tableRows(data.lanes, match), [data.lanes, match]);
   const rows = useMemo(() => {
     const byId = new Map((fields ?? []).map(f => [f.id, f]));
@@ -413,6 +416,10 @@ export function TableView({
       cell: ({card}) => (card.checklistTotal > 0 ? <span aria-label={t('views.table.checklistValue', {done: card.checklistDone, total: card.checklistTotal})}>{`${card.checklistDone}/${card.checklistTotal}`}</span> : null),
     },
     {key: 'comments', header: head('comments', t('views.table.comments')), width: 'shrink', align: 'end', hideOnMobile: true, cell: ({card}) => (card.commentCount > 0 ? card.commentCount : null)},
+    // Voting (docs/product/features/card-voting.md): only while the board's setting is on.
+    ...(voting
+      ? [{key: 'votes', header: head('votes', t('cd.votes')), width: 'shrink' as const, align: 'end' as const, hideOnMobile: true, cell: ({card}: Row) => (card.voteCount ? <span title={t('cd.voteCount', {count: card.voteCount})}>{card.voteCount}</span> : null)}]
+      : []),
     ...fieldColumns,
   ];
 

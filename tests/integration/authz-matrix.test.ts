@@ -144,6 +144,9 @@ const TABLE: Row[] = [
   // ---- card-detail.ts: following a card is personal, reading it is enough (viewers may) ----
   row('PUT /cards/:id/watch', 'resource', {path: r => `/cards/${r.card}/watch`, body: () => ({}), priv: true}),
   row('DELETE /cards/:id/watch', 'resource', {path: r => `/cards/${r.card}/watch`, priv: true}),
+  // card-votes.ts: write access to the card (member and up); the board's Voting is off in the fixtures, so the allowed
+  // roles answer 409 voting_off, after the access checks (no access 404, a viewer 403).
+  row('PUT /cards/:id/vote', 'resource', {path: r => `/cards/${r.card}/vote`, body: () => ({voted: true}), min: 'member', priv: true}),
   // ---- card-move-board.ts: to another board of the same workspace (the target needs write too) ----
   row('POST /cards/:id/move-to-board', 'resource', {path: r => `/cards/${r.card}/move-to-board`, body: r => ({boardId: Number(r.board), laneId: Number(r.lane2)}), min: 'member', priv: true}),
   row('POST /cards/:id/copy-to-board', 'resource', {path: r => `/cards/${r.card}/copy-to-board`, body: r => ({boardId: Number(r.board), laneId: Number(r.lane2)}), min: 'member', priv: true}),

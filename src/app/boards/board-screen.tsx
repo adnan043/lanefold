@@ -18,6 +18,7 @@ import {useBoardActions} from './actions';
 import {backgroundStyle} from './background';
 import {BoardCanvas} from './canvas';
 import {AgingProvider} from './aging-context';
+import {VotingProvider} from './voting-context';
 import {BoardName} from './board-name';
 import {BoardSkeleton, FailureBar} from './polish';
 import polishCss from './polish.css?url';
@@ -458,6 +459,7 @@ export function BoardScreen() {
       <RegionBoundary region="board" key={grouped ? `${view}-rows` : view}>
       {/* Card aging: the board's setting, its last list (never ages) and the time, for every card below. */}
       <AgingProvider enabled={board.cardAging === true} lastLaneId={data.lanes.filter(l => l.id > 0).at(-1)?.id ?? null} rev={board.rev}>
+      <VotingProvider enabled={board.voting === true}>
       <Suspense fallback={<LoadingBlock rows={6} />}>
       {view === 'table' ? (
         <TableView data={data} match={matchFn} userId={meId} actions={actions} onOpenCard={handlers.onEditCard} onUndoable={showUndo} onClearFilter={clearFilter} />
@@ -489,6 +491,7 @@ export function BoardScreen() {
         />
       )}
       </Suspense>
+      </VotingProvider>
       </AgingProvider>
       </RegionBoundary>
       <FailureBar failure={actions.failure} onDone={actions.clearFailure} />

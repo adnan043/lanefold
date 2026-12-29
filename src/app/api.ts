@@ -141,6 +141,10 @@ export type CardT = {
   coverFull?: boolean;
   /** When the card came into its list (ISO): card aging counts from it (boards/card-aging.ts). */
   laneEnteredAt?: string;
+  /** Votes on the card (docs/product/features/card-voting.md); shown only while the board's Voting is on. */
+  voteCount?: number;
+  /** A face extra (board answer, lane pages, deltas): the viewer voted on this card. */
+  votedByMe?: boolean;
 };
 export type LaneT = {
   id: number;
@@ -176,6 +180,8 @@ export type BoardT = {
   cardNumbers?: boolean;
   /** Card aging: cards that sit in one list fade on the board (a board setting, off by default). */
   cardAging?: boolean;
+  /** Voting on cards (a board setting, off by default): docs/product/features/card-voting.md. */
+  voting?: boolean;
   archived: boolean;
   rev: string;
   starred: boolean;
@@ -189,7 +195,7 @@ export type BoardT = {
 };
 export type BoardData = {board: BoardT; lanes: LaneT[]};
 /** The board fields a delta carries (name, visibility, background, and the caller's own role). */
-export type BoardDelta = Pick<BoardT, 'name' | 'visibility' | 'bgKind' | 'bgColor1' | 'bgColor2' | 'bgAngle' | 'bgPattern' | 'bgImage' | 'cardNumbers' | 'cardAging' | 'role' | 'canWrite' | 'canAdmin'>;
+export type BoardDelta = Pick<BoardT, 'name' | 'visibility' | 'bgKind' | 'bgColor1' | 'bgColor2' | 'bgAngle' | 'bgPattern' | 'bgImage' | 'cardNumbers' | 'cardAging' | 'voting' | 'role' | 'canWrite' | 'canAdmin'>;
 /** `removed`: ids of cards that left this board for another one in the range (they are not in `cards`). */
 export type Delta = {rev: string; archived: boolean; truncated: boolean; board?: BoardDelta; lanes: Omit<LaneT, 'cards' | 'loaded' | 'hasMore'>[]; cards: CardT[]; removed?: number[]};
 

@@ -18,7 +18,7 @@ export const TABLE_MAX_CARDS = 1000;
 
 export type Row = {card: CardT; laneId: number; laneName: string; laneIndex: number};
 export type SortDir = 'asc' | 'desc';
-export const SORT_KEYS = ['number', 'title', 'lane', 'due', 'start', 'labels', 'members', 'priority', 'checklist', 'comments'] as const;
+export const SORT_KEYS = ['number', 'title', 'lane', 'due', 'start', 'labels', 'members', 'priority', 'checklist', 'comments', 'votes'] as const;
 /** A column of the card, or a custom field's column (`field:<id>`). */
 export type SortKey = (typeof SORT_KEYS)[number] | `field:${number}`;
 export type Sort = {key: SortKey; dir: SortDir};
@@ -138,6 +138,8 @@ export function sortRows(rows: Row[], sort: Sort, locale = 'en', fieldValue?: (c
         return c.checklistTotal > 0 ? c.checklistDone / c.checklistTotal : undefined;
       case 'comments':
         return c.commentCount;
+      case 'votes':
+        return c.voteCount ?? 0;
       default:
         return fieldId !== null && fieldValue ? fieldValue(c.id, fieldId) : undefined;
     }

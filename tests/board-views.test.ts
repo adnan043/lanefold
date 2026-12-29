@@ -153,6 +153,14 @@ describe('table sort', () => {
     expect(ids(sortRows(rows, {key: 'comments', dir: 'desc'}))).toEqual([3, 1, 2, 4]);
   });
 
+  // Voting (docs/product/features/card-voting.md): most voted first when descending; a card with no count reads as 0.
+  it('sorts by votes, and a stored votes sort is kept', () => {
+    const voted = [row(card(1, {voteCount: 2})), row(card(2)), row(card(3, {voteCount: 5}), 1), row(card(4, {voteCount: 0}), 1)];
+    expect(ids(sortRows(voted, {key: 'votes', dir: 'desc'}))).toEqual([3, 1, 2, 4]);
+    expect(ids(sortRows(voted, {key: 'votes', dir: 'asc'}))).toEqual([2, 4, 1, 3]);
+    expect(parseSort('votes:desc')).toEqual({key: 'votes', dir: 'desc'});
+  });
+
   it('sorts a custom field through its value (no value last), dropdowns in option order', () => {
     const field = {type: 'dropdown', options: [{id: 7}, {id: 8}]};
     const value: Record<number, number> = {1: 8, 3: 7};

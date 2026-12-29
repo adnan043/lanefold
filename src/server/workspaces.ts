@@ -127,6 +127,8 @@ export type BoardAccess = {
   /** The board shows card numbers (#n) on card faces. */
   cardNumbers: boolean;
   cardAging: boolean;
+  /** Voting on cards (docs/product/features/card-voting.md). */
+  voting: boolean;
 };
 
 /**
@@ -193,6 +195,7 @@ export async function boardAccess(
       bgFileId: true,
       cardNumbers: true,
       cardAging: true,
+      voting: true,
       memberInvites: true,
       selfJoin: true,
       boardMembers: { where: { userId }, select: { role: true }, take: 1 },
@@ -254,5 +257,6 @@ export async function boardAccess(
     bgFileId: board.bgFileId,
     cardNumbers: board.cardNumbers,
     cardAging: board.cardAging,
+    voting: board.voting,
   };
 }

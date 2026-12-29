@@ -509,6 +509,11 @@
   color: var(--card-danger);
   font-weight: 500;
 }
+/* Voting: the vote badge of a card I voted on reads in the card's full text colour (docs/product/features/card-voting.md). */
+.app-shell .lf-card .lf-meta[data-voted] {
+  color: var(--card-ink);
+  font-weight: 600;
+}
 .app-shell .lf-card .menu-trigger {
   color: var(--card-muted);
 }
