@@ -17,7 +17,7 @@ export {FLOW_WINDOWS, HISTOGRAM_EDGES, type FlowMetrics};
  *    activity_board_flow_idx), never the board's whole history.
  *  - Created: `cards.created_at`. Completed: `cards.completed_at` (the card's tick; its latest completion).
  *  - Open in a list on a day = created, not archived, not completed, in that (open) list at the END of that day, in the
- *    viewer's time zone. Cards completed in the window form a separate "Done" band that only grows (completed since
+ *    viewer's time zone. Cards completed in the window form a separate "Completed" band that only grows (completed since
  *    the window began, archived or not).
  *  - Lead time = created → completed. Cycle time = first move out of the board's first list → completed. A card created
  *    straight into a later list starts at its creation; a card completed without ever leaving the first list has no
@@ -99,11 +99,11 @@ export function windowDays(today: string, window: number): string[] {
 
 /* ------------------------------------------------------------------ math */
 
-/** One change of a day's count: `lane` null = the Done band. Day 0 = the window's first day. */
+/** One change of a day's count: `lane` null = the Completed band. Day 0 = the window's first day. */
 export type DeltaRow = {day: number; lane: number | null; delta: number};
 
 /**
- * Pure: running totals of the per-day changes, per list in `laneIds` order, plus the Done band. A change on a day counts
+ * Pure: running totals of the per-day changes, per list in `laneIds` order, plus the Completed band. A change on a day counts
  * at the end of that day; rows for an unknown list or outside the window are ignored; a count never goes below 0.
  */
 export function cumulativeFlow(days: number, laneIds: number[], rows: DeltaRow[]): {series: FlowSeries[]; done: number[]} {
@@ -266,7 +266,7 @@ export function flowDeltasSql({workspaceId, boardId, ...q}: FlowInput): Prisma.S
         UNION ALL
         SELECT ${dayIndex(Prisma.sql`d.t`)}, d.prev, -1 FROM d WHERE d.prev IS NOT NULL AND d.lane IS DISTINCT FROM d.prev
         UNION ALL
-        -- The Done band: cards of this board completed inside the window, on their completion day.
+        -- The Completed band: cards of this board completed inside the window, on their completion day.
         SELECT ${dayIndex(Prisma.sql`c.completed_at`)}, NULL::int, 1 FROM cards c
         WHERE c.workspace_id = ${workspaceId}::int AND c.board_id = ${boardId}::int
           AND c.completed_at >= ${startAt} AND c.completed_at < ${endAt}

@@ -22,7 +22,7 @@ export type FlowMetrics = {
   tz: string;
   days: string[];
   lanes: {id: number; name: string; color: string | null}[];
-  /** One series per list, in board order (counts per day); `done` the Done band. */
+  /** One series per list, in board order (counts per day); `done` the Completed band. */
   cfd: {series: FlowSeries[]; done: number[]};
   lead: TimeSummary;
   cycle: TimeSummary & {skipped: number};

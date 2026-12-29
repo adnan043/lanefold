@@ -9,7 +9,7 @@ Dashboard view, for boards in Pro and Team workspaces (D6). No agile layer (D2):
 | --- | --- | --- |
 | 0 | Is the history complete? | Checked every way a card changes list or is archived (below). Bulk move, archive and restore and the list's "Move all cards" and "Archive all cards" wrote one summary row and no row per card: fixed. |
 | 1 | Where | A "Flow" section below the Dashboard's panels (one panel, full width). Free workspaces see a short locked state with "See plans" for owners and admins (the server computes nothing). |
-| 2 | Cumulative flow | Open cards in each list at the end of each day, 14, 30 or 90 days (default 30). Stacked bands in board order: the first list on top, then the next, and a **Done band at the bottom**. Done = cards of this board completed since the window began (archived or not), so it only grows. Only the board's open lists are shown. |
+| 2 | Cumulative flow | Open cards in each list at the end of each day, 14, 30 or 90 days (default 30). Stacked bands in board order: the first list on top, then the next, and a **Completed band at the bottom** (green). Completed = cards of this board completed since the window began (archived or not), so it only grows. Named "Completed", not "Done", because many boards have a list called Done. Only the board's open lists are shown. |
 | 3 | Cycle and lead time | For cards completed in the window. Lead = created → completed. Cycle = first move out of the board's first list → completed; a card created straight into a later list starts at its creation; a card completed without ever leaving the first list has **no cycle time** and is counted apart ("Not counted: 3 …"). Median, 85th percentile and count, in days with one decimal, and a histogram (0–1, 1–2, 2–4, 4–7, 7–14, 14–30, 30+ days). |
 | 4 | How it is computed | On read from the activity history, no snapshot table and no job. Only the rows inside the window are read (a partial index); a card's list before its first move in the window is that move's `from`. Two aggregate statements and the list read, side by side: one round trip. Cached 10 minutes in the Site Cache. |
 | 5 | Route | `GET /boards/:id/metrics?window=&today=&tz=`. Read access to the board, else 404. Free → 403 `plan_feature` (the existing plan-gate code). No new write route. |
@@ -60,7 +60,7 @@ current list for that time, and an archive without a row counts at `cards.archiv
   since the window began; the cards that can be open in it (on the board, not archived or completed before it, plus
   cards that left in it); for each card the moments its state changes (window start, creation, each row, completion),
   its list and archived state at each (window functions, no join back), then +1 / −1 per list and day when that changes,
-  plus completions per day for the Done band. The server only adds the running totals (`cumulativeFlow`).
+  plus completions per day for the Completed band. The server only adds the running totals (`cumulativeFlow`).
 - **Times, one statement** (`flowTimesSql`): the board's cards completed in the window, newest first, at most 2,000
   (`capped`); for each, its moves on this board up to completion by the index `activity (workspace_id, card_id, id DESC)`.
   Median and 85th percentile are linear between ranks (`percentile`, like `percentile_cont`).
@@ -76,8 +76,11 @@ current list for that time, and an archive without a row counts at `cards.archiv
 ## Screen (`src/app/boards/views/flow.tsx`, `flow.css`, `flow-logic.ts`)
 
 - Heading "Flow" and a 14 / 30 / 90 days switch (`SegmentedControl`).
-- Cumulative flow: an SVG of stacked bands (geometry in `d` attributes, colours from tokens; a list's own colour through
-  the CSSOM), the largest total and three dates as axis labels, a legend with today's number per list, and "Show
+- Cumulative flow: an SVG of stacked bands (geometry in `d` attributes; a list's own colour through the CSSOM). A list
+  without a colour gets a distinct hue in board order (blue, orange, magenta, teal, olive, red, violet, sky; then again),
+  derived from the theme's accent with relative colours (`oklch(from var(--accent) l c <hue>)`), so it keeps the theme's
+  lightness in light and dark; green is kept for Completed. Browsers without relative colours get shades of the accent.
+  It shows the largest total and three dates as axis labels, a legend with today's number per list, and "Show
   numbers": a table of every day. The SVG's label also says today's numbers.
 - Cycle time and lead time side by side: median, 85th percentile, cards, and the kit's `BarChart` histogram (its numbers
   are also in a hidden table).

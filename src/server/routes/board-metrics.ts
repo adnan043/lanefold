@@ -14,7 +14,7 @@ import {boardFor, refused} from './boards';
  *
  *   GET /boards/:id/metrics?window=14|30|90&today=YYYY-MM-DD&tz=<IANA zone>
  *
- * Answer: FlowMetrics (src/server/flow-metrics.ts): the cumulative flow per list and day, the Done band, and the lead
+ * Answer: FlowMetrics (src/server/flow-metrics.ts): the cumulative flow per list and day, the Completed band, and the lead
  * and cycle times (median, 85th percentile, count, histogram) of the cards completed in the window.
  *
  * Rules (server side):

@@ -65,7 +65,7 @@ describe('day helpers', () => {
 });
 
 describe('cumulativeFlow', () => {
-  it('runs the per-day changes into counts per list, in the order given, plus the Done band', () => {
+  it('runs the per-day changes into counts per list, in the order given, plus the Completed band', () => {
     const out = cumulativeFlow(5, [10, 20], [
       {day: 0, lane: 10, delta: 3},
       {day: 2, lane: 10, delta: -1},
