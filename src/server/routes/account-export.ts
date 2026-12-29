@@ -361,7 +361,7 @@ export const accountExportRoutes = new Hono()
       return c.json(problem('rate_limited', 'You can download your data once an hour. Try again later.'), 429);
     }
 
-    const [user, profile, devices, ...pages] = await Promise.all([
+    const [user, profile, devices, calendarFeed, ...pages] = await Promise.all([
       db.user.findUnique({
         where: {id: me},
         select: {id: true, name: true, email: true, status: true, emailVerifiedAt: true, lastLoginAt: true, totpEnabledAt: true, createdAt: true, updatedAt: true},
@@ -375,6 +375,9 @@ export const accountExportRoutes = new Hono()
         },
       }),
       readDevices(db, me),
+      // On or off and when it was made: never the link's hash (the link itself is never stored). A link made before the
+      // account's latest security event is ended (calendar-feed.ts): off.
+      db.calendarFeed.findUnique({where: {userId: me}, select: {createdAt: true, lastUsedAt: true, sessionVersion: true, user: {select: {sessionVersion: true}}}}),
       ...LIST_NAMES.map(name => readPage(db, me, name, null)),
     ]);
     if (!user) return c.json(problem('not_found', 'No such account.'), 404);
@@ -386,6 +389,9 @@ export const accountExportRoutes = new Hono()
       account: {...user, twoStepOn: user.totpEnabledAt !== null, totpEnabledAt: undefined},
       preferences: profile,
       devices,
+      calendarFeed: (feed => ({on: feed !== null, createdAt: feed?.createdAt ?? null, lastUsedAt: feed?.lastUsedAt ?? null}))(
+        calendarFeed && calendarFeed.sessionVersion === calendarFeed.user.sessionVersion ? calendarFeed : null,
+      ),
     };
     LIST_NAMES.forEach((name, i) => (body[name] = pages[i]));
 

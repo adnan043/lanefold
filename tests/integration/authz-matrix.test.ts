@@ -380,6 +380,11 @@ const TABLE: Row[] = [
   row('PATCH /notification-email', 'self', {path: () => '/notification-email', body: () => ({mode: 'off'})}),
   row('GET /morning-digest', 'self'),
   row('PATCH /morning-digest', 'self', {path: () => '/morning-digest', body: () => ({hour: null})}),
+  // ---- calendar-feed.ts: the person's own calendar link (no id anywhere: the viewer's row only); the feed is public by token ----
+  row('GET /calendar-feed', 'self'),
+  row('POST /calendar-feed', 'self', {path: () => '/calendar-feed', body: () => ({})}),
+  row('DELETE /calendar-feed', 'self', {path: () => '/calendar-feed'}),
+  row('GET /calendar/:file', 'public', {path: () => `/calendar/${'A'.repeat(43)}.ics`, note: 'the hashed feed token is the capability; unknown token answers 404'}),
   // ---- audit fixes 2026-11-30 --------------------------------------------------------------
   row('GET /account/export', 'self'),
   row('GET /account/export/more', 'self', {path: () => '/account/export/more?list=comments&before=2147483647', note: 'PRIV-1: the next page of one of your own lists'}),
