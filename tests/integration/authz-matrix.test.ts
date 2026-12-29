@@ -123,6 +123,7 @@ const TABLE: Row[] = [
   row('PATCH /boards/:id', 'resource', {path: r => `/boards/${r.board}`, body: () => ({name: 'x'}), min: 'member', priv: true}),
   row('PUT /boards/:id/star', 'resource', {path: r => `/boards/${r.board}/star`, body: () => ({}), priv: true}),
   row('DELETE /boards/:id/star', 'resource', {path: r => `/boards/${r.board}/star`, priv: true}),
+  row('PUT /boards/:id/watch', 'resource', {path: r => `/boards/${r.board}/watch`, body: () => ({watching: true}), priv: true}),
   row('GET /boards/:id/rev', 'resource', {path: r => `/boards/${r.board}/rev`, priv: true}),
   row('GET /boards/:id/changes', 'resource', {path: r => `/boards/${r.board}/changes?since=0`, priv: true}),
   row('POST /boards/:id/lanes', 'resource', {path: r => `/boards/${r.board}/lanes`, body: () => ({name: 'x'}), min: 'member', priv: true}),

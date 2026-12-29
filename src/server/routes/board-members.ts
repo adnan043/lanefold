@@ -668,8 +668,8 @@ export const boardMemberRoutes = new Hono()
   });
 
 /**
- * The person can no longer open this board: take them off its cards, checklist items, followed cards and
- * notifications. ONE statement (data-modifying CTEs), each part limited to this board's rows of ONE
+ * The person can no longer open this board: take them off its cards, checklist items, followed cards, the board's
+ * watch and notifications. ONE statement (data-modifying CTEs), each part limited to this board's rows of ONE
  * person through an index on user_id / assignee_id; every value bound.
  */
 async function dropBoardTraces(tx: Prisma.TransactionClient, boardId: number, workspaceId: number, userId: number) {
@@ -680,6 +680,8 @@ async function dropBoardTraces(tx: Prisma.TransactionClient, boardId: number, wo
         AND cm.card_id IN (SELECT id FROM board_cards)),
     followed AS (
       DELETE FROM card_watchers w WHERE w.user_id = ${userId} AND w.card_id IN (SELECT id FROM board_cards)),
+    watched AS (
+      DELETE FROM board_watchers bw WHERE bw.board_id = ${boardId} AND bw.user_id = ${userId} AND bw.workspace_id = ${workspaceId}),
     items AS (
       UPDATE checklist_items ci SET assignee_id = NULL
       FROM checklists cl

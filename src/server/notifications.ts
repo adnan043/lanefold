@@ -10,7 +10,7 @@ import {noteNotified} from './live';
  *     MAP-2). Whether the person may see the card is the caller's check (`eligible`, `watchersToTell`).
  * Rows carry ids only; names are looked up when the list is read.
  */
-export const NOTIFICATION_KINDS = ['assigned', 'mentioned', 'due_soon', 'comment', 'card_moved', 'card_due', 'card_done', 'card_member', 'board_member', 'access_request', 'access_granted'] as const;
+export const NOTIFICATION_KINDS = ['assigned', 'mentioned', 'due_soon', 'comment', 'card_moved', 'card_due', 'card_done', 'card_member', 'card_created', 'board_member', 'access_request', 'access_granted'] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
 export type NotifyInput = {

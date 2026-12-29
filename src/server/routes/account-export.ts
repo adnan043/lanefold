@@ -203,6 +203,15 @@ export const EXPORT_LISTS = {
         orderBy: {boardId: 'desc'}, take,
       }),
   },
+  boardWatches: {
+    limit: LIMIT, parse: intCursor, cursor: by('boardId'),
+    read: (db, me, before, take) =>
+      db.boardWatcher.findMany({
+        where: {userId: me, ...(before !== null ? {boardId: {lt: before as number}} : {})},
+        select: {boardId: true, workspaceId: true, createdAt: true},
+        orderBy: {boardId: 'desc'}, take,
+      }),
+  },
   cardTemplates: {
     limit: LIMIT, parse: intCursor, cursor: by('id'),
     read: (db, me, before, take) =>

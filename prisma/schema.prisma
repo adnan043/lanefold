@@ -92,6 +92,7 @@ model User {
   boardAccessRequests    BoardAccessRequest[] @relation("BoardAccessRequester")
   boardAccessDecisions   BoardAccessRequest[] @relation("BoardAccessDecider")
   boardStars             BoardStar[]
+  boardWatches           BoardWatcher[]
   lanePrefs              LanePref[]
   cardsCreated           Card[]
   cardMemberships        CardMember[]
@@ -700,6 +701,7 @@ model Board {
   flows           Flow[]
   boardMembers    BoardMember[]
   boardStars      BoardStar[]
+  watchers        BoardWatcher[]
   invites         WorkspaceInvite[]
   removals        BoardRemoval[]
   cardExits       CardBoardExit[]
@@ -835,6 +837,23 @@ model BoardStar {
   @@id([userId, boardId])
   @@index([boardId])
   @@map("board_stars")
+}
+
+/// Board watch (docs/product/features/board-watch.md): this person hears about every card on the board, as a card
+/// watcher does. Their own flag; the fan-out (card-watch.ts `watchersToTell`) re-checks their access every time.
+/// The key (board_id, user_id) serves the fan-out by board; (user_id, workspace_id) the cleanup when someone leaves.
+model BoardWatcher {
+  boardId     Int      @map("board_id")
+  userId      Int      @map("user_id")
+  workspaceId Int      @map("workspace_id")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([boardId, userId])
+  @@index([userId, workspaceId])
+  @@map("board_watchers")
 }
 
 model Lane {
@@ -1241,7 +1260,7 @@ model Notification {
   id          BigInt    @id @default(autoincrement())
   userId      Int       @map("user_id")
   workspaceId Int       @map("workspace_id")
-  /// `assigned`, `mentioned`, `due_soon`, `comment`, `digest` (the morning digest, inserted by its job only), and for followed cards `card_moved`, `card_due`, `card_done`, `card_member`; `grace_started` / `grace_ending` (a workspace's owners and admins, grace-notices.ts).
+  /// `assigned`, `mentioned`, `due_soon`, `comment`, `digest` (the morning digest, inserted by its job only), and for followed cards `card_moved`, `card_due`, `card_done`, `card_member` (plus `card_created` for a watched board); `grace_started` / `grace_ending` (a workspace's owners and admins, grace-notices.ts).
   kind        String    @db.VarChar(20)
   actorId     Int?      @map("actor_id")
   boardId     Int?      @map("board_id")
