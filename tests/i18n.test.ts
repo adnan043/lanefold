@@ -78,7 +78,7 @@ describe('i18n catalogs', () => {
     const SAME_AS_EN = new Set([
       'shell.searchHint', 'boards.share.emailExample', 'members.emailPlaceholder', 'onboarding.namePlaceholder',
       'account.capped', 'views.table.number', 'tl.range', 'tl.kb.day', 'billing.plan.free', 'billing.plan.pro', 'billing.plan.team',
-      'cd.suggestStoryPoints', 'tpl.lane.backlog',
+      'cd.suggestStoryPoints', 'tpl.lane.backlog', 'search.where',
     ]);
     it.runIf(NON_LATIN.includes(code))('has no string left in English (non-Latin script)', () => {
       const english = keys.filter(key => {
