@@ -530,7 +530,7 @@
   "search.op.label": "Cartes avec une étiquette, par son nom",
   "search.op.member": "Cartes attribuées à une personne, par son nom ; me, c’est vous",
   "search.op.priority": "Priorité : urgent, high, medium, low ou none",
-  "search.op.due": "Échéance : overdue, today, week, month ou none",
+  "search.op.due": "Échéance : overdue, today, week (d’aujourd’hui à 7 jours plus tard), month (d’aujourd’hui à 28 jours plus tard) ou none",
   "search.op.is": "Cartes ouvertes, terminées ou archivées",
   "search.op.has": "Cartes avec pièces jointes, une checklist, une couverture, une description ou une échéance",
   "search.filters": "Filtres de recherche",

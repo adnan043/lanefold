@@ -522,7 +522,7 @@
   "search.op.label": "带有某个标签的卡片，按标签名称",
   "search.op.member": "分配给某人的卡片，按姓名；me 表示你自己",
   "search.op.priority": "优先级：urgent、high、medium、low 或 none",
-  "search.op.due": "截止：overdue、today、week、month 或 none",
+  "search.op.due": "截止：overdue、today、week（今天起至 7 天后）、month（今天起至 28 天后）或 none",
   "search.op.is": "未完成、已完成或已归档的卡片",
   "search.op.has": "有附件、清单、封面、描述或截止日期的卡片",
   "search.filters": "搜索筛选",

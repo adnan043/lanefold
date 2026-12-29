@@ -522,7 +522,7 @@
   "search.op.label": "ラベルが付いたカード（ラベル名で指定）",
   "search.op.member": "担当者が割り当てられたカード（名前で指定）。me はあなたです",
   "search.op.priority": "優先度: urgent、high、medium、low、none",
-  "search.op.due": "期限: overdue、today、week、month、none",
+  "search.op.due": "期限: overdue、today、week（今日から 7 日後まで）、month（今日から 28 日後まで）、none",
   "search.op.is": "未完了・完了・アーカイブ済みのカード",
   "search.op.has": "添付ファイル、チェックリスト、カバー、説明、期限のいずれかがあるカード",
   "search.filters": "検索フィルター",

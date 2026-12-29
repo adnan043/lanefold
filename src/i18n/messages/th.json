@@ -522,7 +522,7 @@
   "search.op.label": "การ์ดที่มีป้ายกำกับ ตามชื่อป้าย",
   "search.op.member": "การ์ดที่มอบหมายให้บุคคล ตามชื่อ; me คือคุณ",
   "search.op.priority": "ความสำคัญ: urgent, high, medium, low หรือ none",
-  "search.op.due": "กำหนดส่ง: overdue, today, week, month หรือ none",
+  "search.op.due": "กำหนดส่ง: overdue, today, week (วันนี้ถึงอีก 7 วัน), month (วันนี้ถึงอีก 28 วัน) หรือ none",
   "search.op.is": "การ์ดที่ยังเปิดอยู่ เสร็จแล้ว หรือเก็บถาวร",
   "search.op.has": "การ์ดที่มีไฟล์แนบ เช็กลิสต์ หน้าปก คำอธิบาย หรือวันกำหนดส่ง",
   "search.filters": "ตัวกรองการค้นหา",

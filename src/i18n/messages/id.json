@@ -522,7 +522,7 @@
   "search.op.label": "Kartu dengan sebuah label, menurut namanya",
   "search.op.member": "Kartu yang ditugaskan ke seseorang, menurut nama; me adalah Anda",
   "search.op.priority": "Prioritas: urgent, high, medium, low, atau none",
-  "search.op.due": "Tenggat: overdue, today, week, month, atau none",
+  "search.op.due": "Tenggat: overdue, today, week (hari ini sampai 7 hari ke depan), month (hari ini sampai 28 hari ke depan), atau none",
   "search.op.is": "Kartu terbuka, selesai, atau diarsipkan",
   "search.op.has": "Kartu dengan lampiran, checklist, sampul, deskripsi, atau tenggat",
   "search.filters": "Filter pencarian",

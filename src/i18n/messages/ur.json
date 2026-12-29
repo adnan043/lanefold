@@ -526,7 +526,7 @@
   "search.op.label": "کسی لیبل والے کارڈ، اس کے نام سے",
   "search.op.member": "کسی شخص کو سونپے گئے کارڈ، نام سے؛ me یعنی آپ",
   "search.op.priority": "ترجیح: urgent، high، medium، low یا none",
-  "search.op.due": "مقررہ تاریخ: overdue، today، week، month یا none",
+  "search.op.due": "مقررہ تاریخ: overdue، today، week (آج سے 7 دن آگے تک)، month (آج سے 28 دن آگے تک) یا none",
   "search.op.is": "کھلے، مکمل یا آرکائیو شدہ کارڈ",
   "search.op.has": "منسلکات، چیک لسٹ، کور، تفصیل یا مقررہ تاریخ والے کارڈ",
   "search.filters": "تلاش کے فلٹرز",

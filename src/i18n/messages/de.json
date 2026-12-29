@@ -526,7 +526,7 @@
   "search.op.label": "Karten mit einem Label, nach dessen Namen",
   "search.op.member": "Karten, die einer Person zugewiesen sind, nach Namen; me bist du",
   "search.op.priority": "Priorität: urgent, high, medium, low oder none",
-  "search.op.due": "Fällig: overdue, today, week, month oder none",
+  "search.op.due": "Fällig: overdue, today, week (heute bis 7 Tage voraus), month (heute bis 28 Tage voraus) oder none",
   "search.op.is": "Offene, erledigte oder archivierte Karten",
   "search.op.has": "Karten mit Anhängen, einer Checkliste, einem Cover, einer Beschreibung oder einem Fälligkeitsdatum",
   "search.filters": "Suchfilter",

@@ -178,9 +178,11 @@ export const searchRoutes = new Hono()
       today = day;
     }
     const firstPage = cursor === null;
-    // `#42` or `42` (the whole query, no operators): the cards numbered 42 on each board, shown first. A one-digit
-    // number is not a text search: only the numbered probe runs for it.
-    const wanted = firstPage && parsed.operators.length === 0 ? parseCardNumber(parsed.text) : null;
+    // `#42` or `42` (the whole query, no operators): the cards numbered 42 on each board, shown first on page 1 and
+    // left out of the text hits on EVERY page (so one never comes back on page 2). A one-digit number is not a text
+    // search: only the numbered probe runs for it.
+    const cardNumber = parsed.operators.length === 0 ? parseCardNumber(parsed.text) : null;
+    const wanted = firstPage ? cardNumber : null;
     const blank = isBlankQuery(parsed);
     if (blank && wanted === null) return c.json({cards: [], boards: [], people: [], nextBefore: null});
     if (await searchLimited(db, userId)) {
@@ -199,6 +201,7 @@ export const searchRoutes = new Hono()
       AND (${seesAll}::boolean OR b.visibility <> 'private' OR b.inbox_of = ${userId}
            OR EXISTS (SELECT 1 FROM board_members bm WHERE bm.board_id = b.id AND bm.user_id = ${userId}))`;
     const conds = [access, ...searchConditions(parsed, {workspaceId, userId, today})];
+    if (cardNumber !== null) conds.push(Prisma.sql`c.number IS DISTINCT FROM ${cardNumber}::int`);
     const after = afterCursor(cursor);
     if (after) conds.push(after);
     const match = matchSql(parsed);
@@ -267,8 +270,8 @@ export const searchRoutes = new Hono()
             ORDER BY b.id DESC
             LIMIT ${SEARCH_SIDE}`,
     ]);
-    // The numbered hits come first, then the text hits without them. The cursor comes from the LAST text hit read for
-    // this page, so the next page starts right after it whatever the numbered ones were.
+    // The numbered hits come first, then the text hits (which never hold card #N, see above; the id check is a safety
+    // net). The cursor comes from the LAST text hit read for this page.
     const seen = new Set(numbered.map(h => h.id));
     const more = cards.length > SEARCH_CARDS;
     const read = cards.slice(0, SEARCH_CARDS);

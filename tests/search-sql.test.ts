@@ -47,10 +47,18 @@ describe('search cursors', () => {
     const d = encodeCursor({order: 'due', due: '2027-01-05', id: 9});
     expect(decodeCursor(d, 'due')).toEqual({order: 'due', due: '2027-01-05', id: 9});
     expect(decodeCursor(encodeCursor({order: 'due', due: null, id: 9}), 'due')).toEqual({order: 'due', due: null, id: 9});
-    for (const junk of ['', '123', 'u1.0', 'd2027-02-30.4', 'dn.99999999999', "u1.1' OR 1=1", 'x1.1']) {
+    for (const junk of ['', '123', 'u1.0', 'd2027-02-30.4', 'dn.99999999999', "u1.1' OR 1=1", 'x1.1', 'u999999999999999.1', 'u253402300800000.1', 'd0000-01-01.1']) {
       expect(decodeCursor(junk, 'updated'), junk).toBeNull();
       expect(decodeCursor(junk, 'due'), junk).toBeNull();
     }
+  });
+
+  it('keeps cursors inside the dates Postgres takes (years 0001 to 9999)', () => {
+    expect(decodeCursor('u253402300799999.1', 'updated')).toEqual({order: 'updated', at: 253402300799999, id: 1});
+    expect(decodeCursor('u0.1', 'updated')).toEqual({order: 'updated', at: 0, id: 1});
+    expect(decodeCursor('d0001-01-01.1', 'due')).toEqual({order: 'due', due: '0001-01-01', id: 1});
+    expect(decodeCursor('d9999-12-31.1', 'due')).toEqual({order: 'due', due: '9999-12-31', id: 1});
+    expect(decodeCursor('d0000-12-31.1', 'due')).toBeNull();
   });
 
   it('the keyset condition is parameterised', () => {

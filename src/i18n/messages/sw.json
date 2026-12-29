@@ -526,7 +526,7 @@
   "search.op.label": "Kadi zenye lebo, kwa jina lake",
   "search.op.member": "Kadi alizopewa mtu, kwa jina; me ni wewe",
   "search.op.priority": "Kipaumbele: urgent, high, medium, low au none",
-  "search.op.due": "Tarehe ya mwisho: overdue, today, week, month au none",
+  "search.op.due": "Tarehe ya mwisho: overdue, today, week (leo hadi siku 7 mbele), month (leo hadi siku 28 mbele) au none",
   "search.op.is": "Kadi zilizo wazi, zilizokamilika au zilizohifadhiwa",
   "search.op.has": "Kadi zenye viambatisho, orodha ya ukaguzi, jalada, maelezo au tarehe ya mwisho",
   "search.filters": "Vichujio vya utafutaji",

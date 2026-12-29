@@ -78,6 +78,7 @@ function operatorSql(op: SearchOperator, ctx: SearchContext): Prisma.Sql {
           return Prisma.sql`(c.completed_at IS NULL AND c.due_date IS NOT NULL AND COALESCE(c.due_at < now(), c.due_date < ${today}::date))`;
         case 'today':
           return Prisma.sql`COALESCE(c.due_date = ${today}::date, false)`;
+        // Today through 7 / 28 days ahead, both ends included (My Day's "Next 7 days" window).
         case 'week':
           return Prisma.sql`COALESCE(c.due_date BETWEEN ${today}::date AND ${today}::date + 7, false)`;
         case 'month':
@@ -104,6 +105,9 @@ export function searchConditions(parsed: ParsedQuery, ctx: SearchContext): Prism
 
 export type SearchCursor = {order: 'updated'; at: number; id: number} | {order: 'due'; due: string | null; id: number};
 
+/** 9999-12-31T23:59:59.999Z: the last moment a cursor may name. */
+export const MAX_CURSOR_MS = 253_402_300_799_999;
+
 /** `u<ms>.<id>` (recently updated) or `d<YYYY-MM-DD|n>.<id>` (due date): opaque to the app. */
 export function encodeCursor(cursor: SearchCursor): string {
   return cursor.order === 'updated' ? `u${cursor.at}.${cursor.id}` : `d${cursor.due ?? 'n'}.${cursor.id}`;
@@ -117,11 +121,13 @@ export function decodeCursor(raw: string, order: SearchOrder): SearchCursor | nu
   if (!Number.isSafeInteger(id) || id < 1 || id > 2_147_483_647) return null;
   if (order === 'updated' && updated) {
     const at = Number(updated[1]);
-    return Number.isSafeInteger(at) && at <= 8.64e15 ? {order, at, id} : null;
+    // Postgres takes timestamps up to the end of year 9999; a made-up bigger one would fail the cast (a 500).
+    return Number.isSafeInteger(at) && at <= MAX_CURSOR_MS ? {order, at, id} : null;
   }
   if (order === 'due' && due) {
     const day = due[1] === 'n' ? null : due[1]!;
-    if (day !== null && new Date(`${day}T00:00:00.000Z`).toISOString().slice(0, 10) !== day) return null;
+    // A real calendar day in years 0001 to 9999 (Postgres refuses year 0000 as a date).
+    if (day !== null && (day < '0001-01-01' || new Date(`${day}T00:00:00.000Z`).toISOString().slice(0, 10) !== day)) return null;
     return {order, due: day, id};
   }
   return null;

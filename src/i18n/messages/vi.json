@@ -522,7 +522,7 @@
   "search.op.label": "Thẻ có một nhãn, theo tên nhãn",
   "search.op.member": "Thẻ được giao cho một người, theo tên; me là bạn",
   "search.op.priority": "Ưu tiên: urgent, high, medium, low hoặc none",
-  "search.op.due": "Hạn: overdue, today, week, month hoặc none",
+  "search.op.due": "Hạn: overdue, today, week (từ hôm nay đến 7 ngày tới), month (từ hôm nay đến 28 ngày tới) hoặc none",
   "search.op.is": "Thẻ đang mở, đã xong hoặc đã lưu trữ",
   "search.op.has": "Thẻ có tệp đính kèm, danh sách kiểm tra, ảnh bìa, mô tả hoặc ngày hạn",
   "search.filters": "Bộ lọc tìm kiếm",

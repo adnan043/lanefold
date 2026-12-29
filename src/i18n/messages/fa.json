@@ -526,7 +526,7 @@
   "search.op.label": "کارت‌های دارای یک برچسب، با نام آن",
   "search.op.member": "کارت‌های واگذارشده به یک نفر، با نام؛ me یعنی خودتان",
   "search.op.priority": "اولویت: urgent، high، medium، low یا none",
-  "search.op.due": "سررسید: overdue، today، week، month یا none",
+  "search.op.due": "سررسید: overdue، today، week (از امروز تا ۷ روز بعد)، month (از امروز تا ۲۸ روز بعد) یا none",
   "search.op.is": "کارت‌های باز، انجام‌شده یا بایگانی‌شده",
   "search.op.has": "کارت‌های دارای پیوست، چک‌لیست، جلد، توضیحات یا سررسید",
   "search.filters": "فیلترهای جستجو",

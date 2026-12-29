@@ -526,7 +526,7 @@
   "search.op.label": "किसी लेबल वाले कार्ड, उसके नाम से",
   "search.op.member": "किसी व्यक्ति को सौंपे गए कार्ड, नाम से; me यानी आप",
   "search.op.priority": "प्राथमिकता: urgent, high, medium, low या none",
-  "search.op.due": "नियत तारीख: overdue, today, week, month या none",
+  "search.op.due": "नियत तारीख: overdue, today, week (आज से 7 दिन आगे तक), month (आज से 28 दिन आगे तक) या none",
   "search.op.is": "खुले, पूरे या संग्रहीत कार्ड",
   "search.op.has": "अटैचमेंट, चेकलिस्ट, कवर, विवरण या नियत तारीख वाले कार्ड",
   "search.filters": "खोज फ़िल्टर",

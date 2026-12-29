@@ -526,7 +526,7 @@
   "search.op.label": "কোনো লেবেলযুক্ত কার্ড, লেবেলের নামে",
   "search.op.member": "কাউকে দেওয়া কার্ড, নাম দিয়ে; me মানে আপনি",
   "search.op.priority": "অগ্রাধিকার: urgent, high, medium, low বা none",
-  "search.op.due": "নির্ধারিত তারিখ: overdue, today, week, month বা none",
+  "search.op.due": "নির্ধারিত তারিখ: overdue, today, week (আজ থেকে ৭ দিন পর পর্যন্ত), month (আজ থেকে ২৮ দিন পর পর্যন্ত) বা none",
   "search.op.is": "খোলা, সম্পন্ন বা আর্কাইভ করা কার্ড",
   "search.op.has": "সংযুক্তি, চেকলিস্ট, কভার, বিবরণ বা নির্ধারিত তারিখ আছে এমন কার্ড",
   "search.filters": "খোঁজের ফিল্টার",

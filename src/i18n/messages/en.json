@@ -526,7 +526,7 @@
   "search.op.label": "Cards with a label, by its name",
   "search.op.member": "Cards assigned to a person, by name; me is you",
   "search.op.priority": "Priority: urgent, high, medium, low or none",
-  "search.op.due": "Due: overdue, today, week, month or none",
+  "search.op.due": "Due: overdue, today, week (today through 7 days ahead), month (today through 28 days ahead) or none",
   "search.op.is": "Open, done or archived cards",
   "search.op.has": "Cards with attachments, a checklist, a cover, a description or a due date",
   "search.filters": "Search filters",

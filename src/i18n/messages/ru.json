@@ -534,7 +534,7 @@
   "search.op.label": "Карточки с меткой, по её названию",
   "search.op.member": "Карточки, назначенные человеку, по имени; me — это вы",
   "search.op.priority": "Приоритет: urgent, high, medium, low или none",
-  "search.op.due": "Срок: overdue, today, week, month или none",
+  "search.op.due": "Срок: overdue, today, week (с сегодня до 7 дней вперёд), month (с сегодня до 28 дней вперёд) или none",
   "search.op.is": "Открытые, выполненные или архивные карточки",
   "search.op.has": "Карточки с вложениями, чек-листом, обложкой, описанием или сроком",
   "search.filters": "Фильтры поиска",

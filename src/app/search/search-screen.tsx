@@ -25,6 +25,7 @@ import {Popover} from '../../portal/ui/popover';
 import {dueLabel} from '../due';
 import {Link, useNavigate} from '../nav';
 import {type SearchCard, type SearchMatchedIn, type SearchOrder, searchPagesQuery} from '../palette/queries';
+import {uniqueCards} from '../palette/search-state';
 import {searchParamsOf} from './params';
 import {loadStyles} from '../styles';
 import {useWorkspace} from '../workspace';
@@ -135,7 +136,7 @@ export function SearchScreen() {
     window.requestAnimationFrame(() => input.current?.focus());
   };
 
-  const cards = results.data?.pages.flatMap(page => page.cards) ?? [];
+  const cards = uniqueCards(results.data?.pages);
   const busy = searchable && results.isFetching && !results.isFetchingNextPage;
   // The URL's own problem (a link or the palette brought it) shows until the box is edited.
   const shownError = fieldError ?? (parsed.problem && normalizeQuery(draft) === parsed.text ? problemText(parsed.problem) : undefined);

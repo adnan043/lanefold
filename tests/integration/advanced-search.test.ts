@@ -263,7 +263,33 @@ describe.skipIf(!DATABASE_URL)('advanced search (integration, real Postgres)', (
     const first = await search(ann, 'paged', '&order=updated');
     expect((await search(ann, 'paged', `&order=due&before=${encodeURIComponent(first.json.nextBefore)}`)).status).toBe(422);
     expect((await search(ann, 'paged', '&before=123')).status).toBe(422);
+    // Hand-made cursors past what Postgres takes are a 422, never a 500.
+    expect((await search(ann, 'paged', '&before=u999999999999999.1')).status).toBe(422);
+    expect((await search(ann, 'paged', '&order=due&before=d0000-01-01.1')).status).toBe(422);
+    expect((await search(ann, 'paged', '&before=u253402300799999.1')).status).toBe(200);
+    expect((await search(ann, 'paged', '&order=due&before=d9999-12-31.1')).status).toBe(200);
     expect((await search(ann, 'paged', '&order=sideways')).status).toBe(422);
+  });
+
+  it('a card found by its number is listed once, on page 1, even when its title also matches on a later page', async () => {
+    const ids: number[] = [];
+    for (let i = 1; i <= 25; i++) ids.push(await card(todo, `Item 12 copy ${i}`));
+    const twelve = await db.card.findFirstOrThrow({where: {boardId: roadmap, number: 12}, select: {id: true}});
+    // Oldest of all: by "recently updated" its title match falls on page 2.
+    await db.$executeRaw`UPDATE cards SET updated_at = '2020-01-01T00:00:00Z' WHERE id = ${twelve.id}`;
+    const seen: number[] = [];
+    let before = '';
+    for (let page = 0; page < 4; page++) {
+      const res = await search(ann, '12', before ? `&before=${encodeURIComponent(before)}` : '');
+      expect(res.status).toBe(200);
+      seen.push(...(res.json.cards as J[]).map(c => c.id));
+      if (page === 0) expect(res.json.cards[0].id).toBe(twelve.id);
+      if (!res.json.nextBefore) break;
+      before = res.json.nextBefore;
+    }
+    expect(seen.filter(id => id === twelve.id)).toHaveLength(1);
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(seen.sort((a, b) => a - b)).toEqual([...ids].sort((a, b) => a - b));
   });
 
   it('a query with only operators works; a blank query finds nothing and counts nothing', async () => {
@@ -301,6 +327,26 @@ describe.skipIf(!DATABASE_URL)('advanced search (integration, real Postgres)', (
     // A seat on the board lets Mia find it.
     await db.boardMember.create({data: {boardId: secret, userId: miaId, workspaceId: ws, role: 'member'}});
     expect(((await search(mia, 'zqxpriv')).json.cards as J[]).map(c => c.id)).toEqual([hidden]);
+  });
+
+  it("AUTHORIZATION: another user's Inbox board never appears; a member of an archived workspace gets 404", async () => {
+    const inbox = await db.board.create({data: {workspaceId: ws, name: 'Inbox', inboxOf: miaId}, select: {id: true}});
+    const lane = await db.lane.create({data: {boardId: inbox.id, workspaceId: ws, name: 'Inbox', position: 'a0'}, select: {id: true}});
+    const hidden = await db.card.create({data: {boardId: inbox.id, laneId: lane.id, workspaceId: ws, title: 'zqxinbox private note', position: 'a0'}, select: {id: true}});
+    await comment(hidden.id, 'zqxinboxcomment words', miaId);
+    for (const who of [ann, vic]) {
+      for (const q of ['zqxinbox', 'zqxinboxcomment', 'board:inbox', 'is:open', 'list:inbox']) {
+        const res = await search(who, q);
+        expect(res.status, q).toBe(200);
+        expect(JSON.stringify(res.json), q).not.toContain('zqxinbox');
+      }
+    }
+    await card(todo, 'Still here');
+    await db.workspace.update({where: {id: ws}, data: {archivedAt: new Date()}});
+    for (const who of [ann, mia, vic]) {
+      expect((await search(who, 'still')).status).toBe(404);
+      expect((await search(who, 'is:open')).status).toBe(404);
+    }
   });
 
   it('AUTHORIZATION: another workspace answers 404, signed out answers 401, and no email is ever in an answer', async () => {

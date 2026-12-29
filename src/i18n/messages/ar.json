@@ -542,7 +542,7 @@
   "search.op.label": "بطاقات تحمل تسمية، باسمها",
   "search.op.member": "بطاقات مسندة إلى شخص، باسمه؛ me تعني أنت",
   "search.op.priority": "الأولوية: urgent أو high أو medium أو low أو none",
-  "search.op.due": "الاستحقاق: overdue أو today أو week أو month أو none",
+  "search.op.due": "الاستحقاق: overdue أو today أو week (من اليوم حتى 7 أيام قادمة) أو month (من اليوم حتى 28 يومًا قادمة) أو none",
   "search.op.is": "بطاقات مفتوحة أو منجزة أو مؤرشفة",
   "search.op.has": "بطاقات فيها مرفقات أو قائمة مهام أو غلاف أو وصف أو تاريخ استحقاق",
   "search.filters": "عوامل تصفية البحث",

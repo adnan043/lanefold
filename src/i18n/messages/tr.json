@@ -526,7 +526,7 @@
   "search.op.label": "Bir etiketi olan kartlar, etiket adına göre",
   "search.op.member": "Bir kişiye atanmış kartlar, ada göre; me sizsiniz",
   "search.op.priority": "Öncelik: urgent, high, medium, low veya none",
-  "search.op.due": "Bitiş: overdue, today, week, month veya none",
+  "search.op.due": "Bitiş: overdue, today, week (bugünden 7 gün sonrasına kadar), month (bugünden 28 gün sonrasına kadar) veya none",
   "search.op.is": "Açık, tamamlanmış veya arşivlenmiş kartlar",
   "search.op.has": "Eki, kontrol listesi, kapağı, açıklaması veya bitiş tarihi olan kartlar",
   "search.filters": "Arama filtreleri",

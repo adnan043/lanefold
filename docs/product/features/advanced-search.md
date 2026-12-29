@@ -28,7 +28,7 @@ case-insensitive; an unknown key (`color:red`) or a key with no value is plain w
 | `label:` | a name | cards with a label whose name contains it |
 | `member:` | a name, or `me` | cards assigned to someone whose name contains it (never an email) |
 | `priority:` | `urgent`, `high`, `medium`, `low`, `none` | cards with that priority |
-| `due:` | `overdue`, `today`, `week`, `month`, `none` | open cards past due (as My Day: a due time that passed, or a due day before today); due today; due in the next 7 days; in the next 28 days; no due date |
+| `due:` | `overdue`, `today`, `week`, `month`, `none` | open cards past due (as My Day: a due time that passed, or a due day before today); due today; due today through 7 days ahead; today through 28 days ahead; no due date |
 | `is:` | `open`, `done`, `archived` | not done; done; archived (the card or its list) |
 | `has:` | `attachments`, `checklist`, `cover`, `description`, `due` | cards with at least one of them |
 
@@ -122,6 +122,7 @@ All plans.
 7. The existing route is extended rather than a new one: the palette and the screen share one access rule, one rate
    limit and one answer shape.
 8. Name operators match "contains" (`board:road` finds "Roadmap"), like Trello; fixed values must be exact.
-9. `due:week` / `due:month` are the next 7 / 28 days from today (Trello's ranges); `due:overdue` leaves done cards out.
+9. `due:week` / `due:month` are due today through 7 / 28 days ahead, both ends included (the window of My Day's "Next 7
+   days"); `due:overdue` leaves done cards out.
 10. Excluded words read the title and description only (excluding by comment text would read every comment of the
     workspace for each card).

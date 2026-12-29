@@ -530,7 +530,7 @@
   "search.op.label": "Cartões com uma etiqueta, pelo nome",
   "search.op.member": "Cartões atribuídos a uma pessoa, pelo nome; me é você",
   "search.op.priority": "Prioridade: urgent, high, medium, low ou none",
-  "search.op.due": "Prazo: overdue, today, week, month ou none",
+  "search.op.due": "Prazo: overdue, today, week (de hoje até 7 dias à frente), month (de hoje até 28 dias à frente) ou none",
   "search.op.is": "Cartões abertos, concluídos ou arquivados",
   "search.op.has": "Cartões com anexos, uma checklist, uma capa, uma descrição ou um prazo",
   "search.filters": "Filtros de pesquisa",

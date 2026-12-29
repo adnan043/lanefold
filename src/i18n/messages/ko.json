@@ -522,7 +522,7 @@
   "search.op.label": "라벨이 있는 카드, 라벨 이름으로",
   "search.op.member": "사람에게 배정된 카드, 이름으로. me는 나입니다",
   "search.op.priority": "우선순위: urgent, high, medium, low 또는 none",
-  "search.op.due": "마감: overdue, today, week, month 또는 none",
+  "search.op.due": "마감: overdue, today, week(오늘부터 7일 후까지), month(오늘부터 28일 후까지) 또는 none",
   "search.op.is": "진행 중, 완료 또는 보관된 카드",
   "search.op.has": "첨부 파일, 체크리스트, 커버, 설명 또는 마감일이 있는 카드",
   "search.filters": "검색 필터",

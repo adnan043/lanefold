@@ -530,7 +530,7 @@
   "search.op.label": "Tarjetas con una etiqueta, por su nombre",
   "search.op.member": "Tarjetas asignadas a una persona, por su nombre; me eres tú",
   "search.op.priority": "Prioridad: urgent, high, medium, low o none",
-  "search.op.due": "Vencimiento: overdue, today, week, month o none",
+  "search.op.due": "Vencimiento: overdue, today, week (de hoy a 7 días después), month (de hoy a 28 días después) o none",
   "search.op.is": "Tarjetas abiertas, terminadas o archivadas",
   "search.op.has": "Tarjetas con adjuntos, una lista de tareas, una portada, una descripción o una fecha de vencimiento",
   "search.filters": "Filtros de búsqueda",
