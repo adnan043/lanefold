@@ -3,7 +3,8 @@ import {useT, type MessageKey} from '../i18n';
 import {Modal} from '../portal/ui';
 import {Kbd} from './shortcuts';
 
-export const SHORTCUT_GROUPS: {title: MessageKey; items: {keys: string[]; label: MessageKey}[]}[] = [
+/** `seps`: what stands between the keys when it is not "then" (a chord with Ctrl): `+` for a chord, `/` for either key. */
+export const SHORTCUT_GROUPS: {title: MessageKey; items: {keys: string[]; label: MessageKey; seps?: string[]}[]}[] = [
   {
     title: 'shortcuts.general',
     items: [
@@ -21,6 +22,22 @@ export const SHORTCUT_GROUPS: {title: MessageKey; items: {keys: string[]; label:
   },
   {title: 'shortcuts.create', items: [{keys: ['n'], label: 'shortcuts.new'}]},
   {title: 'shortcuts.board', items: [{keys: ['x'], label: 'shortcuts.selectCard'}]},
+  // Card-level keys (docs/product/features/card-shortcuts.md): the focused or hovered card on the Board view, or the open card.
+  {
+    title: 'shortcuts.card',
+    items: [
+      {keys: ['Enter'], label: 'shortcuts.cardOpen'},
+      {keys: ['e'], label: 'shortcuts.cardEdit'},
+      {keys: ['l'], label: 'shortcuts.cardLabels'},
+      {keys: ['m'], label: 'shortcuts.cardMembers'},
+      {keys: ['d'], label: 'shortcuts.cardDue'},
+      {keys: ['Space'], label: 'shortcuts.cardAssign'},
+      {keys: ['1', '2', '3', '4'], label: 'shortcuts.cardPriority', seps: ['/', '/', '/']},
+      {keys: ['[', ']'], label: 'shortcuts.cardMoveList', seps: ['/']},
+      {keys: ['Shift', '↑', '↓'], label: 'shortcuts.cardReorder', seps: ['+', '/']},
+      {keys: ['Esc'], label: 'shortcuts.escape'},
+    ],
+  },
 ];
 
 export function ShortcutsDialog({open, setOpen}: {open: boolean; setOpen: (value: boolean) => void}) {
@@ -40,7 +57,7 @@ export function ShortcutsDialog({open, setOpen}: {open: boolean; setOpen: (value
                   <dd>
                     {item.keys.map((key, i) => (
                       <Fragment key={key}>
-                        {i > 0 && <span className="lf-shortcuts-then">{item.keys[0] === 'Ctrl' ? '+' : t('shortcuts.then')}</span>}
+                        {i > 0 && <span className="lf-shortcuts-then">{item.seps?.[i - 1] ?? (item.keys[0] === 'Ctrl' ? '+' : t('shortcuts.then'))}</span>}
                         <Kbd>{key}</Kbd>
                       </Fragment>
                     ))}
