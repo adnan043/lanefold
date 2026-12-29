@@ -114,7 +114,6 @@
   "boards.starAdd": "보드 즐겨찾기",
   "boards.starRemove": "즐겨찾기 해제",
   "boards.watch": "보드 구독",
-  "boards.watching": "보드 구독 중",
   "boards.watchOn": "이 보드를 구독하고 있습니다. 카드의 변경 사항이 알림에 표시됩니다.",
   "boards.watchOff": "이 보드 구독을 중지했습니다.",
   "boards.people.title": "보드 멤버",

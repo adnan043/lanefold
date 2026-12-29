@@ -114,7 +114,6 @@
   "boards.starAdd": "为看板加星标",
   "boards.starRemove": "取消星标",
   "boards.watch": "关注看板",
-  "boards.watching": "已关注看板",
   "boards.watchOn": "你正在关注此看板，其卡片的变更会显示在你的通知中。",
   "boards.watchOff": "你已不再关注此看板。",
   "boards.people.title": "看板成员",

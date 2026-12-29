@@ -183,6 +183,53 @@ describe.skipIf(!DATABASE_URL)('board watch (integration, real Postgres)', () =>
     expect(await watchersToTell(db, {workspaceId: wsA, boardId: boardA, cardId: card}, annId)).toEqual([]);
   });
 
+  it('repeated adds by one actor leave ONE unread card_created per watcher per board; read it and the next add notifies again', async () => {
+    await watch(cat, true);
+    await db.notification.deleteMany({});
+    for (let i = 0; i < 5; i++) expect((await ann.post(`/site-api/lanes/${laneA}/cards`, {title: `Add ${i}`})).status).toBe(201);
+    expect(await heard(catId, 'card_created')).toBe(1);
+    // Another actor is another notice.
+    await dee.post(`/site-api/lanes/${laneA}/cards`, {title: 'By dee'});
+    expect(await heard(catId, 'card_created')).toBe(2);
+    // Once read, the next add by the same actor is new news.
+    await db.notification.updateMany({where: {userId: catId}, data: {readAt: new Date()}});
+    await ann.post(`/site-api/lanes/${laneA}/cards`, {title: 'After reading'});
+    expect(await heard(catId, 'card_created')).toBe(3);
+  });
+
+  it('watch notices never use up the hourly budget of a mention or an assignment', async () => {
+    await watch(cat, true);
+    await db.notification.deleteMany({});
+    // 20 single adds and 20 moves by ann: watch notices for cat, from one actor (the per-actor cap is 20).
+    for (let i = 0; i < 20; i++) expect((await ann.post(`/site-api/lanes/${laneA}/cards`, {title: `Card ${i}`})).status).toBe(201);
+    for (let i = 0; i < 20; i++) expect((await ann.post(`/site-api/cards/${card}/move`, {laneId: i % 2 === 0 ? laneB : laneA})).status).toBe(200);
+    // Merged into ONE card_created, then 19 moves: the per-actor cap of 20 for watch notices is reached.
+    expect(await heard(catId, 'card_created')).toBe(1);
+    expect(await heard(catId, 'card_moved')).toBe(19);
+    // The mention still arrives, and so does an assignment.
+    expect((await ann.post(`/site-api/cards/${card}/comments`, {body: 'Over to you @cat', mentions: [catId]})).status).toBe(201);
+    expect(await heard(catId, 'mentioned')).toBe(1);
+    expect((await ann.request('PUT', `/site-api/cards/${card}/members/${catId}`)).status).toBe(200);
+    expect(await heard(catId, 'assigned')).toBe(1);
+    // Watch kinds stay capped among themselves: the 21st watch notice from ann is dropped.
+    expect(await heard(catId, 'comment')).toBe(0);
+  });
+
+  it("a card's own followers come first when more than 100 people would be told", async () => {
+    const many = Array.from({length: 105}, (_, i) => ({email: `w${i}@example.test`, name: `W${i}`, passwordHash: 'x', status: 'active'}));
+    await db.user.createMany({data: many});
+    const people = await db.user.findMany({where: {email: {startsWith: 'w', endsWith: '@example.test'}}, select: {id: true}, orderBy: {id: 'asc'}});
+    expect(people.length).toBe(105);
+    await db.workspaceMember.createMany({data: people.map(p => ({workspaceId: wsA, userId: p.id, role: 'member'}))});
+    await db.boardWatcher.createMany({data: people.map(p => ({boardId: boardA, userId: p.id, workspaceId: wsA}))});
+    // The card's own follower has the highest id of all: a plain ORDER BY user_id would cut them.
+    const late = people[people.length - 1]!.id;
+    await db.cardWatcher.create({data: {cardId: card, userId: late}});
+    const told = await watchersToTell(db, {workspaceId: wsA, boardId: boardA, cardId: card}, annId);
+    expect(told.length).toBe(100);
+    expect(told[0]).toBe(late);
+  });
+
   it('the board watch of another board does not leak into this one', async () => {
     const other = (await ann.post(`/site-api/workspaces/${wsA}/boards`, {name: 'Other'})).json.board.id;
     await watch(cat, true, other);

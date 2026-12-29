@@ -114,7 +114,6 @@
   "boards.starAdd": "ボードにスターを付ける",
   "boards.starRemove": "スターを外す",
   "boards.watch": "ボードをウォッチ",
-  "boards.watching": "ボードをウォッチ中",
   "boards.watchOn": "このボードをウォッチしています。カードの変更は通知に表示されます。",
   "boards.watchOff": "このボードのウォッチを停止しました。",
   "boards.people.title": "ボードのメンバー",

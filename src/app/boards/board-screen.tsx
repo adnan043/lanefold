@@ -392,12 +392,12 @@ export function BoardScreen() {
             className={board.starred ? 'lf-star is-on' : 'lf-star'}
             onClick={() => actions.toggleStar(!board.starred)}
           />
-          {/* Board watch: hidden on an archived board (it tells no one). */}
+          {/* Board watch: one fixed name, the state is aria-pressed; hidden on an archived board (it tells no one). */}
           {!board.archived && (
             <IconButton
               icon="eye"
               size="sm"
-              label={board.watching ? t('boards.watching') : t('boards.watch')}
+              label={t('boards.watch')}
               aria-pressed={board.watching === true}
               onClick={() => {
                 const on = board.watching !== true;

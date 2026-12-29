@@ -14,11 +14,13 @@ Trello's board watch.
   - `card_due`: the due date changed. `card_done`: a card was completed.
   - `card_member`: someone was assigned to a card.
   - `card_created` (new): someone else added a card to the board. A multi-line paste of up to 20 cards sends one
-    notification, linked to its first card.
+    notification, linked to its first card. Cards added one by one are merged too: no second `card_created` while
+    the watcher still has an unread one from the same person on the same board from the last hour.
 - **Never your own actions.** Each person is told once per event, even when they also watch the card. (Watching a list
   sends no notifications today, so it can't double one.)
-- The toggle is an eye button in the board header, right after the star. Its label reads "Watch board" or "Watching
-  board", it sets `aria-pressed`, and a short toast confirms each change. There's no Undo: pressing it again undoes it.
+- The toggle is an eye button in the board header, right after the star. Its name and tooltip are always "Watch board";
+  `aria-pressed` (and the pressed look) carries the state. A short toast confirms each change. There's no Undo: pressing
+  it again undoes it.
 
 ## What not
 
@@ -73,15 +75,24 @@ re-checks every person's current access:
 - not the actor and not anyone excluded;
 - at most 100 people.
 
-A board watcher counts only while the board **is not archived**. `notify()` then applies its usual checks: the
-workspace must not be archived, and the per-hour caps.
+A board watcher counts only while the board **is not archived**. Past 100 people, the card's own watchers come first,
+then the board's (each person is ranked by why they are told, then by id). `notify()` then applies its usual checks:
+the workspace must not be archived, and the per-hour caps.
+
+**Separate hourly budgets.** The per-hour caps (20 from one person, 200 in all) now count two groups apart: mentions
+and assignments (`PRIORITY_KINDS` in `notifications.ts`, the kinds that ask you to act and are emailed), and every
+other kind. A flood of watch notices (new cards, moves, comments, due dates) can never use up the budget of a mention
+or an assignment, and watch notices stay capped among themselves as before.
 
 - Every existing caller of `notifyWatchers()` covers board watchers with no change: card move, move to another board,
   due date, done (panel and quick edit) and assign.
 - The comment route reads `watchersToTell()` in place of the raw `card_watchers` rows, so board watchers hear about
   comments too.
-- The add-card route calls `notifyWatchers(..., 'card_created')` after the answer. A new card's only card watcher is
-  its maker, so only board watchers are told.
+- The add-card route calls `notifyWatchers(..., 'card_created')` after the answer, in the same step as Flows and
+  before them, so a flow that moves the new card to another board can't lose the notice. A new card's only card
+  watcher is its maker, so only board watchers are told. The fan-out leaves out anyone who still has an unread
+  `card_created` from the same person on that board from the last hour (one `NOT EXISTS` over their newest 200 unread
+  notifications, index `(user_id, read_at, id)`).
 - Still one query for the recipients and two for the insert, however many people watch.
 
 ## Losing access
@@ -97,11 +108,11 @@ workspace must not be archived, and the per-hour caps.
 ## UI
 
 - `src/app/boards/board-screen.tsx`: the eye `IconButton` in the header, hidden on an archived board.
-- `src/app/boards/actions.ts` `setWatching()`: optimistic. Writes run one after another, like the star. A failure puts
+- `src/app/boards/actions.ts` `setWatching()`: optimistic. Writes run one after another, like the star, and only the
+  latest toggle's answer (or failure) touches the button, so a quick double click never flips it back. A failure puts
   the old flag back and shows the error in a toast.
 - `src/app/notifications/panel.tsx`: the `card_created` line, "{name} added a card to a board you watch".
-- Strings in all 20 catalogs: `boards.watch`, `boards.watching`, `boards.watchOn`, `boards.watchOff` and
-  `notif.kind.card_created`.
+- Strings in all 20 catalogs: `boards.watch`, `boards.watchOn`, `boards.watchOff` and `notif.kind.card_created`.
 
 ## Plan gating
 
@@ -145,6 +156,10 @@ All plans, Free included (D6).
   - another workspace, a missing board and a private board without a seat get 404; signed out gets 401;
   - the demo admin gets 403;
   - a comment, a move, new cards and a completion each notify a board watcher once, even when they also watch the card;
+  - cards added one by one leave one unread `card_created` per watcher, board and person; reading it lets the next
+    one through;
+  - 20 adds and 20 moves don't stop a mention or an assignment from arriving;
+  - past 100 people, the card's own follower comes first;
   - the actor is never told;
   - after removal from the workspace, after the board goes private, and after a seat is removed, nothing more arrives;
   - an archived board tells no one;

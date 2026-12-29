@@ -23,6 +23,12 @@ export type NotifyInput = {
 };
 
 const MAX_RECIPIENTS = 100;
+/**
+ * Kinds that ask the person to act (a mention, an assignment; both also emailed). Their hourly caps count only these
+ * kinds, so a flood of watch and follow notices (new cards, moves, comments, due dates…) can never use up a mention's
+ * or an assignment's budget; every other kind is capped among the other kinds, as before.
+ */
+export const PRIORITY_KINDS: readonly NotificationKind[] = ['mentioned', 'assigned'];
 /** Notifications one person can receive per hour FROM ONE ACTOR; beyond it new ones are dropped silently (mention spam). */
 export const NOTIFICATIONS_PER_ACTOR_HOUR = 20;
 /** Notifications one person can receive per hour in all (load guard); a single actor cannot reach it alone. */
@@ -77,6 +83,9 @@ export async function notifyOrThrow(db: PrismaClient, userIds: readonly number[]
   // scan of their whole history.
   const since = new Date(Date.now() - 3600_000);
   const boardId = input.boardId ?? null;
+  // Which budget this kind draws on: the priority kinds, or all the others (counted in the same bounded rows).
+  const priority = PRIORITY_KINDS.includes(input.kind);
+  const priorityKinds = [...PRIORITY_KINDS];
   const counts = await db.$queryRaw<{user_id: number; total: number; by_actor: number}[]>`
     SELECT m.user_id, rc.total, rc.by_actor
     FROM (
@@ -90,10 +99,11 @@ export async function notifyOrThrow(db: PrismaClient, userIds: readonly number[]
       }
     ) m JOIN workspaces w ON w.id = ${input.workspaceId} AND w.archived_at IS NULL
     CROSS JOIN LATERAL (
-      -- Their newest CAP rows read ONCE, both counts from the same rows.
+      -- Their newest CAP rows read ONCE, both counts from the same rows, and only the rows of this kind's budget.
       SELECT (count(*) FILTER (WHERE r.created_at > ${since}))::int AS total,
              (count(*) FILTER (WHERE r.created_at > ${since} AND r.actor_id IS NOT DISTINCT FROM ${input.actorId}::int))::int AS by_actor
-      FROM (SELECT created_at, actor_id FROM notifications WHERE user_id = m.user_id ORDER BY id DESC LIMIT ${NOTIFICATIONS_PER_HOUR}) r
+      FROM (SELECT created_at, actor_id, kind FROM notifications WHERE user_id = m.user_id ORDER BY id DESC LIMIT ${NOTIFICATIONS_PER_HOUR}) r
+      WHERE (r.kind = ANY(${priorityKinds}::text[])) = ${priority}::boolean
     ) rc
     LIMIT ${MAX_RECIPIENTS}`;
   if (counts.length === 0) return 0;

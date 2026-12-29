@@ -114,7 +114,6 @@
   "boards.starAdd": "ติดดาวบอร์ด",
   "boards.starRemove": "เอาดาวออก",
   "boards.watch": "ติดตามบอร์ด",
-  "boards.watching": "กำลังติดตามบอร์ด",
   "boards.watchOn": "คุณกำลังติดตามบอร์ดนี้ การเปลี่ยนแปลงของการ์ดในบอร์ดจะแสดงในการแจ้งเตือนของคุณ",
   "boards.watchOff": "คุณหยุดติดตามบอร์ดนี้แล้ว",
   "boards.people.title": "สมาชิกบอร์ด",

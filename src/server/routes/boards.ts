@@ -1272,13 +1272,15 @@ export const boardRoutes = new Hono()
       throw err;
     });
     if (!out) return c.json(problem('lane_card_limit', `A list holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
-    // Flows (Phase 7) run after the answer and never fail the request.
+    // After the answer, never failing the request, in ONE step and in this order: the board's watchers hear about the
+    // new card(s) FIRST (one notice per add, on its first card; an unread one from the same person is not repeated),
+    // then Flows (Phase 7) run, so a flow that moves the card to another board cannot lose the notice.
     const db = c.var.db;
-    await afterResponse(c, 'flows', () => runFlows(db, out.cards.map(card => ({kind: 'card_created' as const, workspaceId, boardId: ctx.boardId, cardId: card.id, laneId: ctx.lane.id}))));
-    // Board watch: the board's watchers hear about the new card(s), ONE notification per add (a 20-line paste points at
-    // its first card), never the maker; the fan-out is one query and never throws.
     const first = out.cards[0];
-    if (first) await afterResponse(c, 'board watchers', () => notifyWatchers(db, {workspaceId, boardId: ctx.boardId, cardId: first.id}, userId, 'card_created'));
+    await afterResponse(c, 'card created', async () => {
+      if (first) await notifyWatchers(db, {workspaceId, boardId: ctx.boardId, cardId: first.id}, userId, 'card_created');
+      await runFlows(db, out.cards.map(card => ({kind: 'card_created' as const, workspaceId, boardId: ctx.boardId, cardId: card.id, laneId: ctx.lane.id})));
+    });
     return c.json({items: out.cards.map(cardShape), rev: String(out.rev)}, 201);
   })
 

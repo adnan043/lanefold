@@ -116,7 +116,6 @@
   "boards.starAdd": "Ajouter le tableau aux favoris",
   "boards.starRemove": "Retirer des favoris",
   "boards.watch": "Suivre le tableau",
-  "boards.watching": "Tableau suivi",
   "boards.watchOn": "Vous suivez ce tableau. Les modifications de ses cartes apparaîtront dans vos notifications.",
   "boards.watchOff": "Vous ne suivez plus ce tableau.",
   "boards.people.title": "Membres du tableau",

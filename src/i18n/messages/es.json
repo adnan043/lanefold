@@ -116,7 +116,6 @@
   "boards.starAdd": "Destacar tablero",
   "boards.starRemove": "Quitar destacado",
   "boards.watch": "Seguir tablero",
-  "boards.watching": "Siguiendo el tablero",
   "boards.watchOn": "Estás siguiendo este tablero. Los cambios en sus tarjetas aparecerán en tus notificaciones.",
   "boards.watchOff": "Dejaste de seguir este tablero.",
   "boards.people.title": "Miembros del tablero",
