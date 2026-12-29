@@ -37,6 +37,8 @@ export type PlanLimits = {
   /** Flow runs (one flow on one card) per calendar month (UTC); null = unlimited. */
   flowRunsPerMonth: number | null;
   auditLog: boolean;
+  /** Outgoing webhooks (roadmap item 12, D6): this plan ranks at least as high as Pro (WEBHOOKS_SQL). Absent = no. */
+  webhooks?: boolean;
 };
 
 export type AppSettingsValue = {billingMode: BillingMode; graceDays: number; maintenanceMessage: string};
@@ -83,7 +85,7 @@ export type Entitlements = {
   /** Which limits are "Unlimited" to show (the number behind them is only the safety cap). */
   unlimited: {members: boolean; boards: boolean; flowRuns: boolean};
   /** Features unlocked (all of them when FREE_FOR_ALL). */
-  features: {auditLog: boolean; flows: boolean};
+  features: {auditLog: boolean; flows: boolean; webhooks: boolean};
   usage: {members: number};
   /** Over the PAID member limit: until `graceUntil` (null = clock not started yet) the workspace still works. */
   overLimit: boolean;
@@ -131,7 +133,7 @@ export function computeEntitlements({limits, workspace, mode, upgradable = true,
       boards: effective.maxBoards >= SAFETY_CAPS.maxBoards,
       flowRuns: effective.flowRunsPerMonth === null,
     },
-    features: {auditLog: free || plan.auditLog, flows: free || plan.flowRunsPerMonth !== 0},
+    features: {auditLog: free || plan.auditLog, flows: free || plan.flowRunsPerMonth !== 0, webhooks: free || plan.webhooks === true},
     usage: {members: workspace.memberCount},
     overLimit,
     inGrace: overLimit && upgradable && !graceOver,
@@ -153,6 +155,8 @@ export const upgradableSql = (onSale: boolean) =>
   Prisma.sql`(${onSale}::boolean AND EXISTS (SELECT 1 FROM plan_limits u WHERE u.rank > p.rank AND u.price_key_monthly <> ''))`;
 /** For the LEFT JOIN reads, where `p` may be missing (a deleted plan): then any priced plan counts. `onSale` is ANDed in JS. */
 const UPGRADABLE_ANY = Prisma.sql`EXISTS (SELECT 1 FROM plan_limits u WHERE u.rank > COALESCE(p.rank, -1) AND u.price_key_monthly <> '')`;
+/** Outgoing webhooks (D6: Pro and Team): the workspace's plan row ranks at least as high as Pro's, so a new higher plan has them too. No row: false. */
+const WEBHOOKS_SQL = Prisma.sql`COALESCE(p.rank >= (SELECT f.rank FROM plan_limits f WHERE f.plan = 'pro'), false)`;
 
 /* ------------------------------------------------------------- app settings */
 
@@ -198,6 +202,7 @@ type Row = {
   max_file_bytes: bigint | null;
   flow_runs_per_month: number | null;
   audit_log: boolean | null;
+  webhooks: boolean;
   upgradable: boolean;
 };
 
@@ -219,6 +224,7 @@ function limitsOf(row: Row): PlanLimits | null {
         maxFileBytes: Math.min(Number(row.max_file_bytes), FILE_CEILING_BYTES),
         flowRunsPerMonth: row.flow_runs_per_month,
         auditLog: row.audit_log ?? false,
+        webhooks: row.webhooks,
       };
 }
 
@@ -242,6 +248,7 @@ async function load(db: PrismaClient, workspaceId: number): Promise<Entitlements
     db.$queryRaw<Row[]>`
       SELECT w.id, w.plan, w.member_count, w.grace_until,
              p.max_members, p.max_boards, p.max_file_bytes, p.flow_runs_per_month, p.audit_log,
+             ${WEBHOOKS_SQL} AS webhooks,
              ${UPGRADABLE_ANY} AS upgradable
       FROM workspaces w LEFT JOIN plan_limits p ON p.plan = w.plan
       WHERE w.id = ${workspaceId} LIMIT 1`,
@@ -312,6 +319,7 @@ export async function getEntitlementsMany(db: PrismaClient, workspaceIds: readon
     db.$queryRaw<Row[]>`
       SELECT w.id, w.plan, w.member_count, w.grace_until,
              p.max_members, p.max_boards, p.max_file_bytes, p.flow_runs_per_month, p.audit_log,
+             ${WEBHOOKS_SQL} AS webhooks,
              ${UPGRADABLE_ANY} AS upgradable
       FROM workspaces w LEFT JOIN plan_limits p ON p.plan = w.plan
       WHERE w.id = ANY(${ids}::int[])
