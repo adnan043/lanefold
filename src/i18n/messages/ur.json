@@ -2162,6 +2162,8 @@
   "webhooks.secret.body": "اس سے جانچیں کہ درخواستیں Lanefold سے آئی ہیں۔ ابھی کاپی کر لیں: یہ دوبارہ نہیں دکھایا جائے گا۔",
   "webhooks.secret.siteSecret": "اگر سائٹ کا راز کبھی بدلے تو ہر ویب ہک کا راز بدل دیں۔",
   "webhooks.secret.label": "سیکرٹ",
+  "webhooks.secret.copy": "سیکرٹ کاپی کریں",
+  "webhooks.secret.copied": "سیکرٹ کاپی ہو گیا",
   "webhooks.secret.done": "ہو گیا",
   "webhooks.verify.title": "دستخط جانچیں",
   "webhooks.verify.body": "ہر درخواست میں Lanefold-Webhook-Id، Lanefold-Webhook-Timestamp اور Lanefold-Webhook-Signature ہیڈرز ہوتے ہیں۔ سیکرٹ کو کلید بنا کر ٹائم اسٹیمپ، ایک نقطہ اور اصل باڈی کا HMAC-SHA256 نکالیں۔ دستخط v1= کے بعد وہی قدر hex میں ہوتا ہے۔ 5 منٹ سے پرانی درخواستیں رد کریں۔",

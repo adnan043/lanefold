@@ -2162,6 +2162,8 @@
   "webhooks.secret.body": "অনুরোধগুলো Lanefold থেকে আসছে কি না যাচাই করতে এটি ব্যবহার করুন। এখনই কপি করুন: এটি আর দেখানো হবে না।",
   "webhooks.secret.siteSecret": "সাইটের সিক্রেট কখনো বদলালে প্রতিটি ওয়েবহুকের সিক্রেট ঘুরিয়ে নিন।",
   "webhooks.secret.label": "সিক্রেট",
+  "webhooks.secret.copy": "সিক্রেট কপি করুন",
+  "webhooks.secret.copied": "সিক্রেট কপি হয়েছে",
   "webhooks.secret.done": "হয়ে গেছে",
   "webhooks.verify.title": "সিগনেচার যাচাই করুন",
   "webhooks.verify.body": "প্রতিটি অনুরোধে Lanefold-Webhook-Id, Lanefold-Webhook-Timestamp ও Lanefold-Webhook-Signature হেডার থাকে। সিক্রেটকে কী হিসেবে নিয়ে টাইমস্ট্যাম্প, একটি ডট ও মূল বডির HMAC-SHA256 হিসাব করুন। সিগনেচার হলো v1= এর পরে সেই মান hex-এ। 5 মিনিটের বেশি পুরোনো অনুরোধ প্রত্যাখ্যান করুন।",

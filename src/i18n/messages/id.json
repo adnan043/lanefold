@@ -2147,6 +2147,8 @@
   "webhooks.secret.body": "Gunakan untuk memastikan permintaan berasal dari Lanefold. Salin sekarang: rahasia ini tidak ditampilkan lagi.",
   "webhooks.secret.siteSecret": "Jika rahasia situs pernah diubah, ganti rahasia setiap webhook.",
   "webhooks.secret.label": "Rahasia",
+  "webhooks.secret.copy": "Salin rahasia",
+  "webhooks.secret.copied": "Rahasia disalin",
   "webhooks.secret.done": "Selesai",
   "webhooks.verify.title": "Periksa tanda tangan",
   "webhooks.verify.body": "Setiap permintaan memiliki header Lanefold-Webhook-Id, Lanefold-Webhook-Timestamp, dan Lanefold-Webhook-Signature. Hitung HMAC-SHA256 dari stempel waktu, sebuah titik, dan isi mentah, dengan rahasia sebagai kuncinya. Tanda tangannya adalah v1= diikuti nilai tersebut dalam hex. Tolak permintaan yang lebih lama dari 5 menit.",

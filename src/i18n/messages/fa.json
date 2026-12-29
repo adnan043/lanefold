@@ -2162,6 +2162,8 @@
   "webhooks.secret.body": "با آن بررسی کنید که درخواست‌ها از Lanefold می‌آیند. همین حالا کپی‌اش کنید: دیگر نمایش داده نمی‌شود.",
   "webhooks.secret.siteSecret": "اگر رمز سایت روزی تغییر کرد، رمز هر وب‌هوک را تعویض کنید.",
   "webhooks.secret.label": "کلید مخفی",
+  "webhooks.secret.copy": "کپی رمز",
+  "webhooks.secret.copied": "رمز کپی شد",
   "webhooks.secret.done": "تمام",
   "webhooks.verify.title": "بررسی امضا",
   "webhooks.verify.body": "هر درخواست سرآیندهای Lanefold-Webhook-Id، Lanefold-Webhook-Timestamp و Lanefold-Webhook-Signature را دارد. HMAC-SHA256 مُهر زمانی، یک نقطه و بدنه خام را با کلید مخفی به‌عنوان کلید محاسبه کنید. امضا v1= است و پس از آن همین مقدار به‌صورت hex. درخواست‌های قدیمی‌تر از 5 دقیقه را رد کنید.",

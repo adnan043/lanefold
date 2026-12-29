@@ -2147,6 +2147,8 @@
   "webhooks.secret.body": "リクエストが Lanefold から送られたことを確認するために使います。今すぐコピーしてください。再表示はされません。",
   "webhooks.secret.siteSecret": "サイトのシークレットを変更した場合は、各 Webhook のシークレットを再発行してください。",
   "webhooks.secret.label": "シークレット",
+  "webhooks.secret.copy": "シークレットをコピー",
+  "webhooks.secret.copied": "シークレットをコピーしました",
   "webhooks.secret.done": "完了",
   "webhooks.verify.title": "署名を確認する",
   "webhooks.verify.body": "各リクエストには Lanefold-Webhook-Id、Lanefold-Webhook-Timestamp、Lanefold-Webhook-Signature ヘッダーがあります。シークレットを鍵として、タイムスタンプ、ドット、未加工の本文をつなげたものの HMAC-SHA256 を計算します。署名は v1= の後にその値を 16 進数で続けたものです。5 分より古いリクエストは拒否してください。",

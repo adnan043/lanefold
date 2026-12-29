@@ -2147,6 +2147,8 @@
   "webhooks.secret.body": "用它来验证请求是否来自 Lanefold。请立即复制：它不会再次显示。",
   "webhooks.secret.siteSecret": "如果站点密钥更改过，请为每个 Webhook 轮换密钥。",
   "webhooks.secret.label": "密钥",
+  "webhooks.secret.copy": "复制密钥",
+  "webhooks.secret.copied": "密钥已复制",
   "webhooks.secret.done": "完成",
   "webhooks.verify.title": "验证签名",
   "webhooks.verify.body": "每个请求都带有 Lanefold-Webhook-Id、Lanefold-Webhook-Timestamp 和 Lanefold-Webhook-Signature 请求头。以密钥为 key，对时间戳、一个点号和原始请求体计算 HMAC-SHA256。签名为 v1= 后接该值的十六进制形式。拒绝超过 5 分钟的请求。",

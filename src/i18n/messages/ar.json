@@ -2222,6 +2222,8 @@
   "webhooks.secret.body": "استخدمه للتحقق من أن الطلبات تأتي من Lanefold. انسخه الآن: لن يُعرض مرة أخرى.",
   "webhooks.secret.siteSecret": "إذا تغيّر سرّ الموقع يومًا، فقم بتدوير سرّ كل ويب هوك.",
   "webhooks.secret.label": "السر",
+  "webhooks.secret.copy": "نسخ السر",
+  "webhooks.secret.copied": "تم نسخ السر",
   "webhooks.secret.done": "تم",
   "webhooks.verify.title": "التحقق من التوقيع",
   "webhooks.verify.body": "يحتوي كل طلب على الترويسات Lanefold-Webhook-Id وLanefold-Webhook-Timestamp وLanefold-Webhook-Signature. احسب HMAC-SHA256 للطابع الزمني ثم نقطة ثم المحتوى الخام، باستخدام السر كمفتاح. التوقيع هو v1= متبوعًا بتلك القيمة بالنظام الست عشري. ارفض الطلبات الأقدم من 5 دقائق.",

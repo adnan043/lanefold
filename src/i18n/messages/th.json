@@ -2147,6 +2147,8 @@
   "webhooks.secret.body": "ใช้ตรวจสอบว่าคำขอมาจาก Lanefold คัดลอกตอนนี้เลย เพราะจะไม่แสดงอีก",
   "webhooks.secret.siteSecret": "หากความลับของเว็บไซต์ถูกเปลี่ยน ให้สร้างความลับใหม่ให้เว็บฮุกแต่ละตัว",
   "webhooks.secret.label": "คีย์ลับ",
+  "webhooks.secret.copy": "คัดลอกรหัสลับ",
+  "webhooks.secret.copied": "คัดลอกรหัสลับแล้ว",
   "webhooks.secret.done": "เสร็จสิ้น",
   "webhooks.verify.title": "ตรวจสอบลายเซ็น",
   "webhooks.verify.body": "ทุกคำขอมีส่วนหัว Lanefold-Webhook-Id, Lanefold-Webhook-Timestamp และ Lanefold-Webhook-Signature คำนวณ HMAC-SHA256 ของการประทับเวลา จุด และเนื้อหาดิบ โดยใช้คีย์ลับเป็นกุญแจ ลายเซ็นคือ v1= ตามด้วยค่านั้นในรูปแบบ hex ปฏิเสธคำขอที่เก่ากว่า 5 นาที",

@@ -2162,6 +2162,8 @@
   "webhooks.secret.body": "Itumie kuthibitisha kuwa maombi yanatoka Lanefold. Inakili sasa: haitaonyeshwa tena.",
   "webhooks.secret.siteSecret": "Siri ya tovuti ikibadilishwa, badilisha siri ya kila webhook.",
   "webhooks.secret.label": "Siri",
+  "webhooks.secret.copy": "Nakili siri",
+  "webhooks.secret.copied": "Siri imenakiliwa",
   "webhooks.secret.done": "Imekamilika",
   "webhooks.verify.title": "Thibitisha saini",
   "webhooks.verify.body": "Kila ombi lina vichwa Lanefold-Webhook-Id, Lanefold-Webhook-Timestamp na Lanefold-Webhook-Signature. Kokotoa HMAC-SHA256 ya muhuri wa muda, nukta na maudhui ghafi, ukitumia siri kama ufunguo. Saini ni v1= ikifuatiwa na thamani hiyo kwa hex. Kataa maombi yaliyo na umri wa zaidi ya dakika 5.",

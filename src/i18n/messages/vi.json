@@ -2147,6 +2147,8 @@
   "webhooks.secret.body": "Dùng nó để kiểm tra yêu cầu đến từ Lanefold. Hãy sao chép ngay: nó sẽ không hiện lại.",
   "webhooks.secret.siteSecret": "Nếu bí mật của trang web thay đổi, hãy tạo lại bí mật cho từng webhook.",
   "webhooks.secret.label": "Khóa bí mật",
+  "webhooks.secret.copy": "Sao chép khóa bí mật",
+  "webhooks.secret.copied": "Đã sao chép khóa bí mật",
   "webhooks.secret.done": "Xong",
   "webhooks.verify.title": "Kiểm tra chữ ký",
   "webhooks.verify.body": "Mỗi yêu cầu có các header Lanefold-Webhook-Id, Lanefold-Webhook-Timestamp và Lanefold-Webhook-Signature. Tính HMAC-SHA256 của dấu thời gian, một dấu chấm và nội dung gốc, dùng khóa bí mật làm khóa. Chữ ký là v1= theo sau là giá trị đó ở dạng hex. Từ chối các yêu cầu cũ hơn 5 phút.",

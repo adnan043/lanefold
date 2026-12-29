@@ -430,7 +430,7 @@ function SecretDialog({value, onClose}: {value: {secret: string; url: string} | 
     if (!value) return;
     try {
       await navigator.clipboard.writeText(value.secret);
-      toast.success(t('share.copied'));
+      toast.success(t('webhooks.secret.copied'));
     } catch {
       field.current?.focus();
       field.current?.select();
@@ -451,7 +451,7 @@ function SecretDialog({value, onClose}: {value: {secret: string; url: string} | 
               <input ref={field} readOnly value={value.secret} dir="ltr" onFocus={event => event.currentTarget.select()} />
             </Field>
             <Button variant="secondary" icon="copy" onClick={() => void copy()}>
-              {t('share.copy')}
+              {t('webhooks.secret.copy')}
             </Button>
           </div>
           <p className="lf-set-row-desc">{t('webhooks.verify.body')}</p>

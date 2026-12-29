@@ -2192,6 +2192,8 @@
   "webhooks.secret.body": "С его помощью можно проверить, что запросы пришли от Lanefold. Скопируйте его сейчас: больше он не будет показан.",
   "webhooks.secret.siteSecret": "Если секрет сайта когда-нибудь изменится, обновите секрет каждого вебхука.",
   "webhooks.secret.label": "Секрет",
+  "webhooks.secret.copy": "Скопировать секрет",
+  "webhooks.secret.copied": "Секрет скопирован",
   "webhooks.secret.done": "Готово",
   "webhooks.verify.title": "Проверка подписи",
   "webhooks.verify.body": "В каждом запросе есть заголовки Lanefold-Webhook-Id, Lanefold-Webhook-Timestamp и Lanefold-Webhook-Signature. Вычислите HMAC-SHA256 от метки времени, точки и исходного тела запроса, используя секрет как ключ. Подпись — это v1= и затем это значение в hex. Отклоняйте запросы старше 5 минут.",

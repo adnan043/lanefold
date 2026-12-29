@@ -2162,6 +2162,8 @@
   "webhooks.secret.body": "इससे जाँचें कि अनुरोध Lanefold से आए हैं। अभी कॉपी कर लें: यह दोबारा नहीं दिखाया जाएगा।",
   "webhooks.secret.siteSecret": "अगर साइट का सीक्रेट कभी बदले, तो हर वेबहुक का सीक्रेट बदलें।",
   "webhooks.secret.label": "सीक्रेट",
+  "webhooks.secret.copy": "सीक्रेट कॉपी करें",
+  "webhooks.secret.copied": "सीक्रेट कॉपी हो गया",
   "webhooks.secret.done": "हो गया",
   "webhooks.verify.title": "सिग्नेचर जाँचें",
   "webhooks.verify.body": "हर अनुरोध में Lanefold-Webhook-Id, Lanefold-Webhook-Timestamp और Lanefold-Webhook-Signature हेडर होते हैं। सीक्रेट को कुंजी बनाकर टाइमस्टैम्प, एक बिंदु और मूल बॉडी का HMAC-SHA256 निकालें। सिग्नेचर v1= के बाद वही मान hex में होता है। 5 मिनट से पुराने अनुरोध अस्वीकार करें।",

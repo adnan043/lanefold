@@ -2162,6 +2162,8 @@
   "webhooks.secret.body": "İsteklerin Lanefold'dan geldiğini doğrulamak için kullanın. Şimdi kopyalayın: bir daha gösterilmeyecek.",
   "webhooks.secret.siteSecret": "Sitenin gizli anahtarı değişirse her webhook'un gizli anahtarını yenileyin.",
   "webhooks.secret.label": "Anahtar",
+  "webhooks.secret.copy": "Gizli anahtarı kopyala",
+  "webhooks.secret.copied": "Gizli anahtar kopyalandı",
   "webhooks.secret.done": "Bitti",
   "webhooks.verify.title": "İmzayı doğrulayın",
   "webhooks.verify.body": "Her istekte Lanefold-Webhook-Id, Lanefold-Webhook-Timestamp ve Lanefold-Webhook-Signature başlıkları bulunur. Anahtarı key olarak kullanıp zaman damgası, bir nokta ve ham gövdenin HMAC-SHA256 değerini hesaplayın. İmza, v1= ve ardından bu değerin hex halidir. 5 dakikadan eski istekleri reddedin.",

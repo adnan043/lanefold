@@ -2177,6 +2177,8 @@
   "webhooks.secret.body": "Use-o para verificar se as solicitações vêm do Lanefold. Copie agora: ele não será mostrado de novo.",
   "webhooks.secret.siteSecret": "Se o segredo do site mudar algum dia, gere um novo segredo para cada webhook.",
   "webhooks.secret.label": "Segredo",
+  "webhooks.secret.copy": "Copiar segredo",
+  "webhooks.secret.copied": "Segredo copiado",
   "webhooks.secret.done": "Concluir",
   "webhooks.verify.title": "Verificar a assinatura",
   "webhooks.verify.body": "Cada solicitação tem os cabeçalhos Lanefold-Webhook-Id, Lanefold-Webhook-Timestamp e Lanefold-Webhook-Signature. Calcule o HMAC-SHA256 do carimbo de data/hora, um ponto e o corpo bruto, com o segredo como chave. A assinatura é v1= seguido desse valor em hexadecimal. Recuse solicitações com mais de 5 minutos.",
