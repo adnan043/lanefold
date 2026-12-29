@@ -8,7 +8,6 @@ import {
   DragOverlay,
   type DragStartEvent,
   getFirstCollision,
-  KeyboardSensor,
   MouseSensor,
   pointerWithin,
   rectIntersection,
@@ -28,6 +27,7 @@ import {call, type BoardData, type CardT, type LaneT} from '../api';
 import {boardLabelsKey} from '../cards/use-card';
 import {loadStyles} from '../styles';
 import {pauseBoardSync} from '../use-board-sync';
+import {CardKeyboardSensor, dragInstructionsKey} from './card-keyboard-sensor';
 import type {BoardActions, Undoable} from './actions';
 import type {BulkUndoStep} from './bulk-run';
 import {boardPeopleQuery} from './board-people';
@@ -109,7 +109,7 @@ export function Swimlanes({
   const [held, setHeld] = useState<Held>(null);
   const [overCell, setOverCell] = useState<string | null>(null);
   useEffect(() => () => pauseBoardSync(false), []);
-  const sensors = useSensors(useSensor(MouseSensor, MOUSE_OPTIONS), useSensor(TouchSensor, TOUCH_OPTIONS), useSensor(KeyboardSensor, KEYBOARD_OPTIONS));
+  const sensors = useSensors(useSensor(MouseSensor, MOUSE_OPTIONS), useSensor(TouchSensor, TOUCH_OPTIONS), useSensor(CardKeyboardSensor, KEYBOARD_OPTIONS));
 
   /** The cell and the card list a drag id points at, from the rows on screen. */
   const cellOf = (row: RowKey, laneId: number) => rowsRef.current.find(r => r.key === row)?.lanes.find(l => l.id === laneId) ?? null;
@@ -259,7 +259,7 @@ export function Swimlanes({
       onDragCancel: () => t('dnd.cancelled'),
     };
   }, [t, nameOf]); // eslint-disable-line react-hooks/exhaustive-deps
-  const accessibility = useMemo(() => ({announcements, screenReaderInstructions: {draggable: t('dnd.instructions')}}), [announcements, t]);
+  const accessibility = useMemo(() => ({announcements, screenReaderInstructions: {draggable: t(dragInstructionsKey())}}), [announcements, t]);
 
   const cardHandlers = useMemo(
     () => ({onEdit: handlers.onEditCard, onArchive: handlers.onArchiveCard, onMove: handlers.onMoveCard, onCopyLink: handlers.onCopyCardLink, onToggleDone: handlers.onToggleCardDone}),

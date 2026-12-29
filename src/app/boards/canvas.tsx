@@ -9,7 +9,6 @@ import {
   type DragStartEvent,
   getFirstCollision,
   type KeyboardCoordinateGetter,
-  KeyboardSensor,
   MouseSensor,
   pointerWithin,
   rectIntersection,
@@ -25,6 +24,7 @@ import {useToast} from '../../portal/ui';
 import type {BoardData, CardT, LaneT} from '../api';
 import {findCard, moveCardInLanes} from '../board-state';
 import {pauseBoardSync} from '../use-board-sync';
+import {CardKeyboardSensor, dragInstructionsKey} from './card-keyboard-sensor';
 import type {BoardActions, Undoable} from './actions';
 import {groupDrop} from './bulk-run';
 import {CardFace, coverAttrs} from './card';
@@ -135,7 +135,7 @@ export function BoardCanvas({
     return rect ? {x: rect.left, y: rect.top} : {x: args.currentCoordinates.x + 1, y: args.currentCoordinates.y};
   };
   const keyboardOptions = useMemo(() => ({coordinateGetter: ((event, args) => keyboardMove.current(event, args)) as KeyboardCoordinateGetter}), []);
-  const sensors = useSensors(useSensor(MouseSensor, MOUSE_OPTIONS), useSensor(TouchSensor, TOUCH_OPTIONS), useSensor(KeyboardSensor, keyboardOptions));
+  const sensors = useSensors(useSensor(MouseSensor, MOUSE_OPTIONS), useSensor(TouchSensor, TOUCH_OPTIONS), useSensor(CardKeyboardSensor, keyboardOptions));
 
   // Lanes: nearest lane. Cards: the lane/card under the pointer, then the closest card inside that lane.
   const collision = useCallback<CollisionDetection>(args => {
@@ -336,7 +336,7 @@ export function BoardCanvas({
   // lane ids against the saved order, so showing them in another order is safe.
   const shown = useMemo(() => (lanes.some(l => l.pinned) ? [...lanes.filter(l => l.pinned), ...lanes.filter(l => !l.pinned)] : lanes), [lanes]);
   const laneIds = useMemo(() => shown.map(l => `lane-${l.id}`), [shown]);
-  const accessibility = useMemo(() => ({announcements, screenReaderInstructions: {draggable: t('dnd.instructions')}}), [announcements, t]);
+  const accessibility = useMemo(() => ({announcements, screenReaderInstructions: {draggable: t(dragInstructionsKey())}}), [announcements, t]);
   const activeLane = active?.type === 'lane' ? (lanes.find(l => l.id === active.id) ?? null) : null;
 
   return (
