@@ -15,7 +15,7 @@ This file is the master plan: one row per item, worked through **in order, one a
 | D6 | Plans: everything is on every plan, Free included, except: outgoing webhooks and flow metrics (Pro and Team), workspace export (Team). New Flow triggers and actions count against the existing Flow-run limits (`plan_limits`). |
 | D7 | Out of this plan, to revisit later: native mobile apps, Slack/GitHub/Google Calendar add-ons, offline mode, custom workspace roles. |
 | D8 | Deleted table, timeline and swimlane code (removed in commit `1ff35c1`) is a reference only. Each view is rebuilt to the current rules and UI kit. |
-| D9 | One feature per PR. The only pair is colour covers + card ageing (item 6). |
+| D9 | One feature per PR. The only pair is colour covers + card ageing (item 6). Changed 2026-12-29: from wave 2, each wave ships as ONE PR (`feat/wave-<n>`) that merges the wave's item branches with one merge commit per item. |
 | D10 | The unused tables (`time_entries`, `time_timers`, `card_dependencies`, the `cards.blocked_by_count` / `blocking_count` columns) are left alone. Whether item 9 reuses `card_links` is decided in that item's grilling session. |
 | D11 | Each feature adds sample rows to `prisma/seed.sql` where it has something to show, and every new write route refuses the read-only demo admin, with a test (`STORE-LISTING.md` §6, `docs/agent/store-apps.md`). |
 | D12 | The agent creates `feat/<name>` (or `fix/<name>`) from the latest `main`, commits there and writes the PR title and description. The developer pushes, opens and merges the PR. Changed 2026-12-29: items are built in parallel waves of 2 or 3 (waves: 7+8+15, 14+16+13, 9+17+12, 10+11, 18+19), one agent, worktree, branch and test database per item; each wave starts from the latest `main`, every branch is checked to merge cleanly with the others, and the next wave starts from the new `main`. |
@@ -55,10 +55,10 @@ Effort is from the gap report §6 and is a rough guess. "Plan" is the plan gatin
 | 10 | Sub-cards (parent / child) | C12 | 1 to 2 w | all | `feat/sub-cards` | Not started |
 | 11 | **Flows expansion**: card and board buttons, more triggers, conditions and actions, email action, run log | A1 to A7 | 2 to 3 w | all (run limits apply) | `feat/flows-expansion` | Not started (after item 1) |
 | 12 | **Outgoing webhooks** | I4 | 1 to 2 w | Pro, Team | `feat/webhooks` | Not started |
-| 13 | **iCal feed** | I8 | 2 d | all | `feat/ical-feed` | Not started |
-| 14 | More custom field types: multi-select, URL, person | C10 | 1 to 2 d | all | `feat/custom-field-types` | Not started |
+| 13 | **iCal feed** | I8 | 2 d | all | `feat/ical-feed` (in `feat/wave-2`) | Done: spec `features/ical-feed.md`; personal private calendar link in Settings › Notifications; routes `/calendar-feed` and the public `/calendar/<token>.ics` |
+| 14 | More custom field types: multi-select, URL, person | C10 | 1 to 2 d | all | `feat/custom-field-types` (in `feat/wave-2`) | Done: spec `features/custom-field-types.md`; no new route |
 | 15 | Board watch | K4 | 1 d | all | `feat/board-watch` | Done: spec `features/board-watch.md`; eye toggle in the board header, watchers hear about every card on the board; new route `PUT /boards/:id/watch` (demo admin refused) |
-| 16 | Voting | C19 | 1 d | all | `feat/card-voting` | Not started |
+| 16 | Voting | C19 | 1 d | all | `feat/card-voting` (in `feat/wave-2`) | Done: spec `features/card-voting.md`; Voting board setting; route `PUT /cards/:id/vote` |
 | 17 | **Flow metrics**: cumulative flow, cycle and lead time | R2, R3 | 1 to 2 w | Pro, Team | `feat/flow-metrics` | Not started |
 | 18 | **CSV and Jira import, workspace export** | I1, I2 | 1 to 2 w | import: all; workspace export: Team | `feat/import-export` | Not started |
 | 19 | Board templates with content | T1, T3 | 1 w | all | `feat/board-templates` | Not started |
@@ -71,7 +71,7 @@ Effort is from the gap report §6 and is a rough guess. "Plan" is the plan gatin
 - Item 9: reuse `card_links` or a new table; how a link to a card on a private board shows to someone without access.
 - Item 11: which triggers and actions ship first; whether HTTP actions are allowed (outbound calls from a job only); run-log retention.
 - Item 12: board-level or workspace-level webhooks; retry and auto-disable rules; signing secret storage.
-- Item 13: the feed link is a capability link (like board share links, stored hashed); confirm it fits the "no token code" rule in review before building.
+- Item 13: settled 2026-12-29: a read-only capability link that reuses the board share link's helpers (no new token code), reviewed; it ends with every security event (`features/ical-feed.md`).
 - Item 17: first check that bulk and Flow moves also write `card.moved` activity (unverified in the gap report).
 - Item 18: which Jira export format (CSV only, or the XML/JSON backup).
 
