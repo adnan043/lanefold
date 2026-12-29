@@ -115,6 +115,7 @@ model User {
   templatesCreated       CardTemplate[]
   timeEntries            TimeEntry[]
   timer                  TimeTimer?
+  calendarFeed           CalendarFeed?
 
   @@index([status, id])
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "users_name_trgm_idx")
@@ -123,6 +124,21 @@ model User {
 
 /// A role: a named set of permissions. `is_system` roles (owner, admin,
 /// member) are seeded and cannot be deleted; `owner` cannot be edited.
+/// Roadmap item 13 (docs/product/features/ical-feed.md): a person's private calendar feed link, at most one. Only the
+/// SHA-256 of the link's token is kept (the link is shown once, like a board's public link); Reset replaces the hash and
+/// Turn off deletes the row, so the old link stops at once. Goes with the account (cascade).
+model CalendarFeed {
+  userId     Int       @id @map("user_id")
+  tokenHash  String    @unique @map("token_hash") @db.VarChar(64)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// The last time a calendar app read the feed (written at most once an hour).
+  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("calendar_feeds")
+}
+
 model Role {
   id          Int      @id @default(autoincrement())
   slug        String   @unique @db.VarChar(48)

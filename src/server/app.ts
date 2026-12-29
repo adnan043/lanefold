@@ -46,6 +46,7 @@ import {boardMemberRoutes} from './routes/board-members';
 import {boardAccessRequestRoutes} from './routes/board-access-requests';
 import {flowRoutes} from './routes/flows';
 import {publicBoardRoutes} from './routes/public-board';
+import {calendarFeedRoutes, calendarFileRoutes} from './routes/calendar-feed';
 import {emailSetupRoutes} from './routes/email-setup';
 import {accountExportRoutes} from './routes/account-export';
 import {userSearchRoutes} from './routes/user-search';
@@ -154,15 +155,15 @@ export function dbFailure(err: unknown): {busy: boolean; unreachable: boolean; b
 }
 
 /**
- * The request path for a log line, without secrets: a public board's share token (`/public/boards/<token>`, `/b/<token>`)
- * and any other token-like segment (long, not a number) become `:token` (OPS-13).
+ * The request path for a log line, without secrets: a public board's share token (`/public/boards/<token>`, `/b/<token>`),
+ * a calendar feed's (`/calendar/<token>.ics`) and any other token-like segment (long, not a number) become `:token` (OPS-13).
  */
 export function redactPath(path: string): string {
   return path
     .split('/')
     .map((part, i, all) => {
       const prev = all[i - 1];
-      if (part && (prev === 'b' || (prev === 'boards' && all[i - 2] === 'public'))) return ':token';
+      if (part && (prev === 'b' || prev === 'calendar' || (prev === 'boards' && all[i - 2] === 'public'))) return ':token';
       // Route words (`access-requests`) have no digits; tokens and ids of 16+ characters mix letters and digits.
       return part.length >= 16 && /\d/.test(part) && /[A-Za-z]/.test(part) ? ':token' : part;
     })
@@ -209,6 +210,9 @@ export const app = new Hono()
   // stands in for `csrf`. It writes nothing. Known template defect: `formCsrf` refuses the helper's request (not a form),
   // so the app polls until the template is fixed (docs/audit/upstream-issues.md Issue 6).
   .route('/', realtimeRoutes)
+  // A person's calendar feed (`GET /calendar/<token>.ics`, routes/calendar-feed.ts): GET only, read by calendar apps,
+  // so before `csrf`, whose GET pass only sets its cookie; the feed answers with none. It writes nothing.
+  .route('/', calendarFileRoutes)
   .use(csrf)
   // No route here takes a big body; uploads never pass through the Worker.
   .use(bodyLimit({maxSize: 64 * 1024, onError: c => c.json(problem('too_large', 'That request is too large.'), 413)}))
@@ -288,6 +292,7 @@ export const app = new Hono()
   .route('/', boardAccessRequestRoutes)
   .route('/', flowRoutes)
   .route('/', publicBoardRoutes)
+  .route('/', calendarFeedRoutes)
   // The phone app's own routes, one folder per API version (src/server/mobile/). Keep this line.
   .route('/mobile', mobileRoutes)
 

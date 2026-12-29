@@ -190,6 +190,7 @@ describe('server guard: route guards', () => {
     'src/server/routes/checkout.ts:GET /gateways': 'public list of ways to pay for a price key',
     'src/server/routes/checkout.ts:GET /:id': 'checkout status by unguessable id (format-checked), as payments.md describes',
     'src/server/routes/public-board.ts:GET /public/boards/:token': 'public read-only board: the unguessable hashed share token in the where is the capability; no viewer is read',
+    'src/server/routes/calendar-feed.ts:GET /calendar/:file': 'a person\'s calendar feed for calendar apps: the unguessable hashed token in the where is the capability (same pattern as the public board), read-only, no viewer or cookie read; the access rule is in the query',
     'src/server/routes/billing.ts:GET /billing/public-plans': 'public pricing page data: plan limits and catalogue amounts only, cached, no viewer read, price keys stripped',
     'src/server/routes/site.ts:GET /': 'the public brand (name, logo), re-projected field by field',
   };
