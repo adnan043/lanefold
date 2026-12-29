@@ -8,7 +8,7 @@ import {reserveCardNumbers} from '../card-number';
 import {MAX_CARDS_PER_LANE} from '../entitlements';
 import {softLimited} from '../soft-limit';
 import {idOf, invalid, objectOf, textField} from '../validation';
-import {webhooksAfterResponse, webhooksAfterResponseFor} from '../webhooks/deliver';
+import {webhooksAfterResponse} from '../webhooks/deliver';
 import {notFound} from '../workspaces';
 import {bumpRev, keysAtEnd, laneFor, MAX_LANES, noStore, order, refused, writeTx, type Tx} from './boards';
 
@@ -256,7 +256,7 @@ export const laneActionRoutes = new Hono()
       const rev = await bumpRev(tx, ctx.boardId, workspaceId);
       // ONE statement under the lock: archive the lane's open cards, lower its counter by that many, and write the
       // activity row, the last two only when a card was archived.
-      const [row] = await tx.$queryRaw<{archived: number}[]>`
+      const [row] = await tx.$queryRaw<{archived: number; ids: number[]}[]>`
         WITH k AS (
           UPDATE cards SET archived_at = now(), updated_rev = ${rev}::bigint, updated_at = now()
           WHERE workspace_id = ${workspaceId}::int AND board_id = ${ctx.boardId}::int AND lane_id = ${ctx.lane.id}::int AND archived_at IS NULL
@@ -276,23 +276,12 @@ export const laneActionRoutes = new Hono()
           SELECT ${workspaceId}::int, ${ctx.boardId}::int, k.id, ${userId}::int, 'card.archived', jsonb_build_object('partOf', 'lane.updated')
           FROM k
         )
-        SELECT c AS archived FROM n`;
-      return {archived: row?.archived ?? 0, rev};
+        SELECT c AS archived, (SELECT COALESCE(array_agg(id), '{}') FROM k) AS ids FROM n`;
+      return {archived: row?.archived ?? 0, ids: row?.ids ?? [], rev};
     });
-    // Roadmap item 12: one `card.archived` per card. Which cards is read after the answer, and only when the workspace
-    // has a webhook for this board: the cards of this lane this write archived (stamped with its rev).
-    if (out.archived > 0) {
-      const db = c.var.db;
-      const laneId = ctx.lane.id;
-      await webhooksAfterResponseFor(c, db, {workspaceId, boardId: ctx.boardId}, async () => {
-        const cards = await db.card.findMany({
-          where: {workspaceId, boardId: ctx.boardId, laneId, updatedRev: out.rev, archivedAt: {not: null}},
-          select: {id: true},
-          take: MAX_CARDS_PER_LANE,
-        });
-        return cards.map(card => ({type: 'card.archived' as const, workspaceId, boardId: ctx.boardId, cardId: card.id, actorId: userId}));
-      });
-    }
+    // Roadmap item 12: one `card.archived` per card, for exactly the cards this statement archived (its own RETURNING),
+    // so a card restored or edited right after can't drop out of the events.
+    await webhooksAfterResponse(c, c.var.db, out.ids.map(cardId => ({type: 'card.archived' as const, workspaceId, boardId: ctx.boardId, cardId, actorId: userId})));
     return c.json({archived: out.archived, rev: String(out.rev)});
   })
 

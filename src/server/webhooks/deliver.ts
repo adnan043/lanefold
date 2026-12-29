@@ -79,30 +79,6 @@ export async function webhooksAfterResponse(
   await afterResponse(c, 'webhooks', () => queueWebhookEvents(db, url, stamped));
 }
 
-/**
- * The same for a write whose events cost a read to list (archive all cards of a list): after the answer, ONE indexed
- * read asks whether the workspace has an enabled webhook for this board; only then `load` lists the events. A write in
- * a workspace without webhooks costs nothing more.
- */
-export async function webhooksAfterResponseFor(
-  c: WithExecutionCtx & {readonly req: {readonly url: string}},
-  db: PrismaClient,
-  scope: {workspaceId: number; boardId: number},
-  load: () => Promise<WebhookEventInput[]>,
-): Promise<void> {
-  const url = c.req.url;
-  await afterResponse(c, 'webhooks', async () => {
-    const any = await db.webhookEndpoint.findFirst({
-      where: {workspaceId: scope.workspaceId, enabled: true, OR: [{boardId: null}, {boardId: scope.boardId}]},
-      select: {id: true},
-    });
-    if (!any) return;
-    const occurredAt = new Date().toISOString();
-    const events = (await load()).map(event => ({...event, id: newEventId(), occurredAt}));
-    await queueWebhookEvents(db, url, events);
-  });
-}
-
 /** Adds the deliveries of these events (one workspace) and arms the sender. Returns how many rows were added. */
 export async function queueWebhookEvents(db: PrismaClient, requestUrl: string, events: readonly WebhookEvent[]): Promise<number> {
   const first = events[0];
