@@ -1,6 +1,7 @@
 import {addMonths, monthGrid, parseISODate, toISODate} from '../../../portal/ui/date';
 import type {CardT, LaneT} from '../../api';
 import {byPosition} from '../../board-state';
+import {type AnyFieldValue, shortUrl} from '../../../lib/field-values';
 
 /** Pure logic of the Table and Calendar views and the view choice (the Timeline's own: timeline-logic.ts): no React, no network (tests/board-views.test.ts). */
 
@@ -17,7 +18,7 @@ export const TABLE_MAX_CARDS = 1000;
 
 export type Row = {card: CardT; laneId: number; laneName: string; laneIndex: number};
 export type SortDir = 'asc' | 'desc';
-export const SORT_KEYS = ['number', 'title', 'lane', 'due', 'start', 'labels', 'members', 'priority', 'checklist', 'comments'] as const;
+export const SORT_KEYS = ['number', 'title', 'lane', 'due', 'start', 'labels', 'members', 'priority', 'checklist', 'comments', 'votes'] as const;
 /** A column of the card, or a custom field's column (`field:<id>`). */
 export type SortKey = (typeof SORT_KEYS)[number] | `field:${number}`;
 export type Sort = {key: SortKey; dir: SortDir};
@@ -71,8 +72,12 @@ export const tableLimitReached = (lanes: LaneT[], max = TABLE_MAX_CARDS) => load
 
 export const PRIORITY_RANK: Record<string, number> = {none: 0, low: 1, medium: 2, high: 3, urgent: 4};
 
-/** A custom field value as something to sort on (undefined: no value, sorts last). Dropdowns sort in option order. */
-export function fieldSortValue(field: {type: string; options?: {id: number}[]}, value: string | number | boolean | null | undefined): string | number | undefined {
+/**
+ * A custom field value as something to sort on (undefined: no value, sorts last). Dropdowns sort in option order, a
+ * multi-select by its first option in that order; a link by how it reads (host and path), a person by name (a former
+ * member last).
+ */
+export function fieldSortValue(field: {type: string; options?: {id: number}[]}, value: AnyFieldValue | null | undefined): string | number | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   switch (field.type) {
     case 'number':
@@ -83,6 +88,15 @@ export function fieldSortValue(field: {type: string; options?: {id: number}[]}, 
       const at = field.options?.findIndex(o => o.id === value) ?? -1;
       return at >= 0 ? at : undefined;
     }
+    case 'multi': {
+      if (!Array.isArray(value)) return undefined;
+      const at = value.map(id => field.options?.findIndex(o => o.id === id) ?? -1).filter(i => i >= 0);
+      return at.length ? Math.min(...at) : undefined;
+    }
+    case 'url':
+      return typeof value === 'string' ? shortUrl(value, 2048) : undefined;
+    case 'person':
+      return typeof value === 'object' && !Array.isArray(value) && !value.former && value.name ? value.name : undefined;
     case 'date':
     case 'text':
       return typeof value === 'string' ? value : undefined;
@@ -124,6 +138,8 @@ export function sortRows(rows: Row[], sort: Sort, locale = 'en', fieldValue?: (c
         return c.checklistTotal > 0 ? c.checklistDone / c.checklistTotal : undefined;
       case 'comments':
         return c.commentCount;
+      case 'votes':
+        return c.voteCount ?? 0;
       default:
         return fieldId !== null && fieldValue ? fieldValue(c.id, fieldId) : undefined;
     }

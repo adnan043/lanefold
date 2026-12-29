@@ -97,8 +97,10 @@ model User {
   cardsCreated           Card[]
   cardMemberships        CardMember[]
   cardWatches            CardWatcher[]
+  cardVotes              CardVote[]
   staleReminders         StaleReminder[]
   dueReminders           DueReminder[]
+  personFieldValues      CardFieldValue[]
   checklistItemsAssigned ChecklistItem[]
   itemDueReminders       ItemDueReminder[]
   comments               Comment[]
@@ -115,6 +117,7 @@ model User {
   templatesCreated       CardTemplate[]
   timeEntries            TimeEntry[]
   timer                  TimeTimer?
+  calendarFeed           CalendarFeed?
 
   @@index([status, id])
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "users_name_trgm_idx")
@@ -136,6 +139,24 @@ model Role {
   users       UserRole[]
 
   @@map("roles")
+}
+
+/// Roadmap item 13 (docs/product/features/ical-feed.md): a person's private calendar feed link, at most one. Only the
+/// SHA-256 of the link's token is kept (the link is shown once, like a board's public link); Reset replaces the hash and
+/// Turn off deletes the row, so the old link stops at once. Goes with the account (cascade).
+model CalendarFeed {
+  userId         Int       @id @map("user_id")
+  tokenHash      String    @unique @map("token_hash") @db.VarChar(64)
+  /// The owner's `users.session_version` when this link was made: any security event that bumps it (password change
+  /// or reset, new email, sign out everywhere, suspension) ends the link too.
+  sessionVersion Int       @map("session_version")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// The last time a calendar app read the feed (written at most once an hour).
+  lastUsedAt     DateTime? @map("last_used_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("calendar_feeds")
 }
 
 /// The permission catalogue: one row per codename (`site:user:read`,
@@ -672,6 +693,9 @@ model Board {
   cardNumbers    Boolean   @default(false) @map("card_numbers")
   /// Card aging (docs/product/features/card-covers-aging.md): cards that sit in one list fade on the board. Off by default.
   cardAging      Boolean   @default(false) @map("card_aging")
+  /// Voting (docs/product/features/card-voting.md): members may give each card one vote. Off by default; turning it off
+  /// hides the votes and refuses new ones, and keeps the rows (they show again when it is turned back on).
+  voting         Boolean   @default(false) @map("voting")
   /// Who may add people to the board ("Share"): `admins` (board admins) or `members` (any board member who is not a guest).
   memberInvites  String    @default("admins") @map("member_invites") @db.VarChar(10)
   /// Workspace members may join a workspace-visible board themselves ("Join board").
@@ -941,6 +965,8 @@ model Card {
   checklistDone    Int       @default(0) @map("checklist_done")
   commentCount     Int       @default(0) @map("comment_count")
   attachmentCount  Int       @default(0) @map("attachment_count")
+  /// Votes on the card (card_votes rows), kept in step by the vote route and the cleanups in the same transaction.
+  voteCount        Int       @default(0) @map("vote_count")
   /// Cards that block this one / cards this one blocks (kept in step with `card_dependencies` by its routes).
   blockedByCount   Int       @default(0) @map("blocked_by_count")
   blockingCount    Int       @default(0) @map("blocking_count")
@@ -957,6 +983,7 @@ model Card {
   lane           Lane             @relation(fields: [laneId], references: [id], onDelete: Cascade)
   members        CardMember[]
   watchers       CardWatcher[]
+  votes          CardVote[]
   dueReminders   DueReminder[]
   staleReminders StaleReminder[]
   labels         CardLabel[]
@@ -964,6 +991,7 @@ model Card {
   comments       Comment[]
   attachments    Attachment[]
   fieldValues    CardFieldValue[]
+  fieldOptions   CardFieldOption[]
   blockers       CardDependency[] @relation("blocked")
   blocks         CardDependency[] @relation("blocker")
   recurrence     CardRecurrence?
@@ -1013,6 +1041,23 @@ model CardWatcher {
   @@id([cardId, userId])
   @@index([userId, cardId])
   @@map("card_watchers")
+}
+
+/// Voting (docs/product/features/card-voting.md): one vote per person per card. `cards.vote_count` follows it in the
+/// same transaction. The key (card_id, user_id) makes a vote idempotent and serves the voters list by card;
+/// (user_id, workspace_id) serves the cleanup when someone leaves a workspace and the user_id foreign key.
+model CardVote {
+  cardId      Int      @map("card_id")
+  userId      Int      @map("user_id")
+  workspaceId Int      @map("workspace_id")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  card Card @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([cardId, userId])
+  @@index([userId, workspaceId])
+  @@map("card_votes")
 }
 
 /// One row per reminder already sent (card, person, due day): the job's dedupe key. Cleared a week after the due day.
@@ -1382,7 +1427,8 @@ model FileDeletion {
   @@map("file_deletions")
 }
 
-/// A custom field a board defines for its cards. `type`: text, number, date, checkbox or dropdown (validator + CHECK).
+/// A custom field a board defines for its cards. `type`: text, number, date, checkbox, dropdown, multi (multi-select),
+/// url or person (validator + CHECK).
 model CustomField {
   id          Int      @id @default(autoincrement())
   boardId     Int      @map("board_id")
@@ -1396,6 +1442,7 @@ model CustomField {
   board   Board               @relation(fields: [boardId], references: [id], onDelete: Cascade)
   options CustomFieldOption[]
   values  CardFieldValue[]
+  picks   CardFieldOption[]
 
   @@index([workspaceId, boardId, id])
   /// The boards -> custom_fields cascade (audit DATA-1).
@@ -1410,8 +1457,9 @@ model CustomFieldOption {
   name        String @db.VarChar(40)
   colorHex    String @map("color_hex") @db.VarChar(7)
 
-  field  CustomField      @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+  field  CustomField       @relation(fields: [fieldId], references: [id], onDelete: Cascade)
   values CardFieldValue[]
+  picks  CardFieldOption[]
 
   @@index([workspaceId, fieldId, id])
   /// The custom_fields -> options cascade (audit DATA-1).
@@ -1429,15 +1477,43 @@ model CardFieldValue {
   dateValue   DateTime? @map("date_value") @db.Date
   boolValue   Boolean?  @map("bool_value")
   optionId    Int?      @map("option_id")
+  /// url: http(s) only, at most 2048 characters (checked by the route); shown as a link, never fetched by the server.
+  urlValue    String?   @map("url_value") @db.VarChar(2048)
+  /// person: someone who could see the board when it was set. Kept if they lose access (shown as "Former member");
+  /// gone with their account.
+  personId    Int?      @map("person_id")
 
   card   Card               @relation(fields: [cardId], references: [id], onDelete: Cascade)
   field  CustomField        @relation(fields: [fieldId], references: [id], onDelete: Cascade)
   option CustomFieldOption? @relation(fields: [optionId], references: [id], onDelete: SetNull)
+  person User?              @relation(fields: [personId], references: [id], onDelete: Cascade)
 
   @@id([cardId, fieldId])
   @@index([fieldId, cardId])
   @@index([optionId])
+  /// The users -> card_field_values cascade (an account deleted).
+  @@index([personId])
   @@map("card_field_values")
+}
+
+/// A multi-select value: one row per chosen option (a join table, never Json or an array column), at most 10 per card
+/// and field (checked by the route). Deleting the option, the field or the card removes the row.
+/// The key (card_id, field_id, option_id) serves a card's read; (field_id, card_id) the Table view's board-wide read.
+model CardFieldOption {
+  cardId      Int @map("card_id")
+  fieldId     Int @map("field_id")
+  optionId    Int @map("option_id")
+  workspaceId Int @map("workspace_id")
+
+  card   Card              @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  field  CustomField       @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+  option CustomFieldOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+
+  @@id([cardId, fieldId, optionId])
+  @@index([fieldId, cardId])
+  /// The custom_field_options -> card_field_options cascade.
+  @@index([optionId])
+  @@map("card_field_options")
 }
 
 /// "blocker blocks blocked", both cards on the same board. No cycles (checked in the route, under the board lock).

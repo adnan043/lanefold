@@ -3,6 +3,7 @@ import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import {useT} from '../../i18n';
 import {Icon, LoadingBlock, Notice, RadioCards, Select, useToast} from '../../portal/ui';
 import {type ApiError, call} from '../api';
+import {CalendarFeedCard} from './calendar-feed';
 import {SettingsPage, SettingsRow, SettingsSection} from './parts';
 
 type Mode = 'off' | 'digest' | 'immediate';
@@ -153,6 +154,7 @@ export function NotificationSettings() {
         )}
       </SettingsSection>
       <DigestCard />
+      <CalendarFeedCard />
     </SettingsPage>
   );
 }

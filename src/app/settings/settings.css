@@ -1195,3 +1195,40 @@
 .lf-set .lf-audit-more {
   padding-block-end: 1rem;
 }
+
+/* ---- Notifications › Calendar feed (calendar-feed.tsx, docs/product/features/ical-feed.md) ---- */
+.lf-cal-feed {
+  display: grid;
+  gap: 1rem;
+}
+.lf-cal-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem 0.75rem;
+}
+.lf-cal-link > .field {
+  flex: 1 1 18rem;
+  min-inline-size: 0;
+  margin: 0;
+}
+.lf-cal-link input {
+  inline-size: 100%;
+  min-inline-size: 0;
+  text-overflow: ellipsis;
+}
+.lf-cal-steps {
+  display: grid;
+  gap: 0.5rem;
+}
+.lf-cal-steps p {
+  margin: 0;
+}
+.lf-cal-steps ul {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+  padding-inline-start: 1.25rem;
+  font-size: var(--set-small);
+  line-height: 1.5;
+}

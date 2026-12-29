@@ -14,6 +14,7 @@ import {toggleLabelMode} from './label-mode';
 import {type QuickTarget, setQuickAction} from './quick-action';
 import {MAX_SELECTED, useIsSelected, useSelection, useSelectMode} from './selection';
 import {useCardAge} from './aging-context';
+import {useVotingOn} from './voting-context';
 
 /**
  * A colour cover's attributes for the element that wraps a card face (the list item, a drag overlay): the colour's
@@ -83,7 +84,9 @@ export const CardFace = memo(function CardFace({card, canWrite, handlers}: {card
   const members = card.members ?? [];
   const moreLabels = (card.labelCount ?? labels.length) - labels.length;
   const moreMembers = (card.memberCount ?? members.length) - members.length;
-  const hasCounts = card.checklistTotal > 0 || card.commentCount > 0 || card.attachmentCount > 0;
+  // Voting: the count, only while the board's Voting is on and the card has a vote (docs/product/features/card-voting.md).
+  const votes = useVotingOn() ? (card.voteCount ?? 0) : 0;
+  const hasCounts = card.checklistTotal > 0 || card.commentCount > 0 || card.attachmentCount > 0 || votes > 0;
   const hasMeta = !full && (PRIORITY_CLASS[card.priority] !== undefined || Boolean(card.dueDate) || hasCounts || members.length > 0 || ageBadge !== null);
   const counts = (
     <>
@@ -103,6 +106,13 @@ export const CardFace = memo(function CardFace({card, canWrite, handlers}: {card
         <span className="lf-meta" title={t('card.attachments', {count: card.attachmentCount})}>
           <Icon name="paperclip" size={14} />
           {card.attachmentCount}
+        </span>
+      )}
+      {votes > 0 && (
+        <span className="lf-meta" title={t('cd.voteCount', {count: votes})} data-voted={card.votedByMe ? '' : undefined}>
+          <Icon name="thumbs-up" size={14} />
+          <span aria-hidden="true">{votes}</span>
+          <span className="sr-only">{t('cd.voteCount', {count: votes})}</span>
         </span>
       )}
     </>

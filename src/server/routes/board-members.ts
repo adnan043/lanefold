@@ -353,13 +353,13 @@ export const boardMemberRoutes = new Hono()
           ON CONFLICT (board_id, user_id) DO UPDATE SET removed_at = EXCLUDED.removed_at`;
       }
       // The board row is locked here (bumpRev), so the visibility read below is the one that stands until commit.
-      await bumpRev(tx, boardId, workspaceId);
+      const rev = await bumpRev(tx, boardId, workspaceId);
       const [row] = await tx.$queryRaw<{visibility: string; wsRole: string | null}[]>`
         SELECT b.visibility, (SELECT role FROM workspace_members WHERE workspace_id = ${workspaceId} AND user_id = ${targetId}) AS "wsRole"
         FROM boards b WHERE b.id = ${boardId} AND b.workspace_id = ${workspaceId}`;
       // A guest loses the board whatever its visibility; a member only a private one (owners/admins never).
       const lostAccess = !!row && (row.wsRole === null || (row.visibility === 'private' && row.wsRole !== 'owner' && row.wsRole !== 'admin'));
-      if (lostAccess) await dropBoardTraces(tx, boardId, workspaceId, targetId);
+      if (lostAccess) await dropBoardTraces(tx, boardId, workspaceId, targetId, rev);
       await tx.activity.create({
         data: {workspaceId, boardId, actorId: me, kind: self ? 'board.member_left' : 'board.member_removed', meta: {userId: targetId}},
       });
@@ -669,10 +669,12 @@ export const boardMemberRoutes = new Hono()
 
 /**
  * The person can no longer open this board: take them off its cards, checklist items, followed cards, the board's
- * watch and notifications. ONE statement (data-modifying CTEs), each part limited to this board's rows of ONE
- * person through an index on user_id / assignee_id; every value bound.
+ * watch, their votes on its cards (each card's count drops by one and the card is stamped with `rev`, the board's
+ * revision the caller just bumped, so open boards see the new count) and notifications. ONE statement (data-modifying
+ * CTEs), each part limited to this board's rows of ONE person through an index on user_id / assignee_id; every value
+ * bound. The caller holds the board's row lock (bumpRev), so two cleanups of one board never update its cards at once.
  */
-async function dropBoardTraces(tx: Prisma.TransactionClient, boardId: number, workspaceId: number, userId: number) {
+async function dropBoardTraces(tx: Prisma.TransactionClient, boardId: number, workspaceId: number, userId: number, rev: bigint) {
   await tx.$executeRaw`
     WITH board_cards AS (SELECT id FROM cards WHERE board_id = ${boardId} AND workspace_id = ${workspaceId}),
     assigned AS (
@@ -682,6 +684,12 @@ async function dropBoardTraces(tx: Prisma.TransactionClient, boardId: number, wo
       DELETE FROM card_watchers w WHERE w.user_id = ${userId} AND w.card_id IN (SELECT id FROM board_cards)),
     watched AS (
       DELETE FROM board_watchers bw WHERE bw.board_id = ${boardId} AND bw.user_id = ${userId} AND bw.workspace_id = ${workspaceId}),
+    unvoted AS (
+      DELETE FROM card_votes v WHERE v.user_id = ${userId} AND v.workspace_id = ${workspaceId} AND v.card_id IN (SELECT id FROM board_cards)
+      RETURNING v.card_id),
+    recounted AS (
+      UPDATE cards c SET vote_count = GREATEST(c.vote_count - 1, 0), updated_rev = ${rev}::bigint
+      FROM unvoted u WHERE c.id = u.card_id AND c.workspace_id = ${workspaceId}),
     items AS (
       UPDATE checklist_items ci SET assignee_id = NULL
       FROM checklists cl

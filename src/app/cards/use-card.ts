@@ -4,6 +4,7 @@ import {useMemo} from 'react';
 import {putFile} from '../../platform/files-browser';
 import {ApiError, type BoardData, call, type CardT} from '../api';
 import type {CoverColor} from '../../lib/card-cover';
+import {type AnyFieldValue, parseFieldUrl} from '../../lib/field-values';
 import {patchCard} from '../board-state';
 import type {ReactionT} from '../emoji';
 import {syncBoardNow, tracked} from '../use-board-sync';
@@ -36,11 +37,14 @@ export type AttachmentT = {
   mine: boolean;
   createdAt: string;
 };
-export type FieldType = 'dropdown' | 'text' | 'number' | 'date' | 'checkbox';
+export type FieldType = 'dropdown' | 'text' | 'number' | 'date' | 'checkbox' | 'multi' | 'url' | 'person';
 export type FieldOptionT = {id: number; name: string; colorHex: string};
 export type FieldT = {id: number; name: string; type: FieldType; options: FieldOptionT[]};
-/** text → string, number → number, date → 'YYYY-MM-DD', checkbox → boolean, dropdown → option id; no key = no value. */
-export type FieldValueT = string | number | boolean;
+/**
+ * text → string, number → number, date → 'YYYY-MM-DD', checkbox → boolean, dropdown → option id, multi → option ids,
+ * url → the link, person → {id, name, former}; no key = no value.
+ */
+export type FieldValueT = AnyFieldValue;
 export type CommentT = {id: number; authorId: number | null; authorName: string | null; body: string; edited: boolean; createdAt: string; mine: boolean; mentions: PersonT[]; reactions: ReactionT[]};
 /** What the cover picker sets: an image on the card, a colour (strip or full), or no cover. One cover at a time. */
 export type CoverChoice = {attachmentId: number} | {color: CoverColor; full: boolean} | null;
@@ -61,6 +65,10 @@ export type DetailT = {
   me: number;
   /** This person follows the card (their own flag; the bell tells them about its changes). */
   watching: boolean;
+  /** Voting (docs/product/features/card-voting.md): the board's setting, my own vote, and the first voters (names only). */
+  voting: boolean;
+  voted: boolean;
+  voters: PersonT[];
   canWrite: boolean;
   canAdmin: boolean;
   labelIds: number[];
@@ -342,13 +350,18 @@ export function useCardActions(boardId: number, cardId: number) {
       }));
     };
 
-    /** Custom fields: a value is optimistic-free (the server validates by type); null clears it. */
+    /**
+     * Custom fields: a value is optimistic-free (the server validates by type); null (or an empty text or list) clears
+     * it. A person is sent by id and kept as picked (name only); a link is kept as the server normalised it.
+     */
     const setFieldValue = async (fieldId: number, value: FieldValueT | null) => {
-      await send('PUT', `/cards/${cardId}/fields/${fieldId}`, {value});
+      const person = value !== null && typeof value === 'object' && !Array.isArray(value) ? value : null;
+      await send('PUT', `/cards/${cardId}/fields/${fieldId}`, {value: person ? person.id : value});
       set(d => {
         const next = {...d.fieldValues};
-        if (value === null || value === '') delete next[String(fieldId)];
-        else next[String(fieldId)] = typeof value === 'string' ? value.trim() : value;
+        if (value === null || value === '' || (Array.isArray(value) && value.length === 0)) delete next[String(fieldId)];
+        else if (typeof value === 'string') next[String(fieldId)] = d.fields.find(f => f.id === fieldId)?.type === 'url' ? (parseFieldUrl(value) ?? value.trim()) : value.trim();
+        else next[String(fieldId)] = value;
         return {...d, fieldValues: next};
       });
     };
@@ -389,7 +402,13 @@ export function useCardActions(boardId: number, cardId: number) {
       await tracked(() => call('DELETE', `/field-options/${optionId}`));
       set(d => {
         const next = {...d.fieldValues};
-        if (next[String(fieldId)] === optionId) delete next[String(fieldId)];
+        const had = next[String(fieldId)];
+        if (had === optionId) delete next[String(fieldId)];
+        else if (Array.isArray(had) && had.includes(optionId)) {
+          const left = had.filter(id => id !== optionId);
+          if (left.length) next[String(fieldId)] = left;
+          else delete next[String(fieldId)];
+        }
         return {...d, fieldValues: next, fields: d.fields.map(f => (f.id === fieldId ? {...f, options: f.options.filter(o => o.id !== optionId)} : f))};
       });
     };
@@ -407,8 +426,31 @@ export function useCardActions(boardId: number, cardId: number) {
       return res.watching;
     };
 
+    /**
+     * Give the card my vote or take it back (docs/product/features/card-voting.md). Writes run one after another and the
+     * server's answer (the count, my vote) goes into the panel and the board at once; the voters list is read again.
+     */
+    let voteChain: Promise<unknown> = Promise.resolve();
+    const setVote = (on: boolean): Promise<boolean> => {
+      const run = voteChain.then(async () => {
+        const res = await tracked(() => call<{voted: boolean; voteCount: number; card?: CardT}>('PUT', `/cards/${cardId}/vote`, {voted: on}));
+        qc.setQueryData<BoardData>(['board', boardId], d => (d ? {...d, lanes: patchCard(d.lanes, cardId, {voteCount: res.voteCount, votedByMe: res.voted})} : d));
+        set(d => ({
+          ...d,
+          voted: res.voted,
+          card: {...d.card, voteCount: res.voteCount},
+          voters: res.voted ? d.voters : d.voters.filter(p => p.id !== d.me),
+        }));
+        // My name joins the list where the server puts it (oldest vote first): read the panel again.
+        if (res.voted) void qc.invalidateQueries({queryKey: key});
+        return res.voted;
+      });
+      voteChain = run.catch(() => undefined);
+      return run;
+    };
+
     return {
-      setWatching, setFieldValue, createField, renameField, deleteField, reorderFields, addOption, deleteOption, copyCard,
+      setVote, setWatching, setFieldValue, createField, renameField, deleteField, reorderFields, addOption, deleteOption, copyCard,
       patchDetails, setLabel, createLabel, updateLabel, deleteLabel, setMember,
       addChecklist, renameChecklist, deleteChecklist, addItems, toggleItem, editItem, deleteItem, setItemAssignee, setItemDue, setItemDueTime,
       addComment, editComment, deleteComment, moreComments, reactComment,

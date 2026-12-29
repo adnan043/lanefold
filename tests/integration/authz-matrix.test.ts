@@ -144,6 +144,9 @@ const TABLE: Row[] = [
   // ---- card-detail.ts: following a card is personal, reading it is enough (viewers may) ----
   row('PUT /cards/:id/watch', 'resource', {path: r => `/cards/${r.card}/watch`, body: () => ({}), priv: true}),
   row('DELETE /cards/:id/watch', 'resource', {path: r => `/cards/${r.card}/watch`, priv: true}),
+  // card-votes.ts: write access to the card (member and up); the board's Voting is off in the fixtures, so the allowed
+  // roles answer 409 voting_off, after the access checks (no access 404, a viewer 403).
+  row('PUT /cards/:id/vote', 'resource', {path: r => `/cards/${r.card}/vote`, body: () => ({voted: true}), min: 'member', priv: true}),
   // ---- card-move-board.ts: to another board of the same workspace (the target needs write too) ----
   row('POST /cards/:id/move-to-board', 'resource', {path: r => `/cards/${r.card}/move-to-board`, body: r => ({boardId: Number(r.board), laneId: Number(r.lane2)}), min: 'member', priv: true}),
   row('POST /cards/:id/copy-to-board', 'resource', {path: r => `/cards/${r.card}/copy-to-board`, body: r => ({boardId: Number(r.board), laneId: Number(r.lane2)}), min: 'member', priv: true}),
@@ -377,6 +380,11 @@ const TABLE: Row[] = [
   row('PATCH /notification-email', 'self', {path: () => '/notification-email', body: () => ({mode: 'off'})}),
   row('GET /morning-digest', 'self'),
   row('PATCH /morning-digest', 'self', {path: () => '/morning-digest', body: () => ({hour: null})}),
+  // ---- calendar-feed.ts: the person's own calendar link (no id anywhere: the viewer's row only); the feed is public by token ----
+  row('GET /calendar-feed', 'self'),
+  row('POST /calendar-feed', 'self', {path: () => '/calendar-feed', body: () => ({})}),
+  row('DELETE /calendar-feed', 'self', {path: () => '/calendar-feed'}),
+  row('GET /calendar/:file', 'public', {path: () => `/calendar/${'A'.repeat(43)}.ics`, note: 'the hashed feed token is the capability; unknown token answers 404'}),
   // ---- audit fixes 2026-11-30 --------------------------------------------------------------
   row('GET /account/export', 'self'),
   row('GET /account/export/more', 'self', {path: () => '/account/export/more?list=comments&before=2147483647', note: 'PRIV-1: the next page of one of your own lists'}),

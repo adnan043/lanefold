@@ -15,6 +15,7 @@ import {clearQuickAction, peekQuickAction, pressQuickTarget} from '../boards/qui
 import {Attachments} from './attachments';
 import {Checklists} from './checklists';
 import {CustomFields} from './fields';
+import {Votes} from './votes';
 import {lazyWithRetry} from '../lazy';
 import {ActivityLog, Comments} from './comments';
 import {MdView} from './description';
@@ -521,6 +522,7 @@ function CardPanelFor() {
                     <TitleField detail={data} actions={actions} />
                   </div>
                   <CardBar detail={data} actions={actions} />
+                  <Votes detail={data} actions={actions} />
                   <Description detail={data} actions={actions} />
                   <CustomFields detail={data} actions={actions} />
                   <Attachments detail={data} actions={actions} intake={intake} />

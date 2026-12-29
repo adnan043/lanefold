@@ -2,6 +2,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {backgroundStyle} from '../src/app/boards/background';
 import {faceExtras, withFaces, FACE_LABELS} from '../src/server/card-faces';
+import {isForeignKeyViolation} from '../src/server/db-errors';
 import {formatMoney, initials, formatDate} from '../src/lib/format';
 import {jsonLdText, xmlEscape, absoluteUrl} from '../src/lib/seo';
 import {addDays, addMonths, monthGrid, parseISODate, startOfWeek, todayISO, toISODate, weekday} from '../src/portal/ui/date';
@@ -255,9 +256,20 @@ describe('card-faces shaping', () => {
     );
     const m = await faceExtras(db, 3, [1, 1, 2]);
     expect(q).toHaveBeenCalledTimes(3);
-    expect(m.get(1)).toEqual({labels: [{id: 10, name: 'Bug', colorHex: '#ff0000'}], labelCount: 6, members: [{id: 7, name: 'Ada'}], memberCount: 1, coverAttachmentId: null});
+    expect(m.get(1)).toEqual({labels: [{id: 10, name: 'Bug', colorHex: '#ff0000'}], labelCount: 6, members: [{id: 7, name: 'Ada'}], memberCount: 1, coverAttachmentId: null, votedByMe: false});
     expect(m.get(2)?.coverAttachmentId).toBe(55);
     expect(FACE_LABELS).toBeGreaterThan(0);
+  });
+  // Voting (docs/product/features/card-voting.md): my votes only while the board's Voting is on, in the same round trip.
+  it('reads my votes only with a voter, and marks those cards votedByMe', async () => {
+    const {db, q} = mkDb([], [], []);
+    q.mockResolvedValueOnce([{card_id: 2}]);
+    const m = await faceExtras(db, 3, [1, 2], 7);
+    expect(q).toHaveBeenCalledTimes(4);
+    expect(m.get(2)?.votedByMe).toBe(true);
+    expect(m.get(1)?.votedByMe).toBeUndefined(); // no extras at all: withFaces gives it the empty face (false)
+    const cards = await withFaces(mkDb([], [], []).db, 3, [{id: 1}]);
+    expect(cards[0]!.votedByMe).toBe(false);
   });
   // Fixed: each card without extras gets its own empty arrays (they used to share EMPTY's, so a push leaked across cards).
   it('withFaces gives untouched cards an empty face and does not share arrays between cards', async () => {
@@ -266,5 +278,18 @@ describe('card-faces shaping', () => {
     expect(cards[0]).toMatchObject({labels: [], members: [], labelCount: 0, coverAttachmentId: null});
     cards[0]!.labels.push({id: 1, name: 'x', colorHex: '#000000'});
     expect(cards[1]!.labels).toEqual([]);
+  });
+});
+
+describe('db-errors', () => {
+  // Voting (card-votes.ts): a card deleted between the access read and the vote's insert answers 404, not 500.
+  it('knows a foreign key violation however Prisma reports it, and nothing else', () => {
+    expect(isForeignKeyViolation({code: 'P2003'})).toBe(true);
+    expect(isForeignKeyViolation({code: 'P2010', message: 'Raw query failed. Code: `23503`. Message: insert or update violates foreign key constraint'})).toBe(true);
+    expect(isForeignKeyViolation({code: 'P2010', meta: {code: '23503'}})).toBe(true);
+    expect(isForeignKeyViolation({code: 'P2002'})).toBe(false);
+    expect(isForeignKeyViolation({code: 'P2010', message: 'Code: `23505` duplicate key'})).toBe(false);
+    expect(isForeignKeyViolation(null)).toBe(false);
+    expect(isForeignKeyViolation(new Error('boom'))).toBe(false);
   });
 });

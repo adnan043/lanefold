@@ -5,6 +5,7 @@ import {useI18n, useT} from '../../../i18n';
 import {Badge, Button, type Column, DataTable, EmptyState, Notice, Select, useToast} from '../../../portal/ui';
 import {DatePicker} from '../../../portal/ui/popover';
 import {call, type BoardData, type CardT, type LaneT} from '../../api';
+import {type AnyFieldValue, parseFieldUrl, shortUrl} from '../../../lib/field-values';
 import {type BoardActions, isTemp, type Undoable} from '../actions';
 import {MAX_SELECTED, useIsSelected, useSelectedIds, useSelection} from '../selection';
 import {loadLimited, useFirstPages} from './use-lanes-loaded';
@@ -33,7 +34,7 @@ import {
  */
 
 type FieldT = {id: number; name: string; type: string; options: {id: number; name: string; colorHex: string}[]};
-type FieldValuesT = {fields: FieldT[]; values: Record<string, Record<string, string | number | boolean>>; partial: boolean; rev: string};
+type FieldValuesT = {fields: FieldT[]; values: Record<string, Record<string, AnyFieldValue>>; partial: boolean; rev: string};
 
 /** The board's fields and its open cards' values, read again when the board's revision moves (someone changed it). */
 function useFieldValues(boardId: number, rev: string) {
@@ -288,7 +289,10 @@ export function TableView({
   const values = fieldsQuery.data?.values;
 
   // A remembered sort on a field that is gone falls back to board order.
-  const activeSort: Sort = sort.key.startsWith('field:') && fields && !fields.some(f => `field:${f.id}` === sort.key) ? DEFAULT_SORT : sort;
+  // A remembered sort on Votes falls back too while the board's Voting is off (the column is hidden).
+  const voting = data.board.voting === true;
+  const activeSort: Sort =
+    (sort.key.startsWith('field:') && fields && !fields.some(f => `field:${f.id}` === sort.key)) || (sort.key === 'votes' && !voting) ? DEFAULT_SORT : sort;
   const {rows: unsorted, capped} = useMemo(() => tableRows(data.lanes, match), [data.lanes, match]);
   const rows = useMemo(() => {
     const byId = new Map((fields ?? []).map(f => [f.id, f]));
@@ -323,6 +327,29 @@ export function TableView({
       if (field.type === 'dropdown') {
         const option = field.options.find(o => o.id === v);
         return option ? <Badge>{option.name}</Badge> : null;
+      }
+      if (field.type === 'multi') {
+        const chosen = Array.isArray(v) ? field.options.filter(o => v.includes(o.id)) : [];
+        return chosen.length ? (
+          <span className="lf-vt-tags">
+            {chosen.map(o => (
+              <Badge key={o.id}>{o.name}</Badge>
+            ))}
+          </span>
+        ) : null;
+      }
+      if (field.type === 'url') {
+        const href = typeof v === 'string' ? parseFieldUrl(v) : null;
+        return href ? (
+          <a href={href} target="_blank" rel="noopener noreferrer" title={href} dir="ltr">
+            {shortUrl(href, 32)}
+            <span className="sr-only"> {t('cd.fieldNewTab')}</span>
+          </a>
+        ) : null;
+      }
+      if (field.type === 'person') {
+        if (typeof v !== 'object' || Array.isArray(v)) return null;
+        return v.former ? <span className="lf-vt-muted">{t('cd.fieldFormerMember')}</span> : <span dir="auto">{v.name}</span>;
       }
       return <span dir="auto">{String(v)}</span>;
     },
@@ -389,6 +416,10 @@ export function TableView({
       cell: ({card}) => (card.checklistTotal > 0 ? <span aria-label={t('views.table.checklistValue', {done: card.checklistDone, total: card.checklistTotal})}>{`${card.checklistDone}/${card.checklistTotal}`}</span> : null),
     },
     {key: 'comments', header: head('comments', t('views.table.comments')), width: 'shrink', align: 'end', hideOnMobile: true, cell: ({card}) => (card.commentCount > 0 ? card.commentCount : null)},
+    // Voting (docs/product/features/card-voting.md): only while the board's setting is on.
+    ...(voting
+      ? [{key: 'votes', header: head('votes', t('cd.votes')), width: 'shrink' as const, align: 'end' as const, hideOnMobile: true, cell: ({card}: Row) => (card.voteCount ? <span title={t('cd.voteCount', {count: card.voteCount})}>{card.voteCount}</span> : null)}]
+      : []),
     ...fieldColumns,
   ];
 

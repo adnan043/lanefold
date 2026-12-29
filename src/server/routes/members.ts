@@ -184,6 +184,17 @@ const FORBIDDEN_BODY = problem("forbidden", "You do not have access to this.");
 const lockWorkspace = (tx: Prisma.TransactionClient, workspaceId: number) =>
   tx.$queryRaw`SELECT id FROM workspaces WHERE id = ${workspaceId} FOR UPDATE`;
 
+/**
+ * Voting (docs/product/features/card-voting.md): the person's votes in this workspace go, and every card they voted on
+ * counts one less. ONE statement (a data-modifying CTE): one vote per person per card, so each card drops by one.
+ */
+const dropVotes = (tx: Prisma.TransactionClient, workspaceId: number, userId: number) =>
+  tx.$executeRaw`
+    WITH gone AS (
+      DELETE FROM card_votes v WHERE v.user_id = ${userId} AND v.workspace_id = ${workspaceId} RETURNING v.card_id)
+    UPDATE cards c SET vote_count = GREATEST(c.vote_count - 1, 0)
+    FROM gone WHERE c.id = gone.card_id AND c.workspace_id = ${workspaceId}`;
+
 /** Frees the seat, records the removal (leaving counts too) and drops the person's per-workspace links (boards, cards). */
 async function removeFromWorkspace(
   tx: Prisma.TransactionClient,
@@ -208,6 +219,8 @@ async function removeFromWorkspace(
     tx.cardMember.deleteMany({ where: { workspaceId, userId } }),
     // Board watch: they watch none of this workspace's boards any more (index board_watchers(user_id, workspace_id)).
     tx.boardWatcher.deleteMany({ where: { userId, workspaceId } }),
+    // Voting: their votes here go and each card's count drops by one, in ONE statement (index card_votes(user_id, workspace_id)).
+    dropVotes(tx, workspaceId, userId),
     // Their notifications here can never be shown again: drop them so list and badge never scan dead rows.
     tx.notification.deleteMany({ where: { userId, workspaceId } }),
   ]);
