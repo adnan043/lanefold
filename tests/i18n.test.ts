@@ -76,9 +76,9 @@ describe('i18n catalogs', () => {
     const NON_LATIN = ['ar', 'bn', 'fa', 'hi', 'ja', 'ko', 'ru', 'th', 'ur', 'zh'];
     // Allowed to equal English: examples, symbols, a key name, brand-like plan names and borrowed product terms.
     const SAME_AS_EN = new Set([
-      'shell.searchHint', 'boards.share.emailExample', 'members.emailPlaceholder', 'onboarding.namePlaceholder',
+      'shell.searchHint', 'search.where', 'boards.share.emailExample', 'members.emailPlaceholder', 'onboarding.namePlaceholder',
       'account.capped', 'views.table.number', 'tl.range', 'tl.kb.day', 'billing.plan.free', 'billing.plan.pro', 'billing.plan.team',
-      'cd.suggestStoryPoints', 'tpl.lane.backlog', 'search.where',
+      'cd.suggestStoryPoints', 'tpl.lane.backlog',
     ]);
     it.runIf(NON_LATIN.includes(code))('has no string left in English (non-Latin script)', () => {
       const english = keys.filter(key => {
