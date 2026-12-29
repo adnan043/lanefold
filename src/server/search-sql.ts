@@ -22,13 +22,15 @@ const patternOf = (text: string) => `%${likeEscape(text)}%`;
 function termFound(term: SearchTerm, ctx: SearchContext): Prisma.Sql {
   const p = patternOf(term.text);
   if (term.text.length < MIN_BODY_TERM_LENGTH) return Prisma.sql`c.title ILIKE ${p}`;
-  // `IN (subquery)` runs each subquery ONCE (a hashed subplan, its trigram index when there is one), not once per card.
+  // `= ANY(ARRAY(subquery))`: each subquery is an InitPlan planned on its own (its trigram index when there is one) and
+  // run at most ONCE, only when the title and description did not already match; never once per card. Measured against
+  // `IN (subquery)` (a hashed subplan inside the OR) and one UNION of all sources: equal or faster in every case.
   return Prisma.sql`(c.title ILIKE ${p} OR c.description_md ILIKE ${p}
-    OR c.id IN (SELECT cm.card_id FROM comments cm WHERE cm.workspace_id = ${ctx.workspaceId} AND cm.body_md ILIKE ${p})
-    OR c.id IN (SELECT ck.card_id FROM checklist_items ci JOIN checklists ck ON ck.id = ci.checklist_id
-                WHERE ci.workspace_id = ${ctx.workspaceId} AND ci.text ILIKE ${p})
-    OR c.id IN (SELECT a.card_id FROM attachments a
-                WHERE a.workspace_id = ${ctx.workspaceId} AND a.card_id IS NOT NULL AND a.ready AND a.name ILIKE ${p}))`;
+    OR c.id = ANY (ARRAY(SELECT cm.card_id FROM comments cm WHERE cm.workspace_id = ${ctx.workspaceId} AND cm.body_md ILIKE ${p}))
+    OR c.id = ANY (ARRAY(SELECT ck.card_id FROM checklist_items ci JOIN checklists ck ON ck.id = ci.checklist_id
+                         WHERE ci.workspace_id = ${ctx.workspaceId} AND ci.text ILIKE ${p}))
+    OR c.id = ANY (ARRAY(SELECT a.card_id FROM attachments a
+                         WHERE a.workspace_id = ${ctx.workspaceId} AND a.card_id IS NOT NULL AND a.ready AND a.name ILIKE ${p})))`;
 }
 
 /** An excluded word or phrase: not in the title, nor (3+ characters) in the description. */
