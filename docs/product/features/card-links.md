@@ -20,9 +20,11 @@ stay removed (ROADMAP D1).
 4. **Mirrors**: a mirror shows a card of board A on board B (same workspace), in one of B's lists. The face is the SOURCE
    card's, read live (title, labels, dates, done state, members, colour or image cover), with a mirror mark and
    "Mirrored from A" for screen readers. Opening a mirror opens the source card on its own board. The source panel
-   lists "Mirrored on: B". Moving a mirror moves only the mirror; "Remove mirror" deletes only the mirror. An archived
+   lists "Mirrored on: B". Moving a mirror moves only the mirror; "Remove mirror" deletes only the mirror (its toast has
+   Undo, which mirrors the card again in the same list, at its end; none for a card the person can't open). An archived
    source (or a source in an archived list or board) hides its mirrors until it is restored; a deleted one removes them
-   (cascade). A mirror is not a card, so it can't be mirrored.
+   (cascade). A mirror is not a card, so it can't be mirrored. A viewer of B who can't read A still learns one thing:
+   that the source was archived (or its list or board archived), because the mirror disappears.
 5. **Who may mirror**: someone who can read A and write B. **Who sees a mirror's content**: a viewer on B who can't read A
    sees "A card you can't open", never A's data (in the board read and in the changes delta). A mirror counts toward B's
    display only: not B's card limits, card counts, WIP or card numbers. It is not in My Day, search (the source is), the
@@ -36,11 +38,17 @@ stay removed (ROADMAP D1).
 9. **No drag and drop for mirrors** (this version): mirrors sit under their list's own cards, in their own order, and
    their ⋯ menu moves them up, down or to another list. Dragging would need mirrors inside the card drag code (board,
    swimlanes, keyboard), which is a larger change than this item.
-10. **Freshness**: a mirror shows the source as it was when B was last read. Every change on B (and B's next load)
-   sends B's mirrors again in full, so their faces catch up then; a change on A alone does not bump B (it would mean a
-   rev bump on every board a card is mirrored on, for every card write).
-11. **A source moved onto the mirror's own board** hides the mirror there (a card is never shown twice on one board); it
-   comes back if the card moves away again.
+10. **Freshness: live.** After each write's answer, the after-response flush (`src/server/live.ts`
+   `bumpMirrorBoards`) bumps the rev of every board holding a mirror of a card that this request changed, in ONE
+   statement: the cards of the changed boards whose `updated_rev` moved in this request, their mirrors' boards (not the
+   changed boards themselves), locked `ORDER BY id FOR UPDATE SKIP LOCKED`, then `rev + 1`. Those boards are published
+   like any other change, and their open copies get the new face through the changes delta. It runs whether or not
+   Realtime is on (polling reads the rev), and never inside A's own transaction (locking B while holding A could
+   deadlock). A board skipped because it was locked is being written right now: its own delta carries fresh mirrors.
+   Adding or removing a mirror also bumps the source card's board and stamps the card, so "Mirrored on" refreshes in
+   the source's other open panels.
+11. **A source moved onto the mirror's own board** deletes that mirror, in the move's own transaction (a card is never
+   shown twice on one board). Its mirrors on other boards stay.
 
 ## What not
 
@@ -55,7 +63,7 @@ Migrations (expand only):
 
 | Migration | What |
 | --- | --- |
-| `20261229170000_card_links` | removes `card_links` rows that point at a missing card and duplicate pairs; adds cascade foreign keys `card_id`, `linked_card_id` → `cards` and `CHECK card_id <> linked_card_id` (all NOT VALID); creates `card_mirrors` |
+| `20261229170000_card_links` | removes `card_links` rows that point at a missing card, rows of any kind but `relates` and `duplicates`, then duplicate pairs; adds cascade foreign keys `card_id`, `linked_card_id` → `cards` and `CHECK card_id <> linked_card_id` (all NOT VALID); creates `card_mirrors` |
 | `20261229170100_card_links_pair_key` | `UNIQUE (LEAST(card_id, linked_card_id), GREATEST(card_id, linked_card_id))`, CONCURRENTLY |
 | `20261229170200_card_links_linked_card_id_idx` | `card_links(linked_card_id)` (the new foreign key and a card's incoming links), CONCURRENTLY |
 | `20261229170300_card_links_validate` | validates the three constraints |
@@ -65,8 +73,10 @@ cascade), `position` (varchar 64, `COLLATE "C"`, fractional keys like cards), `c
 `created_at`. Unique `(card_id, board_id)`; indexes `(board_id, lane_id, position, id)` (the board read), `(lane_id)`,
 `(created_by)`.
 
-Caps: 50 links per card (both directions), 100 mirrors per board, 20 boards per card. Each is decided under a lock (two
-named locks for a link, the target board's row lock for a mirror), never read-then-write.
+Caps: 50 links per card (both directions, `relates` and `duplicates` rows only), 100 mirrors per board, 20 boards per
+card. Each is decided under a lock, never read-then-write: two named locks for a link; for a mirror the card's named lock
+(`card-mirrors:<id>`, taken first, as in `soft-limit.ts`) and then both boards' row locks in id order. The first migration
+removes rows of any other kind (legacy `blocks`) before it removes duplicate pairs.
 
 ## Routes (`src/server/routes/card-links.ts`)
 
@@ -82,8 +92,9 @@ named locks for a link, the target board's row lock for a mirror), never read-th
 - `kind` is from the caller's card: `relates`, `duplicates`, `duplicated_by`.
 - No access, another workspace or a private board without a seat: 404 (never 403). A viewer: 403. An archived board or a
   read-only workspace: 409. Signed out: 401. **The read-only demo admin is refused (403) on every write** (D11).
-- Writes bump the touched boards' revs (both boards for a link, in id order; the mirror's board for a mirror), so open
-  boards and panels update through the existing changes sync. No new channel.
+- Writes bump the touched boards' revs in id order (both boards for a link; the mirror's board and the source card's
+  board for a mirror add or remove; the mirror's board for a move), so open boards and panels update through the
+  existing changes sync. No new channel.
 - Activity `meta` holds only the link's own id and kind (`linkId`, `kind`) or the mirror's id (`mirrorId`); the card's
   activity route returns `meta` as it is, so a reader of one card never learns the other card or board from it.
 - `GET /boards/:id` and `GET /boards/:id/changes` (when something changed) carry `mirrors: [{id, laneId, position,
@@ -111,7 +122,15 @@ named locks for a link, the target board's row lock for a mirror), never read-th
 - **Two people link the same pair at once**: the pair key lets one through, the other gets 409 `already_linked`.
 - **A mirror's list archived**: the mirror hides with it and comes back when the list is restored.
 
+## Later
+
+- `readableBoardSql` (`src/server/card-links.ts`) runs its access subqueries per row. Fine at these caps (50 links, 100
+  mirrors per board, 20 boards per card); a join on the reader's workspace roles and seats, read once, could replace it
+  if the caps grow.
+
 ## Tests
 
-`tests/card-links.test.ts` (pure rules), `tests/integration/card-links.test.ts`, `tests/integration/card-mirrors.test.ts`,
-and six rows in `tests/integration/authz-matrix.test.ts`.
+`tests/card-links.test.ts` (pure rules), `tests/integration/card-links.test.ts`, `tests/integration/card-mirrors.test.ts`
+(including live mirror faces, the per-card cap under two concurrent creates, and the delete on a move onto the mirror's
+board), `tests/integration/readable-board-sql.test.ts` (`readableBoardSql` against `resolveAccess` and `boardReadable`
+on 360 cases), and six rows in `tests/integration/authz-matrix.test.ts`.
