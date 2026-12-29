@@ -49,8 +49,8 @@ Effort is from the gap report §6 and is a rough guess. "Plan" is the plan gatin
 | 4 | **Swimlanes** | B7 | 1 w | all | `feat/swimlanes` | Done: spec `features/swimlanes.md`; Group by (assignee, label, priority) on the Board view, a drop across rows changes the card; no new route |
 | 5 | **Timeline view** | V4 | 1 to 2 w | all | `feat/timeline-view` | Done: spec `features/timeline-view.md`; bars from start to due under each list, unscheduled tray, drag to move / resize / schedule with Undo; no new route |
 | 6 | Colour covers + card ageing (one PR) | C9, C18 | 1.5 d | all | `feat/card-covers-ageing` | Done: spec `features/card-covers-aging.md`; ten colours as a strip or full cover (one cover at a time, Undo), Card aging switch in Board settings (7/14/28 days, badge); no new route |
-| 7 | **Advanced search**: operators, comments and checklists | S1, S4 | 1 to 2 w | all | `feat/advanced-search` | Not started |
-| 8 | Card-level keyboard shortcuts | X1 | 1 to 2 d | all | `feat/card-shortcuts` | Not started |
+| 7 | **Advanced search**: operators, comments and checklists | S1, S4 | 1 to 2 w | all | `feat/advanced-search` | Done: spec `features/advanced-search.md`; operators, comments / checklists / attachment names, search screen at `/app/search`; no new route |
+| 8 | Card-level keyboard shortcuts | X1 | 1 to 2 d | all | `feat/card-shortcuts` | Done: spec `features/card-shortcuts.md`; Enter, E, L, M, D, Space, 1-4, [ ], Shift+arrows on the board and in the card panel; no new route |
 | 9 | **Card links and mirror cards** (non-blocking only) | C11, C16 | 1 w | all | `feat/card-links` | Not started |
 | 10 | Sub-cards (parent / child) | C12 | 1 to 2 w | all | `feat/sub-cards` | Not started |
 | 11 | **Flows expansion**: card and board buttons, more triggers, conditions and actions, email action, run log | A1 to A7 | 2 to 3 w | all (run limits apply) | `feat/flows-expansion` | Not started (after item 1) |
@@ -67,7 +67,7 @@ Effort is from the gap report §6 and is a rough guess. "Plan" is the plan gatin
 
 - Item 4: settled 2026-12-28: yes, a drop across rows changes the grouped field, with one Undo (`features/swimlanes.md`).
 - Item 5: settled 2026-12-28: one date = a one-day marker (no made-up start); no dates = the Unscheduled tray (`features/timeline-view.md`).
-- Item 7: the operator grammar, and whether search spans every workspace the user belongs to.
+- Item 7: settled 2026-12-29: Trello-style `key:value` operators with phrases and `-`, no OR; the current workspace only (`features/advanced-search.md`).
 - Item 9: reuse `card_links` or a new table; how a link to a card on a private board shows to someone without access.
 - Item 11: which triggers and actions ship first; whether HTTP actions are allowed (outbound calls from a job only); run-log retention.
 - Item 12: board-level or workspace-level webhooks; retry and auto-disable rules; signing secret storage.

@@ -9,6 +9,7 @@ import {Button, buttonClass, EmptyState, LoadingBlock} from '../portal/ui';
 import {isChunkLoadError, safeErrorLabel} from './polish';
 import {todayISO} from '../portal/ui/date';
 import {myDayQuery} from './my-day/queries';
+import {searchParamsOf} from './search/params';
 import {boardQuery, boardsQuery, workspacesQuery} from './queries';
 import {NotFoundScreen, Root} from './shell';
 import {BoardSkeleton} from './boards/polish';
@@ -131,6 +132,14 @@ const myDayRoute = createRoute({
   loader: ({context: {queryClient}}) => warm(queryClient.ensureQueryData(myDayQuery(todayISO()))),
   component: lazyRouteComponent(withStyles(() => import('./my-day/my-day')), 'MyDay'),
 });
+/** Advanced search (docs/product/features/advanced-search.md): `?q=` and `?order=` in the URL, the current workspace. */
+const searchRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/search',
+  staticData: {title: 'nav.search'},
+  validateSearch: (search: Record<string, unknown>) => searchParamsOf(search),
+  component: lazyRouteComponent(withStyles(() => import('./search/search-screen')), 'SearchScreen'),
+});
 /** Chat was removed (2026-12-25): an old bookmark or email link to it lands on the boards. */
 const chatRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -185,4 +194,4 @@ const settingsIndexRoute = createRoute({
   },
 });
 
-export const routeTree = rootRoute.addChildren([indexRoute, boardsRoute, boardRoute.addChildren([cardRoute]), myDayRoute, chatRoute, membersRoute, joinRoute, onboardingRoute, settingsIndexRoute, settingsAppearanceRoute, settingsLanguageRoute, settingsWorkspaceRoute, settingsBillingRoute, settingsAuditRoute, settingsImportExportRoute, settingsNotificationsRoute, settingsAccountRoute]);
+export const routeTree = rootRoute.addChildren([indexRoute, boardsRoute, boardRoute.addChildren([cardRoute]), myDayRoute, searchRoute, chatRoute, membersRoute, joinRoute, onboardingRoute, settingsIndexRoute, settingsAppearanceRoute, settingsLanguageRoute, settingsWorkspaceRoute, settingsBillingRoute, settingsAuditRoute, settingsImportExportRoute, settingsNotificationsRoute, settingsAccountRoute]);

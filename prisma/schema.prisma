@@ -1122,6 +1122,7 @@ model ChecklistItem {
   @@index([assigneeId])
   /// The reminder sweep: timed items whose reminder may be due (jobs/due-reminders.ts).
   @@index([dueAt])
+  @@index([text(ops: raw("gin_trgm_ops"))], type: Gin, map: "checklist_items_text_trgm_idx")
   @@map("checklist_items")
 }
 
@@ -1163,6 +1164,7 @@ model Comment {
   @@unique([cardId, clientId])
   @@index([workspaceId, cardId, id])
   @@index([authorId, createdAt])
+  @@index([bodyMd(ops: raw("gin_trgm_ops"))], type: Gin, map: "comments_body_md_trgm_idx")
   @@map("comments")
 }
 
@@ -1220,6 +1222,7 @@ model Attachment {
   /// NOTE: the partial indexes `attachments_unready_idx` (WHERE ready = false, migration 20261113200300) and
   /// `attachments_unsent_idx` (uploaded_by, created_at WHERE card_id IS NULL AND file_id IS NOT NULL, migration
   /// 20261225100100_attachments_unsent_idx) exist ONLY in SQL; Prisma cannot model them. Do not drop them.
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "attachments_name_trgm_idx")
   @@map("attachments")
 }
 
