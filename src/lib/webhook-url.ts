@@ -9,11 +9,15 @@
  *  - `https:` only, the default port only (no `:8443`), no user name or password in the address;
  *  - a host NAME: never an IP address (v4 in any spelling the URL parser accepts, or v6);
  *  - never `localhost`, a single-label name (`intranet`), or a name under `.localhost`, `.local`, `.internal`,
- *    `.localdomain` or `.home.arpa`;
+ *    `.localdomain`, `.home.arpa`, `.lan`, `.home`, `.corp`, `.test`, `.onion`, `.invalid` or `.example`;
+ *  - never a name that spells an IPv4 address inside it (wildcard DNS such as nip.io: four number labels, or a
+ *    dashed `127-0-0-1` label), nor a name under a known wildcard-DNS domain (`nip.io`, `sslip.io`, `xip.io`,
+ *    `localtest.me`, `lvh.me`);
  *  - never this site's own host (a webhook must not call back into the app);
  *  - at most 2048 characters, no spaces or control characters.
  *
- * Pure: no I/O, no DNS (a Worker cannot resolve names itself; the platform's egress rules cover where a name points).
+ * Pure: no I/O, no DNS (a Worker cannot resolve names itself). Where a name points, DNS rebinding included, is the
+ * platform's egress block's job.
  */
 
 export const MAX_WEBHOOK_URL = 2048;
@@ -33,7 +37,15 @@ const MESSAGES: Record<UrlRefusal, string> = {
   own_site: 'A webhook cannot send events to this app itself.',
 };
 
-const LOCAL_SUFFIXES = ['.localhost', '.local', '.internal', '.localdomain', '.home.arpa'] as const;
+const LOCAL_SUFFIXES = [
+  '.localhost', '.local', '.internal', '.localdomain', '.home.arpa', '.lan', '.home', '.corp', '.test', '.onion', '.invalid', '.example',
+] as const;
+/** Wildcard-DNS services that answer any address spelled in the name (`10.0.0.1.nip.io`, `127.0.0.1` for lvh.me). */
+const WILDCARD_DNS = ['nip.io', 'sslip.io', 'xip.io', 'localtest.me', 'lvh.me'] as const;
+/** Four number labels in a row anywhere in the name (`10.0.0.1.example.com`). */
+const EMBEDDED_IPV4 = /(^|\.)\d{1,3}(\.\d{1,3}){3}(\.|$)/;
+/** A dashed address inside a label (`127-0-0-1.sslip.io`, `www-10-0-0-1.example.com`). */
+const DASHED_IPV4 = /(^|[^\d])\d{1,3}(-\d{1,3}){3}([^\d]|$)/;
 // eslint-disable-next-line no-control-regex
 const SPACE_OR_CONTROL = /[\s\u0000-\u001f\u007f]/;
 /** What the URL parser leaves of any IPv4 spelling (decimal, hex, short forms are all normalised to this). */
@@ -66,6 +78,8 @@ export function checkWebhookUrl(raw: unknown, ownHost: string | null = null): Ur
   if (!host || host.endsWith('.')) return refuse('invalid');
   if (IPV4.test(host)) return refuse('ip_address');
   if (host === 'localhost' || !host.includes('.') || LOCAL_SUFFIXES.some(suffix => host.endsWith(suffix))) return refuse('local_host');
+  if (WILDCARD_DNS.some(domain => host === domain || host.endsWith(`.${domain}`))) return refuse('ip_address');
+  if (EMBEDDED_IPV4.test(host) || host.split('.').some(label => DASHED_IPV4.test(label))) return refuse('ip_address');
   // A last label of digits only is an address the parser could not read as IPv4 (`1.2.3.999`): never a public name.
   if (/^\d+$/.test(host.slice(host.lastIndexOf('.') + 1))) return refuse('ip_address');
   if (ownHost && host === ownHost.toLowerCase().replace(/\.$/, '')) return refuse('own_site');

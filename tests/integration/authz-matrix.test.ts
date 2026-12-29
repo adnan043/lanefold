@@ -308,7 +308,7 @@ const TABLE: Row[] = [
   row('GET /workspaces/:id/audit', 'resource', {path: r => `/workspaces/${r.ws}/audit`, min: 'admin'}),
   // ---- webhooks.ts: workspace webhooks, owners and admins only (the hook id below never exists: refused calls never reach it) ----
   row('GET /workspaces/:id/webhooks', 'resource', {path: r => `/workspaces/${r.ws}/webhooks`, min: 'admin'}),
-  row('POST /workspaces/:id/webhooks', 'resource', {path: r => `/workspaces/${r.ws}/webhooks`, body: () => ({url: 'https://hooks.example.test/x', events: ['card.created']}), min: 'admin'}),
+  row('POST /workspaces/:id/webhooks', 'resource', {path: r => `/workspaces/${r.ws}/webhooks`, body: () => ({url: 'https://hooks.example.com/x', events: ['card.created']}), min: 'admin'}),
   row('PATCH /workspaces/:id/webhooks/:hookId', 'resource', {path: r => `/workspaces/${r.ws}/webhooks/999999`, body: () => ({enabled: false}), min: 'admin'}),
   row('DELETE /workspaces/:id/webhooks/:hookId', 'resource', {path: r => `/workspaces/${r.ws}/webhooks/999999`, min: 'admin'}),
   row('POST /workspaces/:id/webhooks/:hookId/rotate', 'resource', {path: r => `/workspaces/${r.ws}/webhooks/999999/rotate`, body: () => ({}), min: 'admin'}),

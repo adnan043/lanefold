@@ -26,7 +26,9 @@ describe('webhook address rules', () => {
     ['  https://Example.COM/path?x=1  ', 'https://example.com/path?x=1'],
     ['https://example.com:443/a', 'https://example.com/a'],
     ['https://a.b.example.co.uk/x#frag', 'https://a.b.example.co.uk/x#frag'],
-    ['https://xn--bcher-kva.example/', 'https://xn--bcher-kva.example/'],
+    ['https://xn--bcher-kva.com/', 'https://xn--bcher-kva.com/'],
+    ['https://ec2.compute.example.com/1-2-3/', 'https://ec2.compute.example.com/1-2-3/'], // numbers in the path are fine
+    ['https://v2.api.example.com/', 'https://v2.api.example.com/'],
   ])('accepts %s', (raw, url) => {
     const got = checkWebhookUrl(raw);
     expect(got).toMatchObject({ok: true, url});
@@ -66,6 +68,23 @@ describe('webhook address rules', () => {
     ['https://router.home.arpa/', 'local_host'],
     ['https://intranet/', 'local_host'],
     ['https://intranet./', 'local_host'],
+    ['https://nas.lan/', 'local_host'],
+    ['https://server.home/', 'local_host'],
+    ['https://wiki.corp/', 'local_host'],
+    ['https://hooks.example.test/', 'local_host'],
+    ['https://abc.onion/', 'local_host'],
+    ['https://x.invalid/', 'local_host'],
+    ['https://hooks.example/', 'local_host'],
+    ['https://10.0.0.1.nip.io/', 'ip_address'],
+    ['https://nip.io/', 'ip_address'],
+    ['https://127-0-0-1.sslip.io/', 'ip_address'],
+    ['https://www-192-168-0-1.sslip.io/', 'ip_address'],
+    ['https://7f000001.xip.io/', 'ip_address'],
+    ['https://anything.localtest.me/', 'ip_address'],
+    ['https://lvh.me/', 'ip_address'],
+    ['https://10.0.0.1.example.com/', 'ip_address'], // an address spelled in the name
+    ['https://a.169.254.169.254.example.com/', 'ip_address'],
+    ['https://127-0-0-1.wildcard.example.com/', 'ip_address'], // a dashed address in a label
   ])('refuses %j (%s)', (raw, code) => {
     const got = checkWebhookUrl(raw);
     expect(got.ok).toBe(false);

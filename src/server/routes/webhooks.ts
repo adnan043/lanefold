@@ -31,7 +31,7 @@ import {endpointSecret} from '../webhooks/signing';
  *   GET    /workspaces/:id/webhooks/:hookId/deliveries the newest LOG_SIZE deliveries (no bodies)      {items}
  *   POST   /workspaces/:id/webhooks/:hookId/deliveries/:deliveryId/redeliver                            202
  *
- * Every write refuses the store preview's read-only demo admin (D11). Create, rotate, test and redeliver share a limit
+ * Every write refuses the store preview's read-only demo admin (D11). Create, rotate, test, redeliver and a change of address share a limit
  * of WRITES_PER_HOUR per workspace, counted in the database (`dbLimited`). Create, update, delete and rotate are
  * audited (no address in the audit: a receiver's address may carry its own secret). Every query has the workspace in
  * its `where`. The signing secret is derived, never stored (webhooks/signing.ts): it is in the answer of create and
@@ -218,7 +218,14 @@ export const webhookRoutes = new Hono()
     const hookId = hookIdOf(c);
     if (!hookId) return notFound(c, 'webhook');
     const input = c.req.valid('json');
-    const gate = await writeGate(c, db, workspaceId, false);
+    // A NEW address counts toward the hourly limit like a create (pointing a webhook somewhere else is the costly part).
+    let newUrl = false;
+    if (input.url !== undefined) {
+      const current = await db.webhookEndpoint.findFirst({where: {id: hookId, workspaceId}, select: {url: true}});
+      if (!current) return notFound(c, 'webhook');
+      newUrl = current.url !== input.url;
+    }
+    const gate = await writeGate(c, db, workspaceId, newUrl);
     if (gate) return answer(c, gate);
     if (input.boardId && !(await boardOfWorkspace(db, workspaceId, input.boardId))) return notFound(c, 'board');
     const data: Record<string, unknown> = {};

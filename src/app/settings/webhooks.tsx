@@ -67,18 +67,18 @@ const listKey = (workspaceId: number) => ['webhooks', workspaceId] as const;
 const logKey = (workspaceId: number, hookId: number) => ['webhooks', workspaceId, 'log', hookId] as const;
 
 const STATUS_TONES: Record<Delivery['status'], Tone> = {pending: 'neutral', retrying: 'warning', delivered: 'success', failed: 'danger', skipped: 'neutral'};
-const KNOWN_ERRORS = new Set(['timeout', 'network', 'redirect', 'rejected', 'rate_limited', 'server_error', 'blocked_url', 'disabled', 'plan', 'card_gone']);
+const KNOWN_ERRORS = new Set(['timeout', 'network', 'redirect', 'rejected', 'rate_limited', 'server_error', 'blocked_url', 'disabled', 'plan', 'card_gone', 'gone', 'bad_event', 'out_of_scope', 'abandoned']);
 
 /** The example a receiver can copy (code, so it is not translated). */
-const VERIFY_EXAMPLE = `// Node.js: check a Lanefold webhook before trusting it
-import {createHmac, timingSafeEqual} from 'node:crypto';
+const VERIFY_EXAMPLE = `import crypto from 'node:crypto';
 
+// \`rawBody\` is the exact text received, before JSON.parse.
 function verify(rawBody, headers, secret) {
   const ts = headers['lanefold-webhook-timestamp'];
-  const sent = headers['lanefold-webhook-signature'] ?? '';
-  if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) return false;
-  const want = 'v1=' + createHmac('sha256', secret).update(ts + '.' + rawBody).digest('hex');
-  return sent.length === want.length && timingSafeEqual(Buffer.from(sent), Buffer.from(want));
+  const sig = headers['lanefold-webhook-signature'] || '';
+  if (!ts || Math.abs(Date.now() / 1000 - Number(ts)) > 300) return false; // older than 5 minutes: refuse
+  const want = 'v1=' + crypto.createHmac('sha256', secret).update(\`\${ts}.\${rawBody}\`).digest('hex');
+  return sig.length === want.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want));
 }`;
 
 export function WebhooksSettings() {
@@ -455,6 +455,7 @@ function SecretDialog({value, onClose}: {value: {secret: string; url: string} | 
             </Button>
           </div>
           <p className="lf-set-row-desc">{t('webhooks.verify.body')}</p>
+          <p className="lf-set-row-desc">{t('webhooks.secret.siteSecret')}</p>
         </div>
       )}
     </Modal>

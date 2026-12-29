@@ -5,7 +5,7 @@ import {afterResponse, type WithExecutionCtx} from '../after-response';
 import {type Entitlements, getEntitlements, getEntitlementsMany} from '../entitlements';
 import {newShareToken} from '../routes/board-share';
 import {buildPayload, readEvent, TEST_EVENT, WEBHOOK_EVENTS, type WebhookEvent, type WebhookEventInput} from './events';
-import {type AttemptResult, DELIVERY_TIMEOUT_MS, DISABLE_AFTER, failuresAfter, judge, nextAttemptAt, type Verdict} from './policy';
+import {type AttemptResult, DELIVERY_TIMEOUT_MS, DISABLE_AFTER, failuresAfter, judge, MAX_ATTEMPTS, nextAttemptAt, type Verdict} from './policy';
 import {endpointSecret, signedHeaders} from './signing';
 import {checkWebhookUrl, hostOf} from '../../lib/webhook-url';
 
@@ -50,9 +50,12 @@ const DAY_MS = 86_400_000;
 /** Jobs run by the platform get the site's address (`config.siteUrl`); with none (a bare local run) this stands in. */
 const LOCAL_URL = 'http://localhost/';
 
-/** Webhooks are a Pro and Team feature (ROADMAP D6); with "free for all" billing every workspace has them. */
-export function webhooksAllowed(ent: Pick<Entitlements, 'billingMode' | 'plan'> | null | undefined): boolean {
-  return !!ent && (ent.billingMode === 'FREE_FOR_ALL' || ent.plan === 'pro' || ent.plan === 'team');
+/**
+ * Webhooks are a Pro-and-up feature (ROADMAP D6), by the plan's RANK (entitlements.ts WEBHOOKS_SQL), so a new higher
+ * plan has them too; with "free for all" billing every workspace has them.
+ */
+export function webhooksAllowed(ent: Pick<Entitlements, 'features'> | null | undefined): boolean {
+  return !!ent && ent.features.webhooks === true;
 }
 
 /** A new event id: `evt_` + 24 random URL-safe characters (from `newShareToken()`, 32 random bytes). */
@@ -134,6 +137,29 @@ export async function queueWebhookEvents(db: PrismaClient, requestUrl: string, e
   const {count} = await db.webhookDelivery.createMany({data: rows, skipDuplicates: true});
   await armDrain(db, requestUrl);
   return count;
+}
+
+/**
+ * For background work that is not a request (the recurring-cards job, a Flow's actions): it already runs after the
+ * write, so it queues at once. Events of several workspaces are fine (one queue call per workspace). Never throws.
+ */
+export async function queueWebhookInputs(db: PrismaClient, inputs: readonly WebhookEventInput[], siteUrl: string | null = config.siteUrl): Promise<void> {
+  if (inputs.length === 0) return;
+  const occurredAt = new Date().toISOString();
+  const byWorkspace = new Map<number, WebhookEvent[]>();
+  for (const input of inputs) {
+    const list = byWorkspace.get(input.workspaceId) ?? [];
+    list.push({...input, id: newEventId(), occurredAt});
+    byWorkspace.set(input.workspaceId, list);
+  }
+  for (const [workspaceId, events] of byWorkspace) {
+    try {
+      await queueWebhookEvents(db, siteUrl || LOCAL_URL, events);
+    } catch (err) {
+      // Ids only, never the error's detail (it can carry query parameters).
+      console.warn(`[webhooks] events of workspace ${workspaceId} not queued (${(err as {name?: string}).name ?? 'error'})`);
+    }
+  }
 }
 
 /* ------------------------------------------------------------------ the job, armed */
@@ -226,9 +252,11 @@ async function pool<T, R>(items: readonly T[], size: number, work: (item: T) => 
 export async function deliverRound(db: PrismaClient, requestUrl: string, now = Date.now()): Promise<{leased: number; retryAt: Date | null}> {
   const leaseUntil = new Date(now + LEASE_MS);
   const dueBy = new Date(now + EARLY_MS);
-  // Index webhook_deliveries(next_attempt_at): finished rows have none, so this reads only the queue.
+  // Index webhook_deliveries(next_attempt_at): finished rows have none, so this reads only the queue. The try is
+  // counted HERE, at the lease, so a row whose send kills the Worker still runs out of tries; `leaseUntil` is this
+  // run's lease token (the final UPDATE writes only rows still holding it).
   const rows = await db.$queryRaw<Leased[]>`
-    UPDATE webhook_deliveries d SET next_attempt_at = ${leaseUntil}::timestamptz
+    UPDATE webhook_deliveries d SET next_attempt_at = ${leaseUntil}::timestamptz, attempts = d.attempts + 1
     WHERE d.id IN (
       SELECT id FROM webhook_deliveries
       WHERE next_attempt_at <= ${dueBy}::timestamptz AND status IN ('pending', 'retrying')
@@ -247,7 +275,7 @@ export async function deliverRound(db: PrismaClient, requestUrl: string, now = D
   const [endpoints, cards, actors, workspaces, plans] = await Promise.all([
     db.webhookEndpoint.findMany({
       where: {id: {in: endpointIds}},
-      select: {id: true, workspaceId: true, url: true, enabled: true, secretSalt: true},
+      select: {id: true, workspaceId: true, boardId: true, url: true, enabled: true, secretSalt: true},
       take: endpointIds.length,
     }),
     cardIds.length
@@ -256,7 +284,7 @@ export async function deliverRound(db: PrismaClient, requestUrl: string, now = D
           select: {
             id: true, number: true, title: true, workspaceId: true, boardId: true, dueDate: true, dueAt: true, completedAt: true, archivedAt: true,
             lane: {select: {id: true, name: true}},
-            board: {select: {id: true, name: true}},
+            board: {select: {id: true, name: true, inboxOf: true}},
           },
           take: cardIds.length,
         })
@@ -278,7 +306,8 @@ export async function deliverRound(db: PrismaClient, requestUrl: string, now = D
     return s;
   };
 
-  const skip = (row: Leased, error: string): Outcome => ({id: row.id, status: 'skipped', attempts: row.attempts, statusCode: null, error, durationMs: null, next: null});
+  // `row.attempts` already counts this lease; a skipped row was never tried, so it keeps the count from before.
+  const skip = (row: Leased, error: string): Outcome => ({id: row.id, status: 'skipped', attempts: row.attempts - 1, statusCode: null, error, durationMs: null, next: null});
 
   const outcomes = await pool(rows, CONCURRENCY, async (row): Promise<Outcome> => {
     const event = events.get(row.id) ?? null;
@@ -293,7 +322,14 @@ export async function deliverRound(db: PrismaClient, requestUrl: string, now = D
     const card = test ? null : (cardOf.get(event.cardId) ?? null);
     // A card deleted since, or now in another workspace: nothing to tell.
     if (!test && (!card || card.workspaceId !== row.workspace_id)) return skip(row, 'card_gone');
-    const attempt = row.attempts + 1;
+    // A retry or redelivery reads the card as it is NOW: one that has left the endpoint's board, or gone into a
+    // person's Inbox, since the event is not this endpoint's to see any more.
+    if (card && ((endpoint.boardId !== null && card.boardId !== endpoint.boardId) || card.board.inboxOf !== null)) return skip(row, 'out_of_scope');
+    const attempt = row.attempts;
+    // Leased this many times without a result: the send itself keeps killing the run. Ends failed, never sent again.
+    if (attempt > MAX_ATTEMPTS) {
+      return {id: row.id, status: 'failed', attempts: MAX_ATTEMPTS, statusCode: null, error: 'abandoned', durationMs: null, next: null};
+    }
     const target = checkWebhookUrl(endpoint.url, ownHost);
     let result: AttemptResult;
     if (!target.ok) {
@@ -329,9 +365,10 @@ export async function deliverRound(db: PrismaClient, requestUrl: string, now = D
     };
   });
 
-  // ONE statement records every row of the round.
+  // ONE statement records every row of the round, only rows still under THIS run's lease (a row whose lease ran out
+  // and that another run picked up is that run's to record).
   const at = new Date().toISOString();
-  await db.$executeRaw`
+  const written = await db.$queryRaw<{id: bigint}[]>`
     UPDATE webhook_deliveries d SET
       status = u.status, attempts = u.attempts, status_code = u.code, error = u.error, duration_ms = u.ms,
       attempted_at = CASE WHEN u.status = 'skipped' THEN d.attempted_at ELSE ${at}::timestamptz END,
@@ -341,12 +378,15 @@ export async function deliverRound(db: PrismaClient, requestUrl: string, now = D
       ${outcomes.map(o => o.statusCode)}::int[], ${outcomes.map(o => o.error)}::text[], ${outcomes.map(o => o.durationMs)}::int[],
       ${outcomes.map(o => (o.next ? o.next.toISOString() : null))}::timestamptz[]
     ) AS u(id, status, attempts, code, error, ms, next)
-    WHERE d.id = u.id`;
+    WHERE d.id = u.id AND d.next_attempt_at = ${leaseUntil}::timestamptz
+    RETURNING d.id`;
+  const mine = new Set(written.map(w => w.id.toString()));
 
   // Failures in a row, per endpoint (test events never count), in the order the rows were sent.
   const finals = new Map<number, ('delivered' | 'failed')[]>();
   rows.forEach((row, i) => {
     const o = outcomes[i]!;
+    if (!mine.has(row.id.toString())) return;
     if (row.event_type === TEST_EVENT || (o.status !== 'delivered' && o.status !== 'failed')) return;
     finals.set(row.endpoint_id, [...(finals.get(row.endpoint_id) ?? []), o.status]);
   });
@@ -444,7 +484,9 @@ export async function sweepWebhooks(db: PrismaClient, siteUrl: string | null, no
   const [deliveries, slots] = await Promise.all([
     db.$executeRaw`
       DELETE FROM webhook_deliveries WHERE id IN (
-        SELECT id FROM webhook_deliveries WHERE created_at < ${keepAfter}::timestamptz ORDER BY created_at LIMIT 5000)`,
+        SELECT id FROM webhook_deliveries
+        WHERE created_at < ${keepAfter}::timestamptz AND next_attempt_at IS NULL
+        ORDER BY created_at LIMIT 5000)`,
     db.$executeRaw`DELETE FROM webhook_drain_slots WHERE created_at < ${new Date(now - 3600_000)}::timestamptz`,
   ]);
   const overdue = await db.webhookDelivery.findFirst({where: {nextAttemptAt: {lt: new Date(now - 5 * 60_000)}}, select: {id: true}});

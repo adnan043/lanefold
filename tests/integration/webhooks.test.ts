@@ -20,7 +20,7 @@ type J = Record<string, any>;
  * notice; the delivery log and its cleanup.
  */
 
-const RECEIVER = 'https://hooks.example.test';
+const RECEIVER = 'https://hooks.example.com';
 type Hit = {url: string; method: string; headers: Headers; body: string; redirect: RequestRedirect | undefined; signal: AbortSignal | null | undefined};
 const hits: Hit[] = [];
 /** What the stub receiver answers next (default 200). A function may throw to stand for a network error or a timeout. */
@@ -196,7 +196,7 @@ describe.skipIf(!DATABASE_URL)('outgoing webhooks (integration, real Postgres)',
   });
 
   it('validates the address and the events on the server', async () => {
-    for (const url of ['http://hooks.example.test/x', 'https://127.0.0.1/x', 'https://localhost/x', 'https://hooks.example.test:8443/x', 'https://u:p@hooks.example.test/', 'https://db.internal/']) {
+    for (const url of ['http://hooks.example.test/x', 'https://127.0.0.1/x', 'https://localhost/x', 'https://hooks.example.com:8443/x', 'https://u:p@hooks.example.test/', 'https://db.internal/']) {
       const res = await create(ann, {url});
       expect(res.status, url).toBe(422);
       expect(res.json.fieldCodes?.url).toMatch(/^webhook_url_/);
@@ -554,6 +554,162 @@ describe.skipIf(!DATABASE_URL)('outgoing webhooks (integration, real Postgres)',
     expect(swept).toEqual({deliveries: 1, slots: 1});
     expect((await db.webhookDelivery.findMany({select: {eventId: true}, orderBy: {id: 'asc'}})).map(r => r.eventId)).toEqual(['evt_newaaaaaaaaaaaaaaaaaaaaa', 'evt_lostaaaaaaaaaaaaaaaaaaaa']);
     expect(bodies().map(b => b.id)).toEqual(['evt_lostaaaaaaaaaaaaaaaaaaaa']);
+  });
+
+  /** A second board of Alpha with one list. */
+  async function boardTwo() {
+    const id = (await db.board.create({data: {workspaceId: wsA, name: 'Second', createdBy: annId}, select: {id: true}})).id;
+    const lane = (await db.lane.create({data: {boardId: id, workspaceId: wsA, name: 'Second list', position: 'a0'}, select: {id: true}})).id;
+    return {id, lane};
+  }
+  /** A real card made through the API (valid position, list counter kept), for the routes that move or copy it. */
+  async function apiCard(title: string, lane = laneA): Promise<number> {
+    const res = await ann.post(`/site-api/lanes/${lane}/cards`, {title});
+    expect(res.status).toBe(201);
+    return res.json.items[0].id;
+  }
+  const dueNow = () => db.webhookDelivery.updateMany({where: {nextAttemptAt: {not: null}}, data: {nextAttemptAt: new Date(Date.now() - 1000)}});
+
+  it('a move to another board is sent on the board it arrived on', async () => {
+    const two = await boardTwo();
+    await hook({url: `${RECEIVER}/alpha`, events: ['card.moved'], boardId: boardA});
+    await hook({url: `${RECEIVER}/second`, events: ['card.moved'], boardId: two.id});
+    const cardId = await apiCard('Travels');
+    expect((await ann.post(`/site-api/cards/${cardId}/move-to-board`, {boardId: two.id, laneId: two.lane})).status).toBe(200);
+    expect(hits.map(h => h.url)).toEqual([`${RECEIVER}/second`]);
+    expect(bodies()[0]).toMatchObject({type: 'card.moved', board: {id: two.id}, card: {id: cardId}, from: {listId: laneA}, to: {listId: two.lane}});
+  });
+
+  it('a retry or a redelivery is skipped (out_of_scope) once the card has left the endpoint\'s board', async () => {
+    const two = await boardTwo();
+    const {id} = await hook({events: ['card.moved'], boardId: boardA});
+    const cardId = await apiCard('Leaves');
+    reply = () => new Response('busy', {status: 503});
+    await ann.post(`/site-api/cards/${cardId}/move`, {laneId: laneA2});
+    const row = await db.webhookDelivery.findFirstOrThrow({select: {id: true, status: true}});
+    expect(row.status).toBe('retrying');
+    reply = () => new Response('ok', {status: 200});
+    expect((await ann.post(`/site-api/cards/${cardId}/move-to-board`, {boardId: two.id, laneId: two.lane})).status).toBe(200);
+    hits.length = 0;
+    await dueNow();
+    await deliverRound(db, 'https://platform.example.test/');
+    expect(hits).toHaveLength(0);
+    expect(await db.webhookDelivery.findUniqueOrThrow({where: {id: row.id}, select: {status: true, error: true, nextAttemptAt: true}})).toEqual({
+      status: 'skipped', error: 'out_of_scope', nextAttemptAt: null,
+    });
+    // Redeliver: still nothing goes out.
+    expect((await ann.post(`${base()}/${id}/deliveries/${row.id}/redeliver`)).status).toBe(202);
+    expect(hits).toHaveLength(0);
+    expect(await db.webhookDelivery.findUniqueOrThrow({where: {id: row.id}, select: {status: true, error: true}})).toEqual({status: 'skipped', error: 'out_of_scope'});
+  });
+
+  it('a copied card, a card copied to another board and a Flow\'s move each send their event', async () => {
+    const two = await boardTwo();
+    const cardId = await apiCard('Original');
+    await hook({events: ['card.created', 'card.moved']});
+    const copy = await ann.post(`/site-api/cards/${cardId}/copy`, {});
+    expect(copy.status).toBe(201);
+    const across = await ann.post(`/site-api/cards/${cardId}/copy-to-board`, {boardId: two.id, laneId: two.lane});
+    expect(across.status).toBe(201);
+    expect(bodies().map(b => [b.type, b.board.id, b.card.id, b.actor?.id])).toEqual([
+      ['card.created', boardA, copy.json.cardId, annId],
+      ['card.created', two.id, across.json.cardId, annId],
+    ]);
+
+    hits.length = 0;
+    const flow = await ann.post(`/site-api/boards/${boardA}/flows`, {name: 'Into Doing', trigger: {kind: 'card_created'}, actions: [{type: 'move', laneId: laneA2}]});
+    expect(flow.status).toBe(201);
+    const made = await ann.post(`/site-api/lanes/${laneA}/cards`, {title: 'Moved by a flow'});
+    expect(made.status).toBe(201);
+    const flowCard = made.json.items[0].id;
+    // card.created by Ann, then card.moved by the Flow (no actor).
+    expect(bodies().map(b => [b.type, b.card.id, b.actor?.id ?? null])).toEqual([
+      ['card.created', flowCard, annId],
+      ['card.moved', flowCard, null],
+    ]);
+    expect(bodies()[1]).toMatchObject({from: {listId: laneA}, to: {listId: laneA2}, card: {list: {id: laneA2}}});
+  });
+
+  it('card.updated names only the fields whose value changed; nothing when nothing changed', async () => {
+    await hook({events: ['card.updated']});
+    const cardId = await card('Same');
+    await ann.request('PATCH', `/site-api/cards/${cardId}`, {title: 'Same'});
+    await ann.request('PATCH', `/site-api/cards/${cardId}/details`, {title: 'Same'});
+    expect(hits).toHaveLength(0);
+    await ann.request('PATCH', `/site-api/cards/${cardId}/details`, {title: 'Same', priority: 'high'});
+    expect(bodies().map(b => b.changes)).toEqual([['priority']]);
+    hits.length = 0;
+    // Bulk: only the cards whose priority really changes.
+    const other = await card('Other');
+    expect((await ann.post(`/site-api/boards/${boardA}/cards/bulk`, {action: 'set_priority', priority: 'high', cardIds: [cardId, other]})).status).toBe(200);
+    expect(bodies().map(b => b.card.id)).toEqual([other]);
+  });
+
+  it('a read-only workspace gets 409 on writes; delete still works', async () => {
+    const {id} = await hook();
+    await db.workspace.update({where: {id: wsA}, data: {memberCount: 100_000, graceUntil: new Date(Date.now() - 86_400_000)}});
+    const res = await create(ann);
+    expect(res.status).toBe(409);
+    expect(res.json.error).toBe('workspace_read_only');
+    expect((await ann.post(`${base()}/${id}/test`)).status).toBe(409);
+    expect((await ann.request('DELETE', `${base()}/${id}`)).status).toBe(200);
+  });
+
+  it('queued deliveries end skipped (plan) when the plan drops, and nothing is sent', async () => {
+    await hook({events: ['card.updated']});
+    const cardId = await card('Plan');
+    reply = () => new Response('busy', {status: 503});
+    await ann.request('PATCH', `/site-api/cards/${cardId}`, {title: 'p1'});
+    expect((await db.webhookDelivery.findFirstOrThrow({select: {status: true}})).status).toBe('retrying');
+    await db.workspace.update({where: {id: wsA}, data: {plan: 'free'}});
+    hits.length = 0;
+    await dueNow();
+    await deliverRound(db, 'https://platform.example.test/');
+    expect(hits).toHaveLength(0);
+    expect(await db.webhookDelivery.findFirstOrThrow({select: {status: true, error: true}})).toEqual({status: 'skipped', error: 'plan'});
+  });
+
+  it("redeliver with another workspace's delivery id is a 404 and sends nothing", async () => {
+    const {id} = await hook();
+    const theirs = await create(bob, {}, wsB);
+    expect((await bob.post(`${base(wsB)}/${theirs.json.endpoint.id}/test`)).status).toBe(202);
+    const delivery = await db.webhookDelivery.findFirstOrThrow({where: {workspaceId: wsB}, select: {id: true, attempts: true}});
+    hits.length = 0;
+    expect((await ann.post(`${base()}/${id}/deliveries/${delivery.id}/redeliver`)).status).toBe(404);
+    expect(hits).toHaveLength(0);
+    expect((await db.webhookDelivery.findUniqueOrThrow({where: {id: delivery.id}, select: {attempts: true}})).attempts).toBe(delivery.attempts);
+  });
+
+  it('a row leased too many times without a result ends failed (abandoned); a stale lease does not overwrite', async () => {
+    const {id} = await hook({events: ['card.updated']});
+    const cardId = await card('Crashy');
+    const event = {id: 'evt_crashaaaaaaaaaaaaaaaaaaa', type: 'card.updated', occurredAt: new Date().toISOString(), workspaceId: wsA, boardId: boardA, cardId, actorId: annId, changes: ['title']};
+    const row = await db.webhookDelivery.create({
+      data: {endpointId: id, workspaceId: wsA, eventId: event.id, eventType: 'card.updated', event, status: 'retrying', attempts: MAX_ATTEMPTS, nextAttemptAt: new Date(Date.now() - 1000)},
+      select: {id: true},
+    });
+    await deliverRound(db, 'https://platform.example.test/');
+    expect(hits).toHaveLength(0);
+    expect(await db.webhookDelivery.findUniqueOrThrow({where: {id: row.id}, select: {status: true, error: true, attempts: true, nextAttemptAt: true}})).toEqual({
+      status: 'failed', error: 'abandoned', attempts: MAX_ATTEMPTS, nextAttemptAt: null,
+    });
+  });
+
+  it('the sweep never deletes a delivery still waiting for a retry, however old', async () => {
+    const {id} = await hook();
+    const old = new Date(Date.now() - 20 * 86_400_000);
+    await db.webhookDelivery.create({
+      data: {endpointId: id, workspaceId: wsA, eventId: 'evt_waitaaaaaaaaaaaaaaaaaaaa', eventType: 'card.updated', event: {}, status: 'retrying', createdAt: old, nextAttemptAt: new Date(Date.now() + 3600_000)},
+    });
+    expect((await sweepWebhooks(db, 'https://platform.example.test/')).deliveries).toBe(0);
+    expect(await db.webhookDelivery.count()).toBe(1);
+  });
+
+  it('a change of address counts toward the hourly limit; other edits do not', async () => {
+    const {id} = await hook();
+    for (let i = 1; i < WRITES_PER_HOUR; i++) expect((await ann.request('PATCH', `${base()}/${id}`, {url: `${RECEIVER}/n${i}`})).status).toBe(200);
+    expect((await ann.request('PATCH', `${base()}/${id}`, {description: 'still fine', url: `${RECEIVER}/n${WRITES_PER_HOUR - 1}`})).status).toBe(200);
+    expect((await ann.request('PATCH', `${base()}/${id}`, {url: `${RECEIVER}/over`})).status).toBe(429);
   });
 
   it(`limits create, rotate, test and redeliver to ${WRITES_PER_HOUR} an hour per workspace`, async () => {
