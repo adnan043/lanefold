@@ -61,6 +61,10 @@ export type DetailT = {
   me: number;
   /** This person follows the card (their own flag; the bell tells them about its changes). */
   watching: boolean;
+  /** Voting (docs/product/features/card-voting.md): the board's setting, my own vote, and the first voters (names only). */
+  voting: boolean;
+  voted: boolean;
+  voters: PersonT[];
   canWrite: boolean;
   canAdmin: boolean;
   labelIds: number[];
@@ -407,8 +411,31 @@ export function useCardActions(boardId: number, cardId: number) {
       return res.watching;
     };
 
+    /**
+     * Give the card my vote or take it back (docs/product/features/card-voting.md). Writes run one after another and the
+     * server's answer (the count, my vote) goes into the panel and the board at once; the voters list is read again.
+     */
+    let voteChain: Promise<unknown> = Promise.resolve();
+    const setVote = (on: boolean): Promise<boolean> => {
+      const run = voteChain.then(async () => {
+        const res = await tracked(() => call<{voted: boolean; voteCount: number; card?: CardT}>('PUT', `/cards/${cardId}/vote`, {voted: on}));
+        qc.setQueryData<BoardData>(['board', boardId], d => (d ? {...d, lanes: patchCard(d.lanes, cardId, {voteCount: res.voteCount, votedByMe: res.voted})} : d));
+        set(d => ({
+          ...d,
+          voted: res.voted,
+          card: {...d.card, voteCount: res.voteCount},
+          voters: res.voted ? d.voters : d.voters.filter(p => p.id !== d.me),
+        }));
+        // My name joins the list where the server puts it (oldest vote first): read the panel again.
+        if (res.voted) void qc.invalidateQueries({queryKey: key});
+        return res.voted;
+      });
+      voteChain = run.catch(() => undefined);
+      return run;
+    };
+
     return {
-      setWatching, setFieldValue, createField, renameField, deleteField, reorderFields, addOption, deleteOption, copyCard,
+      setVote, setWatching, setFieldValue, createField, renameField, deleteField, reorderFields, addOption, deleteOption, copyCard,
       patchDetails, setLabel, createLabel, updateLabel, deleteLabel, setMember,
       addChecklist, renameChecklist, deleteChecklist, addItems, toggleItem, editItem, deleteItem, setItemAssignee, setItemDue, setItemDueTime,
       addComment, editComment, deleteComment, moreComments, reactComment,
