@@ -97,6 +97,7 @@ model User {
   cardsCreated           Card[]
   cardMemberships        CardMember[]
   cardWatches            CardWatcher[]
+  cardVotes              CardVote[]
   staleReminders         StaleReminder[]
   dueReminders           DueReminder[]
   checklistItemsAssigned ChecklistItem[]
@@ -672,6 +673,9 @@ model Board {
   cardNumbers    Boolean   @default(false) @map("card_numbers")
   /// Card aging (docs/product/features/card-covers-aging.md): cards that sit in one list fade on the board. Off by default.
   cardAging      Boolean   @default(false) @map("card_aging")
+  /// Voting (docs/product/features/card-voting.md): members may give each card one vote. Off by default; turning it off
+  /// hides the votes and refuses new ones, and keeps the rows (they show again when it is turned back on).
+  voting         Boolean   @default(false) @map("voting")
   /// Who may add people to the board ("Share"): `admins` (board admins) or `members` (any board member who is not a guest).
   memberInvites  String    @default("admins") @map("member_invites") @db.VarChar(10)
   /// Workspace members may join a workspace-visible board themselves ("Join board").
@@ -941,6 +945,8 @@ model Card {
   checklistDone    Int       @default(0) @map("checklist_done")
   commentCount     Int       @default(0) @map("comment_count")
   attachmentCount  Int       @default(0) @map("attachment_count")
+  /// Votes on the card (card_votes rows), kept in step by the vote route and the cleanups in the same transaction.
+  voteCount        Int       @default(0) @map("vote_count")
   /// Cards that block this one / cards this one blocks (kept in step with `card_dependencies` by its routes).
   blockedByCount   Int       @default(0) @map("blocked_by_count")
   blockingCount    Int       @default(0) @map("blocking_count")
@@ -957,6 +963,7 @@ model Card {
   lane           Lane             @relation(fields: [laneId], references: [id], onDelete: Cascade)
   members        CardMember[]
   watchers       CardWatcher[]
+  votes          CardVote[]
   dueReminders   DueReminder[]
   staleReminders StaleReminder[]
   labels         CardLabel[]
@@ -1013,6 +1020,23 @@ model CardWatcher {
   @@id([cardId, userId])
   @@index([userId, cardId])
   @@map("card_watchers")
+}
+
+/// Voting (docs/product/features/card-voting.md): one vote per person per card. `cards.vote_count` follows it in the
+/// same transaction. The key (card_id, user_id) makes a vote idempotent and serves the voters list by card;
+/// (user_id, workspace_id) serves the cleanup when someone leaves a workspace and the user_id foreign key.
+model CardVote {
+  cardId      Int      @map("card_id")
+  userId      Int      @map("user_id")
+  workspaceId Int      @map("workspace_id")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  card Card @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([cardId, userId])
+  @@index([userId, workspaceId])
+  @@map("card_votes")
 }
 
 /// One row per reminder already sent (card, person, due day): the job's dedupe key. Cleared a week after the due day.

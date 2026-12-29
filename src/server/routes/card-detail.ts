@@ -56,6 +56,8 @@ const INLINE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/web
 /** Never accepted as an attachment: they run script when opened on a site origin. */
 const BLOCKED_TYPES = new Set(['image/svg+xml', 'text/html', 'application/xhtml+xml', 'text/javascript', 'application/javascript', 'application/xml', 'text/xml']);
 const IMAGE_COVER_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif']);
+/** The card panel lists this many voters by name (oldest vote first); the rest is "and N more" from the count. */
+export const VOTERS_SHOWN = 50;
 
 export const noStore = createMiddleware(async (c, next) => {
   c.header('Cache-Control', 'private, no-store');
@@ -147,6 +149,7 @@ const cardCols = {
   updatedRev: true,
   coverColor: true,
   coverFull: true,
+  voteCount: true,
 } as const;
 type CardRow = Prisma.CardGetPayload<{select: typeof cardCols}>;
 const dayOf = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
@@ -171,6 +174,7 @@ const summary = (r: CardRow) => ({
   rev: String(r.updatedRev),
   coverColor: r.coverColor,
   coverFull: r.coverFull,
+  voteCount: r.voteCount,
 });
 
 /** Stamp the card (rev, counters), write the activity row, return the fresh summary. Call LAST in the transaction. */
@@ -701,7 +705,9 @@ export const cardDetailRoutes = new Hono()
     if (refused(ctx)) return send(c, ctx);
     const {workspaceId, boardId, cardId} = ctx;
     // One parallel round trip for everything the panel shows; every read carries the workspace.
-    const [card, cardLabels, boardLabels, members, checklists, attachments, comments, fields, fieldRows, watch] = await Promise.all([
+    // Voting (docs/product/features/card-voting.md): while it is on, the first voters and my own vote, in the same round trip.
+    const voting = ctx.access.voting;
+    const [card, cardLabels, boardLabels, members, checklists, attachments, comments, fields, fieldRows, watch, votes, myVote] = await Promise.all([
       db.card.findFirst({
         where: {id: cardId, boardId, workspaceId},
         select: {
@@ -735,6 +741,10 @@ export const cardDetailRoutes = new Hono()
       db.customField.findMany({where: {workspaceId, boardId}, orderBy: [...FIELD_ORDER], take: FIELD_LIMITS.perBoard, select: fieldCols}),
       db.cardFieldValue.findMany({where: {cardId, workspaceId}, take: FIELD_LIMITS.perBoard, select: valueCols}),
       db.cardWatcher.findUnique({where: {cardId_userId: {cardId, userId}}, select: {userId: true}}),
+      voting
+        ? db.cardVote.findMany({where: {cardId, workspaceId}, orderBy: [{createdAt: 'asc'}, {userId: 'asc'}], take: VOTERS_SHOWN, select: {userId: true}})
+        : Promise.resolve([] as {userId: number}[]),
+      voting ? db.cardVote.findUnique({where: {cardId_userId: {cardId, userId}}, select: {userId: true}}) : Promise.resolve(null),
     ]);
     if (!card) return notFound(c, 'card');
     const page = comments.slice(0, LIMITS.comments);
@@ -744,6 +754,7 @@ export const cardDetailRoutes = new Hono()
         ...comments.flatMap(m => [m.authorId, ...m.mentions.map(x => x.userId)]),
         ...attachments.map(a => a.uploadedBy),
         ...checklists.flatMap(l => l.items.map(i => i.assigneeId)),
+        ...votes.map(v => v.userId),
       ]),
       commentReactions(db, page.map(r => r.id), userId),
     ]);
@@ -762,6 +773,10 @@ export const cardDetailRoutes = new Hono()
       },
       me: userId,
       watching: watch !== null,
+      // Names only (never an email); the rest of the count is `card.voteCount`.
+      voting,
+      voted: myVote !== null,
+      voters: votes.flatMap(v => (names.has(v.userId) ? [{id: v.userId, name: names.get(v.userId)!}] : [])),
       canWrite: ctx.access.canWrite && !ctx.access.archived && card.archivedAt === null,
       canAdmin: ctx.access.canAdmin,
       labelIds: cardLabels.map(l => l.labelId),

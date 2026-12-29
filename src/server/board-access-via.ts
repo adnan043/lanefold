@@ -29,6 +29,7 @@ export const accessSelect = (userId: number) => ({
   bgFileId: true,
   cardNumbers: true,
   cardAging: true,
+  voting: true,
   memberInvites: true,
   selfJoin: true,
   boardMembers: {where: {userId}, select: {role: true}, take: 1},
@@ -50,6 +51,7 @@ export type AccessRow = {
   bgFileId: string | null;
   cardNumbers: boolean;
   cardAging: boolean;
+  voting: boolean;
   memberInvites: string;
   selfJoin: boolean;
   boardMembers: {role: string}[];
@@ -125,6 +127,7 @@ export function resolveAccess(board: AccessRow, userId: number): BoardAccess | n
     bgFileId: board.bgFileId,
     cardNumbers: board.cardNumbers,
     cardAging: board.cardAging,
+    voting: board.voting,
   };
 }
 

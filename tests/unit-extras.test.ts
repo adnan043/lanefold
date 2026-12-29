@@ -255,9 +255,20 @@ describe('card-faces shaping', () => {
     );
     const m = await faceExtras(db, 3, [1, 1, 2]);
     expect(q).toHaveBeenCalledTimes(3);
-    expect(m.get(1)).toEqual({labels: [{id: 10, name: 'Bug', colorHex: '#ff0000'}], labelCount: 6, members: [{id: 7, name: 'Ada'}], memberCount: 1, coverAttachmentId: null});
+    expect(m.get(1)).toEqual({labels: [{id: 10, name: 'Bug', colorHex: '#ff0000'}], labelCount: 6, members: [{id: 7, name: 'Ada'}], memberCount: 1, coverAttachmentId: null, votedByMe: false});
     expect(m.get(2)?.coverAttachmentId).toBe(55);
     expect(FACE_LABELS).toBeGreaterThan(0);
+  });
+  // Voting (docs/product/features/card-voting.md): my votes only while the board's Voting is on, in the same round trip.
+  it('reads my votes only with a voter, and marks those cards votedByMe', async () => {
+    const {db, q} = mkDb([], [], []);
+    q.mockResolvedValueOnce([{card_id: 2}]);
+    const m = await faceExtras(db, 3, [1, 2], 7);
+    expect(q).toHaveBeenCalledTimes(4);
+    expect(m.get(2)?.votedByMe).toBe(true);
+    expect(m.get(1)?.votedByMe).toBeUndefined(); // no extras at all: withFaces gives it the empty face (false)
+    const cards = await withFaces(mkDb([], [], []).db, 3, [{id: 1}]);
+    expect(cards[0]!.votedByMe).toBe(false);
   });
   // Fixed: each card without extras gets its own empty arrays (they used to share EMPTY's, so a push leaked across cards).
   it('withFaces gives untouched cards an empty face and does not share arrays between cards', async () => {

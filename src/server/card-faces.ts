@@ -10,20 +10,24 @@ export type FaceExtras = {
   members: {id: number; name: string}[];
   memberCount: number;
   coverAttachmentId: number | null;
+  /** The viewer voted on this card (docs/product/features/card-voting.md); false while the board's Voting is off. */
+  votedByMe: boolean;
 };
 
-const EMPTY: FaceExtras = {labels: [], labelCount: 0, members: [], memberCount: 0, coverAttachmentId: null};
+const EMPTY: FaceExtras = {labels: [], labelCount: 0, members: [], memberCount: 0, coverAttachmentId: null, votedByMe: false};
 
 /**
  * Labels, assignees and cover for a page of cards: THREE prepared statements in parallel for the whole page
- * (never one per card), each scoped by the workspace. Names only: an email is never selected.
+ * (never one per card), each scoped by the workspace. Names only: an email is never selected. With `voterId` (the
+ * viewer, while the board's Voting is on) a fourth in the same round trip: which of these cards they voted on, on the
+ * card_votes key (card_id, user_id).
  */
-export async function faceExtras(db: PrismaClient, workspaceId: number, cardIds: number[]): Promise<Map<number, FaceExtras>> {
+export async function faceExtras(db: PrismaClient, workspaceId: number, cardIds: number[], voterId: number | null = null): Promise<Map<number, FaceExtras>> {
   const out = new Map<number, FaceExtras>();
   const ids = [...new Set(cardIds.filter(id => id > 0))];
   if (ids.length === 0) return out;
   const list = Prisma.join(ids);
-  const [labels, members, covers] = await Promise.all([
+  const [labels, members, covers, votes] = await Promise.all([
     db.$queryRaw<{card_id: number; id: number; name: string; color_hex: string; total: bigint}[]>`
       SELECT card_id, id, name, color_hex, total FROM (
         SELECT cl.card_id, l.id, l.name, l.color_hex,
@@ -44,6 +48,10 @@ export async function faceExtras(db: PrismaClient, workspaceId: number, cardIds:
       SELECT c.id AS card_id, a.id
       FROM cards c JOIN attachments a ON a.file_id = c.cover_file_id AND a.workspace_id = c.workspace_id
       WHERE c.id IN (${list}) AND c.workspace_id = ${workspaceId} AND a.ready = true`,
+    voterId === null
+      ? Promise.resolve([] as {card_id: number}[])
+      : db.$queryRaw<{card_id: number}[]>`
+          SELECT card_id FROM card_votes WHERE card_id IN (${list}) AND user_id = ${voterId} AND workspace_id = ${workspaceId}`,
   ]);
   const get = (id: number) => {
     let e = out.get(id);
@@ -61,12 +69,13 @@ export async function faceExtras(db: PrismaClient, workspaceId: number, cardIds:
     e.memberCount = Number(r.total);
   }
   for (const r of covers) get(r.card_id).coverAttachmentId = r.id;
+  for (const r of votes) get(r.card_id).votedByMe = true;
   return out;
 }
 
 /** Fold the extras into shaped cards (a card with none gets the empty face). */
-export async function withFaces<T extends {id: number}>(db: PrismaClient, workspaceId: number, cards: T[]): Promise<(T & FaceExtras)[]> {
-  const extras = await faceExtras(db, workspaceId, cards.map(c => c.id));
+export async function withFaces<T extends {id: number}>(db: PrismaClient, workspaceId: number, cards: T[], voterId: number | null = null): Promise<(T & FaceExtras)[]> {
+  const extras = await faceExtras(db, workspaceId, cards.map(c => c.id), voterId);
   // A card with no extras gets its own empty arrays, never a shared one a later push would leak across cards.
   return cards.map(c => ({...c, ...(extras.get(c.id) ?? {...EMPTY, labels: [], members: []})}));
 }

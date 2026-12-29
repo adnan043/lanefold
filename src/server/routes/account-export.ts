@@ -146,6 +146,16 @@ export const EXPORT_LISTS = {
         orderBy: {cardId: 'desc'}, take,
       }),
   },
+  // Voting (docs/product/features/card-voting.md): the cards I voted on (my own rows only; a person's votes are few).
+  cardVotes: {
+    limit: LIMIT, parse: intCursor, cursor: by('cardId'),
+    read: (db, me, before, take) =>
+      db.cardVote.findMany({
+        where: {userId: me, ...(before !== null ? {cardId: {lt: before as number}} : {})},
+        select: {cardId: true, workspaceId: true, createdAt: true},
+        orderBy: {cardId: 'desc'}, take,
+      }),
+  },
   attachments: {
     limit: LIMIT, parse: intCursor, cursor: by('id'),
     read: async (db, me, before, take) =>
