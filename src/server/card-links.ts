@@ -40,7 +40,8 @@ export function kindFrom(viewedFrom: number, row: {cardId: number; kind: string}
  * spelled in SQL on the alias `sb` so one statement can hide what each row's board does not let them read:
  *   a live workspace; never another person's Inbox; then a seat (a guest's, or a member's override) not on an Inbox
  *   they are not a member for; their own Inbox as a member; a workspace member on a board that is not private; or a
- *   workspace owner or admin. tests/integration/card-links.test.ts checks it against boardAccess() case by case.
+ *   workspace owner or admin. tests/integration/readable-board-sql.test.ts runs it, `resolveAccess` and `boardReadable`
+ *   on the same rows in Postgres, over every workspace role, seat, visibility, Inbox and archived workspace.
  */
 export function readableBoardSql(userId: number): Prisma.Sql {
   const member = Prisma.sql`EXISTS (SELECT 1 FROM workspace_members wm WHERE wm.workspace_id = sb.workspace_id AND wm.user_id = ${userId}
