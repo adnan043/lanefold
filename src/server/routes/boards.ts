@@ -19,7 +19,9 @@ import {noteBoardChanged} from '../live';
 import {boardAccess, membership, notFound, rankOf, resolveBoardRole, type BoardAccess, type BoardRole, boardReachable} from '../workspaces';
 import {bgImageUrl} from '../bg-image';
 import {HEX_RE, idOf, intField, invalid, objectOf, textField, type FieldError} from '../validation';
-import {afterResponse} from '../after-response';
+import {afterResponse, type WithExecutionCtx} from '../after-response';
+import {webhooksAfterResponse} from '../webhooks/deliver';
+import {cardChangeEvents, changedFields} from '../webhooks/events';
 import {isDemoViewer, refuseDemo} from '../demo-guard';
 import {boardAccessGated, cardWithAccess, laneWithAccess, workspaceReadOnly, type Gated} from '../board-access-via';
 
@@ -1311,6 +1313,8 @@ export const boardRoutes = new Hono()
       if (first) await notifyWatchers(db, {workspaceId, boardId: ctx.boardId, cardId: first.id}, userId, 'card_created');
       await runFlows(db, out.cards.map(card => ({kind: 'card_created' as const, workspaceId, boardId: ctx.boardId, cardId: card.id, laneId: ctx.lane.id})));
     });
+    // Roadmap item 12: one `card.created` per card for the workspace's webhooks (after the answer, webhooks/deliver.ts).
+    await webhooksAfterResponse(c, db, out.cards.map(card => ({type: 'card.created' as const, workspaceId, boardId: ctx.boardId, cardId: card.id, actorId: userId})));
     return c.json({items: out.cards.map(cardShape), rev: String(out.rev)}, 201);
   })
 
@@ -1323,7 +1327,10 @@ export const boardRoutes = new Hono()
     const out = await writeTx(c.var.db, async tx => {
       const rev = await bumpRev(tx, ctx.boardId, workspaceId);
       // What it was, read under the board lock, so followers hear only about a real change.
-      const before = await tx.card.findFirst({where: {id: ctx.card.id, boardId: ctx.boardId, workspaceId}, select: {startDate: true, dueDate: true, completedAt: true}});
+      const before = await tx.card.findFirst({
+        where: {id: ctx.card.id, boardId: ctx.boardId, workspaceId},
+        select: {startDate: true, dueDate: true, completedAt: true, title: true, descriptionMd: true, dueAt: true, priority: true},
+      });
       // The same rule as the card panel (PATCH /cards/:id/details): a due day never before the start day. Checked
       // against the start as it is now, under the lock; throwing rolls the rev bump back.
       if (fields.dueDate && before?.startDate && before.startDate > fields.dueDate) throw new DatesOrder();
@@ -1341,6 +1348,9 @@ export const boardRoutes = new Hono()
         rev,
         dueChanged: fields.dueDate !== undefined && (fields.dueDate?.getTime() ?? null) !== (before?.dueDate?.getTime() ?? null),
         justCompleted: completed === true && before?.completedAt === null,
+        justReopened: completed === false && !!before?.completedAt,
+        // Webhooks (item 12): only the fields whose value really changed, against `before` (no extra read).
+        changed: changedFields(fields, before),
       };
     }).catch(err => {
       if (err instanceof DatesOrder) return 'dates' as const;
@@ -1355,6 +1365,7 @@ export const boardRoutes = new Hono()
       const db = c.var.db;
       await afterResponse(c, 'card watchers', () => notifyWatchers(db, watched, userId, event));
     }
+    await webhooksAfterResponse(c, c.var.db, cardChangeEvents(watched, userId, out.changed, out));
     return c.json({card: cardShape(out.card), rev: String(out.rev)});
   })
 
@@ -1453,6 +1464,7 @@ export const boardRoutes = new Hono()
           runFlows(db, [{kind: 'card_moved', workspaceId, boardId: ctx.boardId, cardId: ctx.card.id, laneId, fromLaneId: from}]),
         ])
       );
+      await webhooksAfterResponse(c, db, [{type: 'card.moved', workspaceId, boardId: ctx.boardId, cardId: ctx.card.id, actorId: userId, fromListId: from, toListId: laneId}]);
     }
     return c.json({ok: true, rev: String(out.rev), position: out.key});
   })
@@ -1462,7 +1474,7 @@ export const boardRoutes = new Hono()
 
 /** Archive (`true`) or restore a card; the lane's counter follows in the same transaction. */
 async function archiveCard(
-  c: {var: {db: PrismaClient; viewer: {id?: number | null}}; req: {param: (name: string) => string}; json: (body: unknown, status?: 404 | 403 | 409) => Response},
+  c: WithExecutionCtx & {var: {db: PrismaClient; viewer: {id?: number | null}}; req: {param: (name: string) => string; url: string}; json: (body: unknown, status?: 404 | 403 | 409) => Response},
   archive: boolean
 ) {
   const userId = c.var.viewer.id!;
@@ -1507,5 +1519,8 @@ async function archiveCard(
     });
   if (rev === 'full') return c.json(problem('lane_card_limit', `A list holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
   if (rev === 'gone') return c.json(problem('not_found', 'No such list.'), 404);
-  return rev === null ? c.json(problem('not_found', 'No such card.'), 404) : c.json({ok: true, rev: String(rev)});
+  if (rev === null) return c.json(problem('not_found', 'No such card.'), 404);
+  if (archive) await webhooksAfterResponse(c, c.var.db, [{type: 'card.archived', workspaceId, boardId: ctx.boardId, cardId: ctx.card.id, actorId: userId}]);
+  return c.json({ok: true, rev: String(rev)});
 }
+

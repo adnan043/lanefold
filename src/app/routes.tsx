@@ -183,6 +183,7 @@ const settingsLanguageRoute = settingsRoute('/settings/language', 'nav.language'
 const settingsWorkspaceRoute = settingsRoute('/settings/workspace', 'nav.workspaceSettings', () => import('./settings/workspace'), 'WorkspaceSettings');
 const settingsBillingRoute = settingsRoute('/settings/billing', 'nav.billing', () => import('./settings/billing'), 'Billing');
 const settingsAuditRoute = settingsRoute('/settings/audit', 'audit.title', () => import('./settings/audit'), 'AuditLog');
+const settingsWebhooksRoute = settingsRoute('/settings/webhooks', 'webhooks.title', () => import('./settings/webhooks'), 'WebhooksSettings');
 const settingsImportExportRoute = settingsRoute('/settings/import-export', 'nav.importExport', () => import('./settings/import-export'), 'ImportExport');
 const settingsNotificationsRoute = settingsRoute('/settings/notifications', 'notif.title', () => import('./settings/notifications'), 'NotificationSettings');
 const settingsAccountRoute = settingsRoute('/settings/account', 'nav.account', () => import('./settings/account'), 'Account');
@@ -194,4 +195,4 @@ const settingsIndexRoute = createRoute({
   },
 });
 
-export const routeTree = rootRoute.addChildren([indexRoute, boardsRoute, boardRoute.addChildren([cardRoute]), myDayRoute, searchRoute, chatRoute, membersRoute, joinRoute, onboardingRoute, settingsIndexRoute, settingsAppearanceRoute, settingsLanguageRoute, settingsWorkspaceRoute, settingsBillingRoute, settingsAuditRoute, settingsImportExportRoute, settingsNotificationsRoute, settingsAccountRoute]);
+export const routeTree = rootRoute.addChildren([indexRoute, boardsRoute, boardRoute.addChildren([cardRoute]), myDayRoute, searchRoute, chatRoute, membersRoute, joinRoute, onboardingRoute, settingsIndexRoute, settingsAppearanceRoute, settingsLanguageRoute, settingsWorkspaceRoute, settingsBillingRoute, settingsAuditRoute, settingsWebhooksRoute, settingsImportExportRoute, settingsNotificationsRoute, settingsAccountRoute]);

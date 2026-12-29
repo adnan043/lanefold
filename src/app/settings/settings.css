@@ -1232,3 +1232,108 @@
   font-size: var(--set-small);
   line-height: 1.5;
 }
+
+/* Settings › Webhooks (roadmap item 12, webhooks.tsx). */
+.lf-hooks-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lf-hooks-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  padding: 1rem 1.25rem;
+}
+.lf-hooks-row + .lf-hooks-row {
+  border-block-start: 1px solid var(--line);
+}
+.lf-hooks-main {
+  flex: 1 1 18rem;
+  min-inline-size: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+.lf-hooks-main p {
+  margin: 0;
+}
+.lf-hooks-url {
+  font-family: var(--font-mono);
+  font-size: var(--set-small);
+  overflow-wrap: anywhere;
+}
+.lf-hooks-desc {
+  font-weight: 600;
+}
+.lf-hooks-meta {
+  color: var(--muted);
+  font-size: var(--set-small);
+}
+.lf-hooks-warn {
+  color: var(--danger);
+  font-size: var(--set-small);
+}
+.lf-hooks-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.lf-hooks-actions .switch-row {
+  gap: 0.5rem;
+}
+.lf-hooks-events {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.lf-hooks-events legend {
+  margin-block-end: 0.5rem;
+  font-weight: 600;
+}
+.lf-hooks-help {
+  display: grid;
+  gap: 0.75rem;
+}
+.lf-hooks-code {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  font-size: var(--set-small);
+  line-height: 1.5;
+}
+.lf-hooks-log {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lf-hooks-log-row {
+  display: grid;
+  gap: 0.25rem;
+  padding-block: 0.75rem;
+}
+.lf-hooks-log-row + .lf-hooks-log-row {
+  border-block-start: 1px solid var(--line);
+}
+.lf-hooks-log-head,
+.lf-hooks-log-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.lf-hooks-log-detail {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--set-small);
+  overflow-wrap: anywhere;
+}

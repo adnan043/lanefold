@@ -13,6 +13,7 @@ import {runStaleCards} from './jobs/stale-cards';
 import {runAccessApprovedEmail} from './jobs/access-request-email';
 import {runBillingAlertEmail} from './jobs/billing-alert-email';
 import {runRecurringCards} from './jobs/recurring-cards';
+import {runWebhookDeliveries} from './webhooks/deliver';
 
 /**
  * This site's BACKGROUND JOBS: one handler per list (docs/agent/background-jobs.md).
@@ -95,6 +96,12 @@ export const background = defineBackground({
   },
   'plan-sweep': scheduledJobs['plan-sweep'],
   'grace-sweep': scheduledJobs['grace-sweep'],
+  // Roadmap item 12: send the outgoing webhooks that are due (webhooks/deliver.ts); armed by card changes, not scheduled.
+  'webhook-deliveries': async () => {
+    const db = getDb();
+    if (!db) throw new Error('The Site Database is off; trying again later.');
+    await runWebhookDeliveries(db, config.siteUrl);
+  },
   'old-data-cleanup': scheduledJobs['old-data-cleanup'],
   'file-cleanup': scheduledJobs['file-cleanup'],
 });

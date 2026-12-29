@@ -8,6 +8,7 @@ import {reserveCardNumbers} from '../card-number';
 import {MAX_CARDS_PER_LANE} from '../entitlements';
 import {softLimited} from '../soft-limit';
 import {idOf, invalid, objectOf, textField} from '../validation';
+import {webhooksAfterResponse, webhooksAfterResponseFor} from '../webhooks/deliver';
 import {notFound} from '../workspaces';
 import {bumpRev, keysAtEnd, laneFor, MAX_LANES, noStore, order, refused, writeTx, type Tx} from './boards';
 
@@ -197,7 +198,7 @@ export const laneActionRoutes = new Hono()
           tx.card.findFirst({where: {workspaceId, laneId: toLaneId, archivedAt: null}, orderBy: [...order('desc')], select: {position: true}}),
         ]);
         const moving = ids.slice(0, MAX_CARDS_PER_LANE).map(r => r.id);
-        if (!moving.length) return {moved: 0, rev};
+        if (!moving.length) return {moved: 0, rev, ids: [] as number[]};
         const keys = keysAtEnd(last?.position ?? null, moving.length);
         const meta = JSON.stringify({laneId: ctx.lane.id, toLaneId, cards: moving.length});
         // ONE statement: the target's cap (so two parallel moves cannot both pass it), the cards, the source counter and
@@ -234,12 +235,15 @@ export const laneActionRoutes = new Hono()
           SELECT EXISTS (SELECT 1 FROM t) AS room,
                  EXISTS (SELECT 1 FROM lanes WHERE id = ${toLaneId}::int AND board_id = ${ctx.boardId}::int AND archived_at IS NULL) AS open`;
         if (!row?.room) throw new Refuse(row?.open ? 'lane_full' : 'not_found');
-        return {moved: moving.length, rev};
+        return {moved: moving.length, rev, ids: moving};
       })
       .catch(refusal);
     if (out === 'not_found') return notFound(c, 'lane');
     if (out === 'lane_full') return c.json(problem('lane_full', `A list holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
     if (out === 'limit_reached') return c.json(problem('limit_reached', 'Limit reached.'), 409);
+    // Roadmap item 12: one `card.moved` per card.
+    const from = ctx.lane.id;
+    await webhooksAfterResponse(c, db, out.ids.map(cardId => ({type: 'card.moved' as const, workspaceId, boardId: ctx.boardId, cardId, actorId: userId, fromListId: from, toListId: toLaneId})));
     return c.json({moved: out.moved, rev: String(out.rev)});
   })
 
@@ -275,6 +279,20 @@ export const laneActionRoutes = new Hono()
         SELECT c AS archived FROM n`;
       return {archived: row?.archived ?? 0, rev};
     });
+    // Roadmap item 12: one `card.archived` per card. Which cards is read after the answer, and only when the workspace
+    // has a webhook for this board: the cards of this lane this write archived (stamped with its rev).
+    if (out.archived > 0) {
+      const db = c.var.db;
+      const laneId = ctx.lane.id;
+      await webhooksAfterResponseFor(c, db, {workspaceId, boardId: ctx.boardId}, async () => {
+        const cards = await db.card.findMany({
+          where: {workspaceId, boardId: ctx.boardId, laneId, updatedRev: out.rev, archivedAt: {not: null}},
+          select: {id: true},
+          take: MAX_CARDS_PER_LANE,
+        });
+        return cards.map(card => ({type: 'card.archived' as const, workspaceId, boardId: ctx.boardId, cardId: card.id, actorId: userId}));
+      });
+    }
     return c.json({archived: out.archived, rev: String(out.rev)});
   })
 
