@@ -9,7 +9,7 @@ import type {BoardData, CardT, LaneT} from '../api';
 import {useEnter} from '../motion';
 import {useDragStyle} from './dnd-style';
 import {isTemp} from './actions';
-import {CardFace, SortableCard} from './card';
+import {CardFace, coverAttrs, SortableCard} from './card';
 import {CardComposer} from './composers';
 import {LaneMenu, type LaneMenuApi} from './lane-menu';
 import {CardSkeletons} from './polish';
@@ -362,7 +362,7 @@ export function LaneGhost({lane, match = null}: {lane: LaneT; match?: ((card: Ca
       <div className="lf-lane-body">
         <ul className="lf-cards">
           {shown.map(card => (
-            <li key={card.id} className="lf-card">
+            <li key={card.id} className="lf-card" {...coverAttrs(card)}>
               <CardFace card={card} canWrite={false} />
             </li>
           ))}

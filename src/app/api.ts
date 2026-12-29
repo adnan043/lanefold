@@ -136,6 +136,11 @@ export type CardT = {
   members?: {id: number; name: string}[];
   memberCount?: number;
   coverAttachmentId?: number | null;
+  /** A colour cover (src/lib/card-cover.ts) instead of an image, and whether it fills the card; null = none. */
+  coverColor?: string | null;
+  coverFull?: boolean;
+  /** When the card came into its list (ISO): card aging counts from it (boards/card-aging.ts). */
+  laneEnteredAt?: string;
 };
 export type LaneT = {
   id: number;
@@ -169,6 +174,8 @@ export type BoardT = {
   bgImage?: string | null;
   /** Card numbers (#n) show on card faces (a board setting, off by default). */
   cardNumbers?: boolean;
+  /** Card aging: cards that sit in one list fade on the board (a board setting, off by default). */
+  cardAging?: boolean;
   archived: boolean;
   rev: string;
   starred: boolean;
@@ -180,7 +187,7 @@ export type BoardT = {
 };
 export type BoardData = {board: BoardT; lanes: LaneT[]};
 /** The board fields a delta carries (name, visibility, background, and the caller's own role). */
-export type BoardDelta = Pick<BoardT, 'name' | 'visibility' | 'bgKind' | 'bgColor1' | 'bgColor2' | 'bgAngle' | 'bgPattern' | 'bgImage' | 'cardNumbers' | 'role' | 'canWrite' | 'canAdmin'>;
+export type BoardDelta = Pick<BoardT, 'name' | 'visibility' | 'bgKind' | 'bgColor1' | 'bgColor2' | 'bgAngle' | 'bgPattern' | 'bgImage' | 'cardNumbers' | 'cardAging' | 'role' | 'canWrite' | 'canAdmin'>;
 /** `removed`: ids of cards that left this board for another one in the range (they are not in `cards`). */
 export type Delta = {rev: string; archived: boolean; truncated: boolean; board?: BoardDelta; lanes: Omit<LaneT, 'cards' | 'loaded' | 'hasMore'>[]; cards: CardT[]; removed?: number[]};
 

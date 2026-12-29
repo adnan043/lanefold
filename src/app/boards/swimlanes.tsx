@@ -31,7 +31,7 @@ import {pauseBoardSync} from '../use-board-sync';
 import type {BoardActions, Undoable} from './actions';
 import type {BulkUndoStep} from './bulk-run';
 import {boardPeopleQuery} from './board-people';
-import {CardFace, SortableCard} from './card';
+import {CardFace, coverAttrs, SortableCard} from './card';
 import type {LaneHandlers} from './lane';
 import {
   applyRowChange,
@@ -319,7 +319,7 @@ export function Swimlanes({
           </div>
           <DragOverlay>
             {heldCard ? (
-              <div className="lf-card lf-card-overlay">
+              <div className="lf-card lf-card-overlay" {...coverAttrs(heldCard)}>
                 <CardFace card={heldCard} canWrite={false} />
               </div>
             ) : null}

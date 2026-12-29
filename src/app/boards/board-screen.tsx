@@ -17,6 +17,7 @@ import type {Undoable} from './actions';
 import {useBoardActions} from './actions';
 import {backgroundStyle} from './background';
 import {BoardCanvas} from './canvas';
+import {AgingProvider} from './aging-context';
 import {BoardName} from './board-name';
 import {BoardSkeleton, FailureBar} from './polish';
 import polishCss from './polish.css?url';
@@ -37,6 +38,7 @@ import {GroupByMenu, useGroupChoice} from './swimlane-menu';
 import viewsCss from './views/views.css?url';
 import dashboardCss from './views/dashboard.css?url';
 import trelloCss from './trello.css?url';
+import coversCss from './covers.css?url';
 import {cardFilter, collectFacets, countMatches, isActive, localISODate, type BoardFilter} from './filter-logic';
 import {FilterBar, useBoardFilter, useCollapseEmpty} from './filter-bar';
 import {RegionBoundary} from '../region-boundary';
@@ -44,7 +46,7 @@ import {lazyWithRetry} from '../lazy';
 import {loadStyles, withStyles} from '../styles';
 
 // This module's CSS loads with its chunk, not in the /app host page (styles.ts).
-void loadStyles(polishCss, a11yCss, viewsCss, dashboardCss, trelloCss);
+void loadStyles(polishCss, a11yCss, viewsCss, dashboardCss, trelloCss, coversCss);
 
 // The other views load when picked (a view stored for this board loads with the screen, behind a skeleton).
 const TableView = lazy(withStyles(() => import('./views/table-view').then(m => ({default: m.TableView}))));
@@ -437,6 +439,8 @@ export function BoardScreen() {
       )}
       {!board.canWrite && !board.archived && <Notice tone="info">{t('boards.readOnly')}</Notice>}
       <RegionBoundary region="board" key={grouped ? `${view}-rows` : view}>
+      {/* Card aging: the board's setting, its last list (never ages) and the time, for every card below. */}
+      <AgingProvider enabled={board.cardAging === true} lastLaneId={data.lanes.filter(l => l.id > 0).at(-1)?.id ?? null} rev={board.rev}>
       <Suspense fallback={<LoadingBlock rows={6} />}>
       {view === 'table' ? (
         <TableView data={data} match={matchFn} userId={meId} actions={actions} onOpenCard={handlers.onEditCard} onUndoable={showUndo} onClearFilter={clearFilter} />
@@ -468,6 +472,7 @@ export function BoardScreen() {
         />
       )}
       </Suspense>
+      </AgingProvider>
       </RegionBoundary>
       <FailureBar failure={actions.failure} onDone={actions.clearFailure} />
       <UndoBar item={undo} onDone={clearUndo} />

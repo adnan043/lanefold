@@ -13,6 +13,16 @@ import {isTemp} from './actions';
 import {toggleLabelMode} from './label-mode';
 import {type QuickTarget, setQuickAction} from './quick-action';
 import {MAX_SELECTED, useIsSelected, useSelection, useSelectMode} from './selection';
+import {useCardAge} from './aging-context';
+
+/**
+ * A colour cover's attributes for the element that wraps a card face (the list item, a drag overlay): the colour's
+ * tokens (covers.css) and, for a full cover, the whole card in that colour. An image cover wins if both ever arrive.
+ */
+export function coverAttrs(card: CardT): {'data-cover-color'?: string; 'data-cover-full'?: ''} {
+  if (!card.coverColor || card.coverAttachmentId != null) return {};
+  return card.coverFull ? {'data-cover-color': card.coverColor, 'data-cover-full': ''} : {'data-cover-color': card.coverColor};
+}
 
 /** The priority badge's colour class; `none` (or anything unknown) shows no badge. */
 const PRIORITY_CLASS: Record<string, string | undefined> = {low: 'lf-pri-low', medium: 'lf-pri-medium', high: 'lf-pri-high', urgent: 'lf-pri-urgent'};
@@ -55,12 +65,26 @@ export const CardFace = memo(function CardFace({card, canWrite, handlers}: {card
     return () => window.clearTimeout(timer);
   }, [burst]);
   const overdue = isOverdue(card);
-  const labels = card.labels ?? [];
+  // A colour cover: a band across the top, or (full) the whole card in the colour with only its title, like Trello.
+  const cover = coverAttrs(card);
+  const band = cover['data-cover-color'] !== undefined && cover['data-cover-full'] === undefined;
+  const full = cover['data-cover-full'] !== undefined;
+  // Card aging: a small "2w" badge; screen readers hear how many days the card has been in its list.
+  const age = useCardAge(card);
+  const ageBadge =
+    age.step > 0 ? (
+      <span className="lf-card-age" title={t('aging.inList', {days: age.days})}>
+        <Icon name="clock" size={14} />
+        <span aria-hidden="true">{t('aging.badge', {weeks: age.weeks})}</span>
+        <span className="sr-only">{t('aging.inList', {days: age.days})}</span>
+      </span>
+    ) : null;
+  const labels = full ? [] : card.labels ?? [];
   const members = card.members ?? [];
   const moreLabels = (card.labelCount ?? labels.length) - labels.length;
   const moreMembers = (card.memberCount ?? members.length) - members.length;
   const hasCounts = card.checklistTotal > 0 || card.commentCount > 0 || card.attachmentCount > 0;
-  const hasMeta = PRIORITY_CLASS[card.priority] !== undefined || Boolean(card.dueDate) || hasCounts || members.length > 0;
+  const hasMeta = !full && (PRIORITY_CLASS[card.priority] !== undefined || Boolean(card.dueDate) || hasCounts || members.length > 0 || ageBadge !== null);
   const counts = (
     <>
       {card.checklistTotal > 0 && (
@@ -88,6 +112,7 @@ export const CardFace = memo(function CardFace({card, canWrite, handlers}: {card
       {card.coverAttachmentId != null && (
         <img className="lf-card-cover" src={`/site-api/attachments/${card.coverAttachmentId}/view`} alt="" loading="lazy" decoding="async" />
       )}
+      {band && <span className="lf-card-band" aria-hidden="true" />}
       {labels.length > 0 && (
         <ul className="lf-card-labels" aria-label={t('card.labelsList', {names: labels.map(l => l.name).join(', ')})}>
           {labels.map(l => (
@@ -195,6 +220,7 @@ export const CardFace = memo(function CardFace({card, canWrite, handlers}: {card
           />
         </div>
       )}
+      {full && ageBadge}
       {hasMeta && (
         <div className="lf-card-meta">
           {/* The priority badge on a line of its own, above the bottom row (Trello's custom-field badges). */}
@@ -218,6 +244,7 @@ export const CardFace = memo(function CardFace({card, canWrite, handlers}: {card
               </span>
             </span>
           )}
+          {ageBadge}
           {members.length > 0 && (
             <span className="lf-card-people">
               <AvatarStack people={members.map(m => ({name: m.name}))} max={3} size="sm" label={t('card.assignedTo', {names: members.map(m => m.name).join(', ')})} />
@@ -235,6 +262,7 @@ function SortableCardView({card, canWrite, handlers, dragId}: {card: CardT; canW
   const pending = isTemp(card.id);
   const selected = useIsSelected(card.id);
   const selectMode = useSelectMode();
+  const age = useCardAge(card);
   const {attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging} = useSortable({
     // Swimlanes pass their own id (the row is in it: a card in two rows is two drag items); the board uses `card-<id>`.
     id: dragId ?? `card-${card.id}`,
@@ -271,6 +299,8 @@ function SortableCardView({card, canWrite, handlers, dragId}: {card: CardT; canW
       data-pending={pending ? '' : undefined}
       data-selected={selected ? '' : undefined}
       data-select-mode={selectMode ? '' : undefined}
+      data-age={age.step > 0 ? String(age.step) : undefined}
+      {...coverAttrs(card)}
       aria-busy={pending ? true : undefined}
       {...listeners}
       // A click anywhere on the card (cover, labels, meta, padding) acts like a click on its title. Clicks on the card's

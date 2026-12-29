@@ -235,7 +235,7 @@ export function Attachments({detail, actions, intake}: {detail: DetailT; actions
       items.push({
         label: a.isCover ? t('cd.coverRemove') : t('cd.coverMake'),
         icon: 'image',
-        onSelect: () => void run(`a-${a.id}`, () => actions.setCover(a.isCover ? null : a.id)),
+        onSelect: () => void run(`a-${a.id}`, () => actions.setCover(a.isCover ? null : {attachmentId: a.id})),
       });
     }
     if (canWrite && (a.mine || canAdmin)) items.push({label: t('cd.rename'), icon: 'pencil', onSelect: () => setRenaming(a)});

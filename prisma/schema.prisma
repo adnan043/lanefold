@@ -669,6 +669,8 @@ model Board {
   staleDays      Int?      @map("stale_days")
   /// Show each card's number (#n) on its face, for everyone on the board. Off by default (Trello shows none).
   cardNumbers    Boolean   @default(false) @map("card_numbers")
+  /// Card aging (docs/product/features/card-covers-aging.md): cards that sit in one list fade on the board. Off by default.
+  cardAging      Boolean   @default(false) @map("card_aging")
   /// Who may add people to the board ("Share"): `admins` (board admins) or `members` (any board member who is not a guest).
   memberInvites  String    @default("admins") @map("member_invites") @db.VarChar(10)
   /// Workspace members may join a workspace-visible board themselves ("Join board").
@@ -912,6 +914,10 @@ model Card {
   /// Short number within the board (#42); null only for a card written before the card_number migration.
   number           Int?
   coverFileId      String?   @map("cover_file_id") @db.VarChar(32)
+  /// A colour cover instead of an image (src/lib/card-cover.ts; CHECK in the migration); null = none. One cover at a time.
+  coverColor       String?   @map("cover_color") @db.VarChar(8)
+  /// The colour cover fills the whole card (Trello's full cover) instead of a band across the top.
+  coverFull        Boolean   @default(false) @map("cover_full")
   checklistTotal   Int       @default(0) @map("checklist_total")
   checklistDone    Int       @default(0) @map("checklist_done")
   commentCount     Int       @default(0) @map("comment_count")

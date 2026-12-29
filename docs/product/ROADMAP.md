@@ -48,7 +48,7 @@ Effort is from the gap report §6 and is a rough guess. "Plan" is the plan gatin
 | 3 | Board activity feed | K8 | 1 to 2 d | all | `feat/board-activity` | Done: spec `features/board-activity.md`; new read route `GET /boards/:id/activity` |
 | 4 | **Swimlanes** | B7 | 1 w | all | `feat/swimlanes` | Done: spec `features/swimlanes.md`; Group by (assignee, label, priority) on the Board view, a drop across rows changes the card; no new route |
 | 5 | **Timeline view** | V4 | 1 to 2 w | all | `feat/timeline-view` | Done: spec `features/timeline-view.md`; bars from start to due under each list, unscheduled tray, drag to move / resize / schedule with Undo; no new route |
-| 6 | Colour covers + card ageing (one PR) | C9, C18 | 1.5 d | all | `feat/card-covers-ageing` | Not started |
+| 6 | Colour covers + card ageing (one PR) | C9, C18 | 1.5 d | all | `feat/card-covers-ageing` | Done: spec `features/card-covers-aging.md`; ten colours as a strip or full cover (one cover at a time, Undo), Card aging switch in Board settings (7/14/28 days, badge); no new route |
 | 7 | **Advanced search**: operators, comments and checklists | S1, S4 | 1 to 2 w | all | `feat/advanced-search` | Not started |
 | 8 | Card-level keyboard shortcuts | X1 | 1 to 2 d | all | `feat/card-shortcuts` | Not started |
 | 9 | **Card links and mirror cards** (non-blocking only) | C11, C16 | 1 w | all | `feat/card-links` | Not started |

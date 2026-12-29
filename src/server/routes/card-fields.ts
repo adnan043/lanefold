@@ -274,7 +274,7 @@ export const cardFieldRoutes = new Hono()
     const src = await db.card.findFirst({
       where: {id: ctx.cardId, boardId: ctx.boardId, workspaceId: ctx.workspaceId},
       select: {
-        title: true, laneId: true, descriptionMd: true, priority: true, estimateMinutes: true, startDate: true, dueDate: true,
+        title: true, laneId: true, descriptionMd: true, priority: true, estimateMinutes: true, startDate: true, dueDate: true, coverColor: true, coverFull: true,
         labels: {select: {labelId: true}, take: 50},
         members: {select: {userId: true}, take: 50},
         fieldValues: {select: {fieldId: true, textValue: true, numberValue: true, dateValue: true, boolValue: true, optionId: true}, take: FIELD_LIMITS.perBoard},
@@ -307,6 +307,8 @@ export const cardFieldRoutes = new Hono()
           boardId: ctx.boardId, laneId: src.laneId, workspaceId: ctx.workspaceId,
           title: `${src.title} (copy)`.slice(0, 200),
           descriptionMd: src.descriptionMd, priority: src.priority, estimateMinutes: src.estimateMinutes, startDate: src.startDate, dueDate: src.dueDate,
+          // A colour cover comes along (an image cover does not: the copy has no attachments).
+          coverColor: src.coverColor, coverFull: src.coverFull,
           position: generateKeyBetween(last?.position ?? null, null),
           checklistTotal: items, checklistDone: 0, updatedRev: rev, createdBy: userId,
         },

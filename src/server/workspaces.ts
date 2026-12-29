@@ -126,6 +126,7 @@ export type BoardAccess = {
   bgFileId: string | null;
   /** The board shows card numbers (#n) on card faces. */
   cardNumbers: boolean;
+  cardAging: boolean;
 };
 
 /**
@@ -191,6 +192,7 @@ export async function boardAccess(
       bgPattern: true,
       bgFileId: true,
       cardNumbers: true,
+      cardAging: true,
       memberInvites: true,
       selfJoin: true,
       boardMembers: { where: { userId }, select: { role: true }, take: 1 },
@@ -251,5 +253,6 @@ export async function boardAccess(
     bgPattern: board.bgPattern,
     bgFileId: board.bgFileId,
     cardNumbers: board.cardNumbers,
+    cardAging: board.cardAging,
   };
 }
