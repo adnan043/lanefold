@@ -207,7 +207,7 @@ export const webhookRoutes = new Hono()
         select: ENDPOINT_SELECT,
       });
     });
-    if (!row) return c.json(problem('limit_reached', `A workspace can have up to ${MAX_ENDPOINTS} webhooks.`), 409);
+    if (!row) return c.json(problem('webhook_limit', `A workspace can have up to ${MAX_ENDPOINTS} webhooks. Delete one to add another.`), 409);
     const secret = await endpointSecret(config.jwtSecret, row.id, salt);
     await audit(db, {actorUserId: viewer.id, action: 'webhook.created', target: ['workspace', workspaceId], meta: {webhookId: row.id}});
     return c.json({endpoint: endpointShape(row), secret}, 201);

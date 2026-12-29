@@ -53,6 +53,7 @@ const KIND_KEYS: Record<string, MessageKey> = {
   card_stale: "notif.kind.card_stale",
   grace_started: "notif.kind.grace_started",
   grace_ending: "notif.kind.grace_ending",
+  webhook_disabled: "notif.kind.webhook_disabled",
 };
 
 /** REQ-3: a workspace's grace notices open its billing page. */
@@ -100,6 +101,11 @@ export default function NotificationPanel({
   const open_ = (n: NotificationT) => {
     setOpen(false);
     if (n.kind === "digest") void navigate({ to: "/my-day" });
+    else if (n.kind === "webhook_disabled") {
+      // Roadmap item 12: the workspace's Webhooks screen shows which one and why.
+      setCurrentId(n.workspaceId);
+      void navigate({ to: "/settings/webhooks" });
+    }
     else if (BILLING_KINDS.has(n.kind)) {
       // The billing page shows the current workspace: switch to the one the notice is about first.
       setCurrentId(n.workspaceId);
