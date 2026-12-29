@@ -25,6 +25,7 @@ import a11yCss from './a11y.css?url';
 import {BulkBarHost, SelectToggle} from './bulk-host';
 import {createSelection, MAX_SELECTED, SelectionContext} from './selection';
 import {selectKeyCardId} from './bulk-run';
+import {CardKeys} from './card-keys-host';
 import {letterOf} from '../shortcut-keys';
 import {storedShortcuts} from '../settings/prefs';
 import type {LaneHandlers} from './lane';
@@ -476,6 +477,8 @@ export function BoardScreen() {
       </RegionBoundary>
       <FailureBar failure={actions.failure} onDone={actions.clearFailure} />
       <UndoBar item={undo} onDone={clearUndo} />
+      {/* Card shortcuts (E, L, M, D, Space, 1-4, [ ], Shift+arrows, Enter): the focused or hovered card, or the open one. */}
+      <CardKeys data={data} actions={actions} boardView={view === 'board'} grouped={grouped} openCardId={openCardId ? Number(openCardId) : null} meId={meId} match={matchFn} onOpen={handlers.onEditCard} onUndoable={showUndo} />
       <RegionBoundary region="card panel" key={openCardId ?? 'none'} onClose={() => void navigate({to: '/b/$boardId', params: {boardId: String(board.id)}})}>
         <Outlet />
       </RegionBoundary>

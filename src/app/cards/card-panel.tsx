@@ -11,7 +11,7 @@ import {EditorToolbar} from './editor-toolbar';
 import {ApiError} from '../api';
 import {boardQuery} from '../queries';
 import {useBoardActions} from '../boards/actions';
-import {clearQuickAction, peekQuickAction, QUICK_TARGET_SELECTOR} from '../boards/quick-action';
+import {clearQuickAction, peekQuickAction, pressQuickTarget} from '../boards/quick-action';
 import {Attachments} from './attachments';
 import {Checklists} from './checklists';
 import {CustomFields} from './fields';
@@ -367,8 +367,8 @@ function CardPanelFor() {
   }
   const {busy, run} = useAction();
 
-  // Opened from a card's quick actions (the pencil on the board): once the card has loaded, press the matching control
-  // (labels / members picker, due date) or scroll to the attachments (cover), like the "+ Add" popover does.
+  // Opened from a card's quick actions (the pencil on the board) or a card shortcut: once the card has loaded, press the
+  // matching control (labels / members picker, due date, cover) or focus the title (E), like the "+ Add" popover does.
   const loaded = query.data !== undefined;
   const writable = query.data?.canWrite === true;
   useEffect(() => {
@@ -377,13 +377,7 @@ function CardPanelFor() {
     if (!target) return;
     const timer = window.setTimeout(() => {
       clearQuickAction();
-      if (!writable) return;
-      const {selector, press} = QUICK_TARGET_SELECTOR[target];
-      const el = document.querySelector<HTMLElement>(`.cd-panel ${selector}`);
-      if (!el) return;
-      el.scrollIntoView({block: press ? 'nearest' : 'start'});
-      if (press) el.click();
-      if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement) el.focus();
+      if (writable) pressQuickTarget(target);
     }, 60);
     return () => window.clearTimeout(timer);
   }, [loaded, writable, cardId]);
