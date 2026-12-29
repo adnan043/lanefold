@@ -24,6 +24,7 @@ const INTERNAL = new Set<string>([
   'unsupported_media_type', // API-3: a body that is not JSON; the app's client always sends JSON
   'realtime_off', // POST /realtime/token: read by src/app/live.ts (keep polling), never shown to a person
   'realtime_unavailable',
+  'plan_required', // GET /boards/:id/metrics: the Dashboard shows its locked state (flow.tsx), never the message
 ]);
 
 function sources(dir: string): string[] {

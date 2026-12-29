@@ -7,6 +7,7 @@ import type {BoardData, CardT} from '../../api';
 import type {BoardActions} from '../actions';
 import type {BoardFilter} from '../filter-logic';
 import {ATTENTION_SHOWN, barPct, dashboardStats, donePercent, PEOPLE_SHOWN, type AttentionCard, type DashboardStats} from './dashboard-logic';
+import {FlowSection} from './flow';
 import {LoadMoreBar, useFirstPages} from './use-lanes-loaded';
 
 /** Bar sizes and list colours are set through the CSSOM (the CSP blocks style="" attributes). */
@@ -261,7 +262,7 @@ function DueDates({stats}: {stats: DashboardStats}) {
 /**
  * Dashboard of the board, "needs attention first": the open count and what is late or due soon on the start side; the
  * lists, the people and the due dates beside it. Every number with cards behind it links to them on the board (a filter).
- * Read only; counts the cards the client holds (LoadMoreBar loads the rest).
+ * Read only; counts the cards the client holds (LoadMoreBar loads the rest). Below, the Flow section (flow.tsx).
  */
 export function DashboardView({data, actions, onOpenCard, onFilter, onBack}: Props) {
   const t = useT();
@@ -300,6 +301,8 @@ export function DashboardView({data, actions, onOpenCard, onFilter, onBack}: Pro
           </div>
         </div>
       )}
+      {/* Flow metrics (Pro and Team): from the board's history on the server, so not held back by the cards loaded here. */}
+      <FlowSection boardId={data.board.id} workspaceId={data.board.workspaceId} />
       <LoadMoreBar lanes={data.lanes} actions={actions} />
     </div>
   );

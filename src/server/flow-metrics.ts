@@ -327,8 +327,8 @@ export async function loadFlowMetrics(db: PrismaClient, input: FlowInput): Promi
       select: {id: true, name: true, colorHex: true},
       take: MAX_FLOW_LANES,
     }),
-    db.$queryRaw<DeltaRow[]>(flowDeltasSql(input)),
-    db.$queryRaw<TimeRow[]>(flowTimesSql(input)),
+    db.$queryRaw<DeltaRow[]>`${flowDeltasSql(input)}`,
+    db.$queryRaw<TimeRow[]>`${flowTimesSql(input)}`,
   ]);
 
   const laneIds = lanes.map(l => l.id);
