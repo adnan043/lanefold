@@ -127,7 +127,7 @@ describe.skipIf(!DATABASE_URL)('mirror cards (integration, real Postgres)', () =
     expect(((await boardRead(cat)).mirrors as J[]).map(m => m.id)).toEqual([id2, id1]);
     expect(await source()).toEqual(before);
     const delta = (await ann.get(`/site-api/boards/${boardB}/changes?since=${rev}`)).json as J;
-    expect((delta.mirrors as J[]).find(m => m.id === id1).laneId).toBe(laneB2);
+    expect((delta.mirrors as J[]).find(m => m.id === id1)!.laneId).toBe(laneB2);
     // A stale neighbour, a list of another board, a bad body.
     expect((await cat.post(`/site-api/mirrors/${id1}/move`, {laneId: laneB1, afterId: id2})).status).toBe(409);
     expect((await cat.post(`/site-api/mirrors/${id1}/move`, {laneId: laneA})).status).toBe(422);

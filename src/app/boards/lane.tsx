@@ -12,6 +12,7 @@ import {isTemp} from './actions';
 import {CardFace, coverAttrs, SortableCard} from './card';
 import {CardComposer} from './composers';
 import {LaneMenu, type LaneMenuApi} from './lane-menu';
+import {LaneMirrors} from './mirrors';
 import {CardSkeletons} from './polish';
 
 export type LaneHandlers = {
@@ -305,6 +306,8 @@ export const LaneColumn = memo(function LaneColumn({
               ))}
             </ul>
           </SortableContext>
+          {/* Other boards' cards mirrored into this list, under its own cards (docs/product/features/card-links.md). */}
+          {lane.loaded && <LaneMirrors laneId={lane.id} match={match} />}
           {emptyForDrag && lane.loaded && <p className="lf-drop-hint">{t('lane.dropHere')}</p>}
           {!emptyForDrag && lane.cards.length === 0 && lane.loaded && <p className="lf-empty">{t('lane.empty')}</p>}
           {!lane.loaded && !loadFailed && <CardSkeletons label={t('common.loading')} />}

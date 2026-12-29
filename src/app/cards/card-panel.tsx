@@ -16,6 +16,7 @@ import {Attachments} from './attachments';
 import {Checklists} from './checklists';
 import {CustomFields} from './fields';
 import {Votes} from './votes';
+import {CardLinks} from './card-links';
 import {lazyWithRetry} from '../lazy';
 import {ActivityLog, Comments} from './comments';
 import {MdView} from './description';
@@ -304,6 +305,8 @@ function TopBar({detail, actions, boardActions, boardId, cardId, close}: {detail
                 }),
               },
               {label: t('ctpl.save'), icon: 'copy', onSelect: () => setSavingTemplate(true)},
+              // Card links: opens the "Mirrored on" section's dialog (docs/product/features/card-links.md).
+              {label: t('cm.add'), icon: 'layers', onSelect: () => document.querySelector<HTMLElement>('.cd-mirror-open')?.click()},
               'separator',
               {
                 label: t('card.archive'),
@@ -527,6 +530,7 @@ function CardPanelFor() {
                   <CustomFields detail={data} actions={actions} />
                   <Attachments detail={data} actions={actions} intake={intake} />
                   <Checklists detail={data} actions={actions} />
+                  <CardLinks detail={data} />
                   {/* Set from the Dates popover; shown here only once a card repeats (its details, edit and stop). */}
                   <RecurrenceSection cardId={data.card.id} canWrite={data.canWrite} hideEmpty />
                 </div>
