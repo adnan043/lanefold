@@ -175,6 +175,15 @@ export const cardMoveBoardRoutes = new Hono()
           DELETE FROM card_members cm WHERE cm.card_id = ${ctx.cardId}::int AND cm.workspace_id = ${workspaceId}::int AND ${noSeat(workspaceId, Prisma.sql`cm.user_id`, target)}`;
         await tx.$executeRaw`
           DELETE FROM card_watchers w WHERE w.card_id = ${ctx.cardId}::int AND ${noSeat(workspaceId, Prisma.sql`w.user_id`, target)}`;
+        // Voting (docs/product/features/card-voting.md): their votes go too, and the count drops by as many, in ONE
+        // statement (the card row is already stamped with the target's rev above).
+        await tx.$executeRaw`
+          WITH v AS (
+            DELETE FROM card_votes cv WHERE cv.card_id = ${ctx.cardId}::int AND cv.workspace_id = ${workspaceId}::int
+              AND ${noSeat(workspaceId, Prisma.sql`cv.user_id`, target)}
+            RETURNING 1)
+          UPDATE cards SET vote_count = GREATEST(vote_count - (SELECT count(*) FROM v)::int, 0)
+          WHERE id = ${ctx.cardId}::int AND workspace_id = ${workspaceId}::int AND EXISTS (SELECT 1 FROM v)`;
         // A checklist item keeps its text and day but loses a person who cannot see the target board.
         await tx.$executeRaw`
           UPDATE checklist_items ci SET assignee_id = NULL

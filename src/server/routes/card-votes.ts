@@ -5,6 +5,7 @@ import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
 import {isDemoViewer, refuseDemo} from '../demo-guard';
 import {idOf, invalid, objectOf} from '../validation';
 import {notFound} from '../workspaces';
+import {isForeignKeyViolation} from '../db-errors';
 import {atomically, cardCtx, finishLate, Gone, noStore, refused, send} from './card-detail';
 
 /**
@@ -15,11 +16,14 @@ import {atomically, cardCtx, finishLate, Gone, noStore, refused, send} from './c
  * Who: people who can write to the card's board (`cardCtx(..., 'write')`: no access 404, a viewer 403, an archived
  * board or a read-only workspace 409, an archived card 404), never the store's read-only demo admin (403, ROADMAP
  * D11). The board's Voting setting must be on (else 409 `voting_off`). One vote per person per card: the key
- * (card_id, user_id) makes it idempotent, so a repeat (or a retried request) changes nothing. `cards.vote_count`
+ * (card_id, user_id) makes it idempotent, so a repeat (or a retried request) changes nothing. The insert re-checks the
+ * access inside the transaction (a vote racing a removal never outlives its cleanup); a card deleted meanwhile is 404. `cards.vote_count`
  * moves in the same transaction, by one, only when a row was really added or removed (never read-check-write), and
  * the board's rev is bumped so other open boards see the new count through the changes delta. No activity row and no
  * notification (votes would be noise there).
  */
+
+type Tx = Parameters<Parameters<typeof atomically>[1]>[0];
 
 /** Exactly `{voted: boolean}`. */
 const voteBody = validator('json', (value, c) => {
@@ -38,21 +42,51 @@ export const cardVoteRoutes = new Hono().put('/cards/:id/vote', voteBody, withVi
   if (refused(ctx)) return send(c, ctx);
   if (!ctx.access.voting) return c.json(problem('voting_off', 'Voting is turned off on this board.'), 409);
   const {cardId, boardId, workspaceId} = ctx;
-  const out = await atomically(db, async tx => {
-    // ON CONFLICT DO NOTHING on (card_id, user_id), or a delete of zero or one row: the count says what changed.
-    const changed = voted
-      ? (await tx.cardVote.createMany({data: [{cardId, userId, workspaceId}], skipDuplicates: true})).count
-      : (await tx.cardVote.deleteMany({where: {cardId, userId, workspaceId}})).count;
-    if (changed === 0) {
-      // A repeat: nothing to tell anyone, so no rev bump; answer the count as it stands.
-      const now = await tx.card.findFirst({where: {id: cardId, boardId, workspaceId, archivedAt: null}, select: {voteCount: true}});
-      if (!now) throw new Gone();
-      return {voteCount: now.voteCount, card: undefined, rev: undefined};
-    }
-    // Only adds or removes this person's own row (no other writer touches it), so the board lock comes late (finishLate).
-    const done = await finishLate(tx, ctx, userId, null, null, {voteCount: voted ? {increment: 1} : {decrement: 1}});
+  /** A row was really added (+1) or removed (-1): only my own row changed, so the board lock comes late, then the count. */
+  const changed = async (tx: Tx, by: 1 | -1) => {
+    const done = await finishLate(tx, ctx, userId, null, null, {voteCount: by > 0 ? {increment: 1} : {decrement: 1}});
     return {voteCount: done.card.voteCount, card: done.card, rev: done.rev};
+  };
+  const out = await atomically(db, async tx => {
+    if (voted) {
+      // Access was checked above, before the transaction; the insert checks it again AS IT STANDS NOW, so a vote racing a
+      // removal from the workspace or a lost seat can never outlive the cleanup: it locks (FOR SHARE) the membership or
+      // seat row it relies on, so a removal that already deleted that row is waited for and then seen, and one that comes
+      // later waits for this vote and its cleanup removes it. Voting must still be on. ON CONFLICT DO NOTHING on the key.
+      const inserted = await tx.$executeRaw`
+        INSERT INTO card_votes (card_id, user_id, workspace_id)
+        SELECT c.id, ${userId}::int, c.workspace_id
+        FROM cards c JOIN boards b ON b.id = c.board_id AND b.workspace_id = c.workspace_id
+        WHERE c.id = ${cardId}::int AND c.board_id = ${boardId}::int AND c.workspace_id = ${workspaceId}::int AND c.archived_at IS NULL
+          AND b.voting AND (b.inbox_of IS NULL OR b.inbox_of = ${userId}::int)
+          AND (
+            EXISTS (SELECT 1 FROM board_members bm WHERE bm.board_id = b.id AND bm.user_id = ${userId}::int FOR SHARE)
+            OR EXISTS (
+              SELECT 1 FROM workspace_members m
+              WHERE m.workspace_id = c.workspace_id AND m.user_id = ${userId}::int AND (b.visibility <> 'private' OR m.role IN ('owner', 'admin'))
+              FOR SHARE))
+        ON CONFLICT (card_id, user_id) DO NOTHING`;
+      if (inserted > 0) return changed(tx, 1);
+    } else {
+      // Taking back my own vote needs no more than the access checked above.
+      const removed = await tx.cardVote.deleteMany({where: {cardId, userId, workspaceId}});
+      if (removed.count > 0) return changed(tx, -1);
+    }
+    // Nothing changed: a repeat, or (voting) the access or the setting went meanwhile. No rev bump either way.
+    const [now] = await tx.$queryRaw<{vote_count: number; voting: boolean; mine: boolean}[]>`
+      SELECT c.vote_count, b.voting,
+             EXISTS (SELECT 1 FROM card_votes v WHERE v.card_id = c.id AND v.user_id = ${userId}::int) AS mine
+      FROM cards c JOIN boards b ON b.id = c.board_id
+      WHERE c.id = ${cardId}::int AND c.board_id = ${boardId}::int AND c.workspace_id = ${workspaceId}::int AND c.archived_at IS NULL`;
+    if (!now) throw new Gone();
+    if (voted && !now.mine) return now.voting ? ('lost' as const) : ('off' as const);
+    return {voteCount: now.vote_count, card: undefined, rev: undefined};
+  }).catch(error => {
+    // The card was deleted between the access read and the insert (its foreign key): the same 404 as a missing card.
+    if (isForeignKeyViolation(error)) return null;
+    throw error;
   });
-  if (!out) return notFound(c, 'card');
+  if (out === 'off') return c.json(problem('voting_off', 'Voting is turned off on this board.'), 409);
+  if (!out || out === 'lost') return notFound(c, 'card');
   return c.json({voted, voteCount: out.voteCount, ...(out.card ? {card: out.card, rev: out.rev} : {})});
 });

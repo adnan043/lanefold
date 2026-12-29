@@ -59,6 +59,11 @@ summary) and `rev` when something changed.
 - Signed out: 401. A body that isn't exactly a boolean `voted`: 422.
 - **The read-only demo admin is refused** with 403 (ROADMAP D11), through `src/server/demo-guard.ts`. The demo check and
   the card's access run in parallel.
+- **Access checked again in the transaction**: the vote's insert is one `INSERT … SELECT … WHERE` that needs Voting on
+  and the person's seat or workspace membership as they stand now. It locks that row (`FOR SHARE`), so a vote racing a
+  removal from the workspace or a lost seat either waits for it and writes nothing (404), or goes first and is removed by
+  the removal's cleanup. It can never outlive it.
+- A card deleted between the access read and the insert (a foreign key violation) answers 404, not 500.
 - **Idempotent**: voting is `ON CONFLICT DO NOTHING` on the key, unvoting deletes zero or one row. A repeat changes
   nothing and doesn't bump the board's rev. A retried request (a lost connection, or the client's one retry after a
   503 `busy`) can never count twice.
@@ -80,11 +85,15 @@ Other routes:
 - **Removed from the workspace**: their votes in that workspace are deleted and each card's count drops by one, in one
   statement in the same transaction (`removeFromWorkspace`, `members.ts`).
 - **Lost a private board** (seat removed): their votes on that board's cards go the same way, with their other traces
-  (`dropBoardTraces`, `board-members.ts`).
+  (`dropBoardTraces`, `board-members.ts`). The affected cards are stamped with the board's new rev, so open boards get
+  the lowered count through the delta. The route holds the board lock, so two cleanups of one board never race.
+- **A card moved to another board**: the votes of people who can't see the target board (the same rule that takes them
+  off the card's members and watchers) are deleted, and the count drops by as many, in one statement
+  (`card-move-board.ts`). The moved card is already stamped with the target's rev.
 - **Board made private without them**: the vote stays, as a board watch does. They can't see the card any more.
 - Card, board or account deleted: cascade (and the account trigger above).
-- The cleanups don't bump revs (as with assignees today): an open board shows the old count until its next load or the
-  card's next change.
+- Removal from the workspace and account deletion don't bump revs (they can touch many boards; assignees work the same
+  way today): an open board shows the old count until its next load or the card's next change.
 
 ## UI
 
@@ -106,11 +115,12 @@ All plans, Free included (D6).
 
 ## Edge cases
 
-- **Voting switched off while someone votes**: the setting is checked before the write. A vote racing the switch can
-  land; it's kept like any other.
+- **Voting switched off while someone votes**: the insert checks the setting as it stands, so the vote is refused
+  (409).
 - **Copying a card** (`/cards/:id/copy`, copy to another board, list copy, templates, recurring cards): the copy starts
   with no votes. Votes stay with the original.
-- **Moving a card** to another board in the workspace keeps its votes.
+- **Moving a card** to another board in the workspace keeps the votes of people who can see the target board; the others
+  are removed and the count drops.
 - **Archived cards** keep their votes. They can't be voted on until they're restored.
 - **Two people at once**: each adds their own row, and the count moves by one each under the board lock, so two
   parallel votes end at 2. The same person voting twice at once counts once (the key).
@@ -149,10 +159,13 @@ Made during the build:
 11. A deleted account corrects the counts through a small `BEFORE DELETE` trigger on `users`. The account deletion
     trigger is left as it is.
 12. The voters list is part of the card detail read (while Voting is on), not a separate route.
+13. (Review) The vote re-checks access inside its transaction, locking the membership or seat row; moving a card drops
+    the votes of people without access to the target board; a lost seat stamps the affected cards; a card deleted
+    mid-vote answers 404.
 
 ## Tests
 
-- `tests/integration/card-voting.test.ts` (18 tests):
+- `tests/integration/card-voting.test.ts` (21 tests):
   - the setting: off by default, admin-only, boolean only, and in the board read and the delta;
   - Voting off refuses (409) and keeps the votes, which reappear when it's on again;
   - vote, unvote and repeats are idempotent and keep the count right;
@@ -165,10 +178,14 @@ Made during the build:
   - the voters have names only (no email), and a viewer sees them;
   - the board read and the lane page carry `voteCount` and `votedByMe` for the viewer only;
   - the delta carries the change, and a repeat doesn't bump the rev; no activity and no notification;
-  - removal from the workspace, a removed seat and a deleted account correct the counts;
+  - removal from the workspace, a removed seat and a deleted account correct the counts; a removed seat's lowered count
+    reaches the delta;
+  - moving a card to a board some voters can't see drops only their votes;
+  - a vote racing a removal from the workspace (the membership row deleted in an open transaction) answers 404 and
+    writes nothing;
   - copy and copy-to-board don't copy votes;
   - the export lists only my votes.
 - `tests/integration/authz-matrix.test.ts`: the new route's row (member and up; outsiders 404).
-- Unit: `tests/unit-extras.test.ts` (`votedByMe` in the face extras, read only with a voter),
+- Unit: `tests/unit-extras.test.ts` (`votedByMe` in the face extras, read only with a voter; `isForeignKeyViolation`),
   `tests/board-views.test.ts` (the votes sort), `tests/board-access-via.test.ts` (fixture),
   `tests/rtl-contract.test.ts` (`votes.css`).

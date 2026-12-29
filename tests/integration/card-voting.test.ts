@@ -234,6 +234,51 @@ describe.skipIf(!DATABASE_URL)('card voting (integration, real Postgres)', () =>
       expect(await stored()).toBe(1);
     });
 
+    it('a removed seat stamps the card: the delta carries the lowered count', async () => {
+      expect((await ann.request('PATCH', `/site-api/boards/${boardA}`, {visibility: 'private'})).status).toBe(200);
+      expect((await ann.request('PUT', `/site-api/boards/${boardA}/members/${deeId}`, {role: 'member'})).status).toBe(200);
+      await vote(dee, true);
+      await vote(ann, true);
+      const rev = (await boardRead(ann)).board.rev;
+      expect((await ann.delete(`/site-api/boards/${boardA}/members/${deeId}`)).status).toBe(200);
+      const delta = (await ann.get(`/site-api/boards/${boardA}/changes?since=${rev}`)).json as J;
+      expect(delta.cards.find((c: J) => c.id === card)).toMatchObject({voteCount: 1, votedByMe: true});
+    });
+
+    it('moving a card to a board some voters cannot see drops their votes and lowers the count; the others stay', async () => {
+      const boardB = (await ann.post(`/site-api/workspaces/${wsA}/boards`, {name: 'Secret', lanes: ['Inbox'], visibility: 'private'})).json.board.id;
+      expect((await ann.request('PATCH', `/site-api/boards/${boardB}`, {visibility: 'private'})).status).toBe(200);
+      const laneB = (await ann.get(`/site-api/boards/${boardB}`)).json.lanes[0].id;
+      expect((await ann.request('PUT', `/site-api/boards/${boardB}/members/${catId}`, {role: 'member'})).status).toBe(200);
+      await vote(ann, true); // the workspace owner sees every board
+      await vote(cat, true); // seated on B
+      await vote(dee, true); // no seat on B
+      expect(await stored()).toBe(3);
+      expect((await ann.post(`/site-api/cards/${card}/move-to-board`, {boardId: boardB, laneId: laneB})).status).toBe(200);
+      expect(await stored()).toBe(2);
+      expect((await db.cardVote.findMany({where: {cardId: card}, select: {userId: true}, orderBy: {userId: 'asc'}})).map(v => v.userId).sort()).toEqual(
+        [catId, await ids('ann@example.test')].sort((a, b) => a - b)
+      );
+    });
+
+    it('a vote racing a removal from the workspace never outlives it', async () => {
+      // The removal holds dee's membership row (deleted, not yet committed) while dee's vote arrives: the vote waits for
+      // it, sees no access when it commits, and writes nothing.
+      let pending: Promise<{status: number}> | null = null;
+      await db.$transaction(
+        async tx => {
+          await tx.workspaceMember.deleteMany({where: {workspaceId: wsA, userId: deeId}});
+          pending = vote(dee, true);
+          await new Promise(resolve => setTimeout(resolve, 400));
+        },
+        {timeout: 10_000}
+      );
+      const res = await pending!;
+      expect(res.status).toBe(404);
+      expect(await db.cardVote.count({where: {userId: deeId}})).toBe(0);
+      expect(await stored()).toBe(0);
+    });
+
     it('a deleted account takes its votes and the counts with it', async () => {
       await vote(dee, true);
       await vote(cat, true);

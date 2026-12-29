@@ -2,6 +2,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {backgroundStyle} from '../src/app/boards/background';
 import {faceExtras, withFaces, FACE_LABELS} from '../src/server/card-faces';
+import {isForeignKeyViolation} from '../src/server/db-errors';
 import {formatMoney, initials, formatDate} from '../src/lib/format';
 import {jsonLdText, xmlEscape, absoluteUrl} from '../src/lib/seo';
 import {addDays, addMonths, monthGrid, parseISODate, startOfWeek, todayISO, toISODate, weekday} from '../src/portal/ui/date';
@@ -277,5 +278,18 @@ describe('card-faces shaping', () => {
     expect(cards[0]).toMatchObject({labels: [], members: [], labelCount: 0, coverAttachmentId: null});
     cards[0]!.labels.push({id: 1, name: 'x', colorHex: '#000000'});
     expect(cards[1]!.labels).toEqual([]);
+  });
+});
+
+describe('db-errors', () => {
+  // Voting (card-votes.ts): a card deleted between the access read and the vote's insert answers 404, not 500.
+  it('knows a foreign key violation however Prisma reports it, and nothing else', () => {
+    expect(isForeignKeyViolation({code: 'P2003'})).toBe(true);
+    expect(isForeignKeyViolation({code: 'P2010', message: 'Raw query failed. Code: `23503`. Message: insert or update violates foreign key constraint'})).toBe(true);
+    expect(isForeignKeyViolation({code: 'P2010', meta: {code: '23503'}})).toBe(true);
+    expect(isForeignKeyViolation({code: 'P2002'})).toBe(false);
+    expect(isForeignKeyViolation({code: 'P2010', message: 'Code: `23505` duplicate key'})).toBe(false);
+    expect(isForeignKeyViolation(null)).toBe(false);
+    expect(isForeignKeyViolation(new Error('boom'))).toBe(false);
   });
 });
