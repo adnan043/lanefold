@@ -20,7 +20,7 @@ import {bgImageUrl} from '../bg-image';
 import {HEX_RE, idOf, intField, invalid, objectOf, textField, type FieldError} from '../validation';
 import {afterResponse, type WithExecutionCtx} from '../after-response';
 import {webhooksAfterResponse} from '../webhooks/deliver';
-import {cardChangeEvents} from '../webhooks/events';
+import {cardChangeEvents, changedFields} from '../webhooks/events';
 import {isDemoViewer, refuseDemo} from '../demo-guard';
 import {boardAccessGated, cardWithAccess, laneWithAccess, workspaceReadOnly, type Gated} from '../board-access-via';
 
@@ -1312,7 +1312,10 @@ export const boardRoutes = new Hono()
     const out = await writeTx(c.var.db, async tx => {
       const rev = await bumpRev(tx, ctx.boardId, workspaceId);
       // What it was, read under the board lock, so followers hear only about a real change.
-      const before = await tx.card.findFirst({where: {id: ctx.card.id, boardId: ctx.boardId, workspaceId}, select: {startDate: true, dueDate: true, completedAt: true}});
+      const before = await tx.card.findFirst({
+        where: {id: ctx.card.id, boardId: ctx.boardId, workspaceId},
+        select: {startDate: true, dueDate: true, completedAt: true, title: true, descriptionMd: true, dueAt: true, priority: true},
+      });
       // The same rule as the card panel (PATCH /cards/:id/details): a due day never before the start day. Checked
       // against the start as it is now, under the lock; throwing rolls the rev bump back.
       if (fields.dueDate && before?.startDate && before.startDate > fields.dueDate) throw new DatesOrder();
@@ -1331,6 +1334,8 @@ export const boardRoutes = new Hono()
         dueChanged: fields.dueDate !== undefined && (fields.dueDate?.getTime() ?? null) !== (before?.dueDate?.getTime() ?? null),
         justCompleted: completed === true && before?.completedAt === null,
         justReopened: completed === false && !!before?.completedAt,
+        // Webhooks (item 12): only the fields whose value really changed, against `before` (no extra read).
+        changed: changedFields(fields, before),
       };
     }).catch(err => {
       if (err instanceof DatesOrder) return 'dates' as const;
@@ -1345,7 +1350,7 @@ export const boardRoutes = new Hono()
       const db = c.var.db;
       await afterResponse(c, 'card watchers', () => notifyWatchers(db, watched, userId, event));
     }
-    await webhooksAfterResponse(c, c.var.db, cardChangeEvents(watched, userId, Object.keys(fields), out));
+    await webhooksAfterResponse(c, c.var.db, cardChangeEvents(watched, userId, out.changed, out));
     return c.json({card: cardShape(out.card), rev: String(out.rev)});
   })
 

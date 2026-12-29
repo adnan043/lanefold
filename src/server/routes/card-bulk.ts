@@ -472,7 +472,7 @@ export const cardBulkRoutes = new Hono()
       }
 
       const undo = inverseSteps(input, ids, {cards, moved, labelCards, personCards});
-      return {rev, changed, notifyCard, moved, undo, skipped: cardIds.length - cards.length, touched: touchedBy(input.action, ids, labelCards, personCards)};
+      return {rev, changed, notifyCard, moved, undo, skipped: cardIds.length - cards.length, touched: touchedBy(input, ids, cards, labelCards, personCards)};
     })
     .catch(err => {
       if (err instanceof Stop) return err.why;
@@ -502,11 +502,24 @@ export const cardBulkRoutes = new Hono()
   });
 });
 
-/** The cards an action changed besides moves: what its webhook events are about. Restore sends none. */
-function touchedBy(action: BulkInput['action'], ids: number[], labelCards: number[], personCards: number[]): number[] {
+/**
+ * The cards an action changed besides moves: what its webhook events are about. Restore sends none. A due day or a
+ * priority counts only on the cards where it really changed (against the cards read before the write, no extra read).
+ */
+function touchedBy(
+  input: BulkInput,
+  ids: number[],
+  cards: readonly {id: number; dueDate: Date | null; priority: string}[],
+  labelCards: number[],
+  personCards: number[],
+): number[] {
+  const action = input.action;
   if (action === 'label_add' || action === 'label_remove') return labelCards;
   if (action === 'assign' || action === 'unassign') return personCards;
-  if (action === 'archive' || action === 'set_due' || action === 'set_priority') return ids;
+  if (action === 'archive') return ids;
+  const live = new Set(ids);
+  if (input.action === 'set_due') return cards.filter(c => live.has(c.id) && dayOf(c.dueDate) !== dayOf(input.dueDate)).map(c => c.id);
+  if (input.action === 'set_priority') return cards.filter(c => live.has(c.id) && c.priority !== input.priority).map(c => c.id);
   return [];
 }
 

@@ -152,6 +152,20 @@ export function buildPayload(event: WebhookEvent, ctx: PayloadContext): Record<s
   return body;
 }
 
+const same = (a: unknown, b: unknown) => {
+  const x = a instanceof Date ? a.getTime() : (a ?? null);
+  const y = b instanceof Date ? b.getTime() : (b ?? null);
+  return x === y;
+};
+
+/**
+ * The fields of a write whose value really changed, against the card as read before the write (same transaction).
+ * A field the `before` read does not hold counts as changed (never hides a change).
+ */
+export function changedFields(fields: Readonly<Record<string, unknown>>, before: Readonly<Record<string, unknown>> | null | undefined): string[] {
+  return Object.keys(fields).filter(key => fields[key] !== undefined && !(before && key in before && same(fields[key], before[key])));
+}
+
 /** Which of a card write's fields `card.updated` reports (the routes' field names -> CARD_CHANGES). */
 export function changesOf(fields: readonly string[]): CardChange[] {
   const map: Record<string, CardChange> = {title: 'title', descriptionMd: 'description', dueDate: 'dueDate', dueAt: 'dueDate', priority: 'priority'};

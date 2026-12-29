@@ -247,7 +247,10 @@ export const cardMoveBoardRoutes = new Hono()
     const out = await atomically(db, async tx => copyInto(tx, {workspaceId, userId, sourceCardId: ctx.cardId, src, target}))
       .catch(err => { if (err instanceof LaneFull) return 'full' as const; throw err; });
     if (out === 'full') return c.json(problem('lane_card_limit', `A list holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
-    return out && typeof out === 'object' ? c.json(out, 201) : notFound(c, 'card');
+    if (!out || typeof out !== 'object') return notFound(c, 'card');
+    // Roadmap item 12: the copy is a new card on the board it went to.
+    await webhooksAfterResponse(c, db, [{type: 'card.created', workspaceId, boardId: out.boardId, cardId: out.cardId, actorId: userId}]);
+    return c.json(out, 201);
   });
 
 const stale = (c: {json: (b: unknown, s: 409) => Response}) => c.json(problem('stale', 'That changed while you were working. Reloading the board.'), 409);

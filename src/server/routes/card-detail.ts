@@ -24,7 +24,7 @@ import {FILE_CEILING_BYTES, FILE_CEILING_LABEL} from '../../lib/file-limits';
 import {WRITE_TX} from './boards';
 import {lockNamed} from '../soft-limit';
 import {webhooksAfterResponse} from '../webhooks/deliver';
-import {cardChangeEvents} from '../webhooks/events';
+import {cardChangeEvents, changedFields} from '../webhooks/events';
 
 /**
  * Phase 2: everything inside a card. Mounted ONCE at `/` in `app.ts`.
@@ -809,7 +809,7 @@ export const cardDetailRoutes = new Hono()
       const rev = await bumpRev(tx, ctx.boardId, ctx.workspaceId);
       const now = await tx.card.findFirst({
         where: {id: ctx.cardId, boardId: ctx.boardId, workspaceId: ctx.workspaceId},
-        select: {startDate: true, dueDate: true, dueAt: true, dueRemindMinutes: true, completedAt: true, updatedRev: true},
+        select: {startDate: true, dueDate: true, dueAt: true, dueRemindMinutes: true, completedAt: true, updatedRev: true, title: true, descriptionMd: true, priority: true},
       });
       if (!now) throw new Gone();
       if (expectedRev !== undefined && now.updatedRev !== expectedRev) throw new Abort('stale');
@@ -839,6 +839,8 @@ export const cardDetailRoutes = new Hono()
         dueChanged: fields.dueDate !== undefined && (fields.dueDate?.getTime() ?? null) !== (now.dueDate?.getTime() ?? null),
         justCompleted: completed === true && now.completedAt === null,
         justReopened: completed === false && now.completedAt !== null,
+        // Webhooks (item 12): only the fields whose value really changed, against `now` (no extra read).
+        changed: changedFields(fields, now),
       };
     });
     const verdict = out as unknown;
@@ -854,7 +856,7 @@ export const cardDetailRoutes = new Hono()
       const db = c.var.db;
       await afterResponse(c, 'card watchers', () => notifyWatchers(db, base, userId, event));
     }
-    await webhooksAfterResponse(c, c.var.db, cardChangeEvents(base, userId, Object.keys(fields), out));
+    await webhooksAfterResponse(c, c.var.db, cardChangeEvents(base, userId, out.changed, out));
     return c.json({card: out.card, rev: out.rev});
   })
 
