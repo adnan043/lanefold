@@ -116,7 +116,7 @@ export async function queueWebhookEvents(db: PrismaClient, requestUrl: string, e
   // A person's own Inbox is never sent (it is theirs alone, not the workspace's): only shared boards of this workspace.
   const [ent, shared] = await Promise.all([
     getEntitlements(db, workspaceId),
-    db.board.findMany({where: {id: {in: boardIds}, workspaceId, inboxOf: null}, select: {id: true}}),
+    db.board.findMany({where: {id: {in: boardIds}, workspaceId, inboxOf: null}, select: {id: true}, take: boardIds.length}),
   ]);
   if (!webhooksAllowed(ent)) return 0;
   const sharedIds = new Set(shared.map(b => b.id));
