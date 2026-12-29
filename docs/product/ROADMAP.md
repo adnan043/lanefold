@@ -51,15 +51,15 @@ Effort is from the gap report §6 and is a rough guess. "Plan" is the plan gatin
 | 6 | Colour covers + card ageing (one PR) | C9, C18 | 1.5 d | all | `feat/card-covers-ageing` | Done: spec `features/card-covers-aging.md`; ten colours as a strip or full cover (one cover at a time, Undo), Card aging switch in Board settings (7/14/28 days, badge); no new route |
 | 7 | **Advanced search**: operators, comments and checklists | S1, S4 | 1 to 2 w | all | `feat/advanced-search` | Done: spec `features/advanced-search.md`; operators, comments / checklists / attachment names, search screen at `/app/search`; no new route |
 | 8 | Card-level keyboard shortcuts | X1 | 1 to 2 d | all | `feat/card-shortcuts` | Done: spec `features/card-shortcuts.md`; Enter, E, L, M, D, Space, 1-4, [ ], Shift+arrows on the board and in the card panel; no new route |
-| 9 | **Card links and mirror cards** (non-blocking only) | C11, C16 | 1 w | all | `feat/card-links` | Not started |
+| 9 | **Card links and mirror cards** (non-blocking only) | C11, C16 | 1 w | all | `feat/card-links` (in `feat/wave-3`) | Done: spec `features/card-links.md`; Linked cards (relates / duplicates) and mirrors on other boards in the card panel; routes `/cards/:id/links`, `/cards/:id/mirrors`, `/mirrors/:id` |
 | 10 | Sub-cards (parent / child) | C12 | 1 to 2 w | all | `feat/sub-cards` | Not started |
 | 11 | **Flows expansion**: card and board buttons, more triggers, conditions and actions, email action, run log | A1 to A7 | 2 to 3 w | all (run limits apply) | `feat/flows-expansion` | Not started (after item 1) |
-| 12 | **Outgoing webhooks** | I4 | 1 to 2 w | Pro, Team | `feat/webhooks` | Not started |
+| 12 | **Outgoing webhooks** | I4 | 1 to 2 w | Pro, Team | `feat/webhooks` (in `feat/wave-3`) | Done: spec `features/webhooks.md`; Settings › Webhooks (up to 5 per workspace), signed deliveries from an outbox job with retries and auto-disable |
 | 13 | **iCal feed** | I8 | 2 d | all | `feat/ical-feed` (in `feat/wave-2`) | Done: spec `features/ical-feed.md`; personal private calendar link in Settings › Notifications; routes `/calendar-feed` and the public `/calendar/<token>.ics` |
 | 14 | More custom field types: multi-select, URL, person | C10 | 1 to 2 d | all | `feat/custom-field-types` (in `feat/wave-2`) | Done: spec `features/custom-field-types.md`; no new route |
 | 15 | Board watch | K4 | 1 d | all | `feat/board-watch` | Done: spec `features/board-watch.md`; eye toggle in the board header, watchers hear about every card on the board; new route `PUT /boards/:id/watch` (demo admin refused) |
 | 16 | Voting | C19 | 1 d | all | `feat/card-voting` (in `feat/wave-2`) | Done: spec `features/card-voting.md`; Voting board setting; route `PUT /cards/:id/vote` |
-| 17 | **Flow metrics**: cumulative flow, cycle and lead time | R2, R3 | 1 to 2 w | Pro, Team | `feat/flow-metrics` | Not started |
+| 17 | **Flow metrics**: cumulative flow, cycle and lead time | R2, R3 | 1 to 2 w | Pro, Team | `feat/flow-metrics` (in `feat/wave-3`) | Done: spec `features/flow-metrics.md`; Flow section in the board Dashboard view; route `GET /boards/:id/metrics` |
 | 18 | **CSV and Jira import, workspace export** | I1, I2 | 1 to 2 w | import: all; workspace export: Team | `feat/import-export` | Not started |
 | 19 | Board templates with content | T1, T3 | 1 w | all | `feat/board-templates` | Not started |
 
@@ -68,11 +68,11 @@ Effort is from the gap report §6 and is a rough guess. "Plan" is the plan gatin
 - Item 4: settled 2026-12-28: yes, a drop across rows changes the grouped field, with one Undo (`features/swimlanes.md`).
 - Item 5: settled 2026-12-28: one date = a one-day marker (no made-up start); no dates = the Unscheduled tray (`features/timeline-view.md`).
 - Item 7: settled 2026-12-29: Trello-style `key:value` operators with phrases and `-`, no OR; the current workspace only (`features/advanced-search.md`).
-- Item 9: reuse `card_links` or a new table; how a link to a card on a private board shows to someone without access.
+- Item 9: settled 2026-12-29: `card_links` reused (relates / duplicates only, D1); a linked or mirrored card on a board the viewer can't open shows as "A card you can't open" with no title, number or board (`features/card-links.md`).
 - Item 11: which triggers and actions ship first; whether HTTP actions are allowed (outbound calls from a job only); run-log retention.
-- Item 12: board-level or workspace-level webhooks; retry and auto-disable rules; signing secret storage.
+- Item 12: settled 2026-12-29: workspace-level endpoints (all boards or one board), 6 tries over about a day, auto-disable after 20 failed deliveries, the signing secret derived from the site secret and a stored salt (never stored), reviewed as outgoing request signing, not auth code (`features/webhooks.md`).
 - Item 13: settled 2026-12-29: a read-only capability link that reuses the board share link's helpers (no new token code), reviewed; it ends with every security event (`features/ical-feed.md`).
-- Item 17: first check that bulk and Flow moves also write `card.moved` activity (unverified in the gap report).
+- Item 17: settled 2026-12-29: single, Flow and cross-board moves already wrote `card.moved`; bulk move / archive / restore and the list's Move all / Archive all did not and now write one row per card (`features/flow-metrics.md`).
 - Item 18: which Jira export format (CSV only, or the XML/JSON backup).
 
 ## Constraints that apply to every item
