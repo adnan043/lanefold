@@ -14,7 +14,8 @@
     "due-reminders": {"retries": 3, "concurrency": 1},
     "due-reminder-at": {"retries": 3, "concurrency": 2},
     "morning-digest": {"retries": 3, "concurrency": 1},
-    "stale-cards": {"retries": 3, "concurrency": 1}
+    "stale-cards": {"retries": 3, "concurrency": 1},
+    "webhook-deliveries": {"retries": 2, "concurrency": 1}
   },
   "schedules": {
     "notification-emails": {"cron": "*/5 * * * *", "label": "Email mentions and assignments to people who turned it on"},

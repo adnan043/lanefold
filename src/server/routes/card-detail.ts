@@ -23,6 +23,8 @@ import {type CoverColor, isCoverColor} from '../../lib/card-cover';
 import {FILE_CEILING_BYTES, FILE_CEILING_LABEL} from '../../lib/file-limits';
 import {WRITE_TX} from './boards';
 import {lockNamed} from '../soft-limit';
+import {webhooksAfterResponse} from '../webhooks/deliver';
+import {cardChangeEvents} from '../webhooks/events';
 
 /**
  * Phase 2: everything inside a card. Mounted ONCE at `/` in `app.ts`.
@@ -836,6 +838,7 @@ export const cardDetailRoutes = new Hono()
         ...done,
         dueChanged: fields.dueDate !== undefined && (fields.dueDate?.getTime() ?? null) !== (now.dueDate?.getTime() ?? null),
         justCompleted: completed === true && now.completedAt === null,
+        justReopened: completed === false && now.completedAt !== null,
       };
     });
     const verdict = out as unknown;
@@ -851,6 +854,7 @@ export const cardDetailRoutes = new Hono()
       const db = c.var.db;
       await afterResponse(c, 'card watchers', () => notifyWatchers(db, base, userId, event));
     }
+    await webhooksAfterResponse(c, c.var.db, cardChangeEvents(base, userId, Object.keys(fields), out));
     return c.json({card: out.card, rev: out.rev});
   })
 
@@ -1241,6 +1245,8 @@ export const cardDetailRoutes = new Hono()
         {userIds: others, input: {...base, kind: 'comment'}},
       ];
     });
+    // Roadmap item 12: the comment's id only, never its text.
+    await webhooksAfterResponse(c, db, [{type: 'comment.created', workspaceId: ctx.workspaceId, boardId: ctx.boardId, cardId: ctx.cardId, actorId: userId, commentId: out.created.id}]);
     return c.json({card: out.card, rev: out.rev, comment: commentShape(out.created, names, userId)}, 201);
   })
 
@@ -1645,7 +1651,9 @@ async function cardLabel(c: Req, on: boolean) {
     else await tx.cardLabel.deleteMany({where: {cardId: ctx.cardId, labelId: label.id}});
     return finish(tx, ctx, userId, rev, on ? 'card.label_added' : 'card.label_removed', {labelId: label.id, name: label.name});
   });
-  return out ? c.json(out) : notFound(c, 'card');
+  if (!out) return notFound(c, 'card');
+  await webhooksAfterResponse(c, db, [{type: 'card.updated', workspaceId: ctx.workspaceId, boardId: ctx.boardId, cardId: ctx.cardId, actorId: userId, changes: ['labels']}]);
+  return c.json(out);
 }
 
 /** Assign or unassign a person. Only active workspace members who can see the board can be assigned. */
@@ -1679,6 +1687,7 @@ async function assign(c: Req, on: boolean) {
   });
   if ((out as unknown) === 'limit') return c.json(problem('limit_reached', `A card holds up to ${LIMITS.assignees} assignees.`), 409);
   if (!out) return notFound(c, 'card');
+  await webhooksAfterResponse(c, db, [{type: 'card.updated', workspaceId: ctx.workspaceId, boardId: ctx.boardId, cardId: ctx.cardId, actorId: userId, changes: ['members']}]);
   if (on) {
     // Whoever is assigned follows the card from then on (before answering: the card shows it); after the answer,
     // they hear about it and the others who follow hear who was added.

@@ -48,6 +48,7 @@ import {boardAccessRequestRoutes} from './routes/board-access-requests';
 import {flowRoutes} from './routes/flows';
 import {publicBoardRoutes} from './routes/public-board';
 import {calendarFeedRoutes, calendarFileRoutes} from './routes/calendar-feed';
+import {webhookRoutes} from './routes/webhooks';
 import {emailSetupRoutes} from './routes/email-setup';
 import {accountExportRoutes} from './routes/account-export';
 import {userSearchRoutes} from './routes/user-search';
@@ -295,6 +296,7 @@ export const app = new Hono()
   .route('/', flowRoutes)
   .route('/', publicBoardRoutes)
   .route('/', calendarFeedRoutes)
+  .route('/', webhookRoutes)
   // The phone app's own routes, one folder per API version (src/server/mobile/). Keep this line.
   .route('/mobile', mobileRoutes)
 

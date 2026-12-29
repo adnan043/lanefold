@@ -8,6 +8,8 @@ import {notFound} from '../workspaces';
 import {body, dateOnly, errAt, noStore, type Parsed, seatFilter} from './card-detail';
 import {boardFor, bumpRev, cardFinder, DUE_BEFORE_START, keysAtEnd, refused} from './boards';
 import {flowsAfterResponse, notifyAfterResponse} from '../after-response';
+import {webhooksAfterResponse} from '../webhooks/deliver';
+import type {CardChange, WebhookEventInput} from '../webhooks/events';
 
 /**
  * Bulk actions on the cards of ONE board (Trello's "select cards" bar).
@@ -470,7 +472,7 @@ export const cardBulkRoutes = new Hono()
       }
 
       const undo = inverseSteps(input, ids, {cards, moved, labelCards, personCards});
-      return {rev, changed, notifyCard, moved, undo, skipped: cardIds.length - cards.length};
+      return {rev, changed, notifyCard, moved, undo, skipped: cardIds.length - cards.length, touched: touchedBy(input.action, ids, labelCards, personCards)};
     })
     .catch(err => {
       if (err instanceof Stop) return err.why;
@@ -489,6 +491,8 @@ export const cardBulkRoutes = new Hono()
     const events = out.moved.map(m => ({kind: 'card_moved' as const, workspaceId, boardId, cardId: m.id, laneId: input.laneId, fromLaneId: m.from}));
     await flowsAfterResponse(c, db, events);
   }
+  // Roadmap item 12: one webhook event per card the action changed (a bulk move of 3 cards is 3 `card.moved`).
+  await webhooksAfterResponse(c, db, bulkWebhookEvents(input, {workspaceId, boardId, actorId: userId}, out.moved, out.touched));
   return c.json({
     changed: out.changed,
     rev: String(out.rev),
@@ -497,6 +501,35 @@ export const cardBulkRoutes = new Hono()
     ...(out.undo.length ? {undo: out.undo.map(step => ({...step, ifUnchangedSince: String(out.rev)}))} : {}),
   });
 });
+
+/** The cards an action changed besides moves: what its webhook events are about. Restore sends none. */
+function touchedBy(action: BulkInput['action'], ids: number[], labelCards: number[], personCards: number[]): number[] {
+  if (action === 'label_add' || action === 'label_remove') return labelCards;
+  if (action === 'assign' || action === 'unassign') return personCards;
+  if (action === 'archive' || action === 'set_due' || action === 'set_priority') return ids;
+  return [];
+}
+
+const BULK_CHANGE: Partial<Record<BulkInput['action'], CardChange>> = {
+  label_add: 'labels',
+  label_remove: 'labels',
+  assign: 'members',
+  unassign: 'members',
+  set_due: 'dueDate',
+  set_priority: 'priority',
+};
+
+function bulkWebhookEvents(
+  input: BulkInput,
+  base: {workspaceId: number; boardId: number; actorId: number},
+  moved: {id: number; from: number}[],
+  touched: number[],
+): WebhookEventInput[] {
+  if (input.action === 'move') return moved.map(m => ({...base, type: 'card.moved', cardId: m.id, fromListId: m.from, toListId: input.laneId}));
+  if (input.action === 'archive') return touched.map(cardId => ({...base, type: 'card.archived', cardId}));
+  const change = BULK_CHANGE[input.action];
+  return change ? touched.map(cardId => ({...base, type: 'card.updated', cardId, changes: [change]})) : [];
+}
 
 /** The answer for a refusal (a precheck's or one thrown under the lock). */
 function answerStop(c: Context, why: Stop['why'], requested: number) {

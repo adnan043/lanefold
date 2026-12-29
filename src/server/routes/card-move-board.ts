@@ -13,6 +13,7 @@ import {atomically, body, cardCtx, errAt, Gone, noStore, refused, seatFilter, se
 import {bumpRev, cardFinder, cardKeyAfter, writeTx, type Tx} from './boards';
 import {copyCardParts} from '../card-copy';
 import {afterResponse} from '../after-response';
+import {webhooksAfterResponse} from '../webhooks/deliver';
 
 /**
  * A card to ANOTHER board of the same workspace: move it (it keeps its id, so every link to it still works) or copy it.
@@ -212,6 +213,8 @@ export const cardMoveBoardRoutes = new Hono()
     if (out === 'gone') return c.json(problem('not_found', 'No such list.'), 404);
     if (out === 'stale') return stale(c);
     await afterResponse(c, 'card watchers', () => notifyWatchers(db, {workspaceId, boardId, cardId: ctx.cardId}, userId, 'card_moved'));
+    // Roadmap item 12: `card.moved` on the board it is on now.
+    await webhooksAfterResponse(c, db, [{type: 'card.moved', workspaceId, boardId, cardId: ctx.cardId, actorId: userId, fromListId: from, toListId: laneId}]);
     return c.json({ok: true, boardId, laneId, position: out.position, number: out.number, rev: String(out.rev), sourceRev: String(out.sourceRev)});
   })
 
