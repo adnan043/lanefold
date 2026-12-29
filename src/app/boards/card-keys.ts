@@ -72,11 +72,13 @@ export type CardKeyContext = {
   onControl: boolean;
   /** The key arrived in the open card panel. */
   panel: boolean;
+  /** The key finishes a "g then letter" chord (g m is My Day), so it is not a card key. */
+  chord: boolean;
 };
 
 /** The command to run, or null when the key must be left alone. */
 export function resolveCardKey(event: KeyLike, ctx: CardKeyContext): CardCommand | null {
-  if (!ctx.enabled || event.defaultPrevented || ctx.typing || ctx.overlay || ctx.dragging) return null;
+  if (!ctx.enabled || event.defaultPrevented || ctx.typing || ctx.overlay || ctx.dragging || ctx.chord) return null;
   const command = cardCommand(event);
   if (!command) return null;
   if ((command.kind === 'open' || command.kind === 'assign') && ctx.onControl) return null;

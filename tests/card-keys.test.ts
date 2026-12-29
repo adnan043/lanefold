@@ -18,7 +18,7 @@ const base = {key: '', code: '', ctrlKey: false, metaKey: false, altKey: false, 
 const press = (key: string, code: string, extra: Partial<typeof base> = {}) => ({...base, key, code, ...extra});
 const letter = (l: string, extra: Partial<typeof base> = {}) => press(l, `Key${l.toUpperCase()}`, extra);
 
-const idle: CardKeyContext = {enabled: true, typing: false, overlay: false, dragging: false, onControl: false, panel: false};
+const idle: CardKeyContext = {enabled: true, typing: false, overlay: false, dragging: false, onControl: false, panel: false, chord: false};
 
 const card = (id: number, laneId: number, priority = 'none'): CardT => ({
   id, laneId, title: `Card ${id}`, position: String(id), priority, dueDate: null, completed: false, checklistTotal: 0, checklistDone: 0, commentCount: 0, attachmentCount: 0, archived: false,
@@ -106,6 +106,9 @@ describe('resolveCardKey: when keys are ignored', () => {
   it('is off while a dialog, menu or popover is open, and during a drag', () => {
     expect(resolveCardKey(letter('m'), {...idle, overlay: true})).toBeNull();
     expect(resolveCardKey(letter('m'), {...idle, dragging: true})).toBeNull();
+  });
+  it('leaves the second key of a "g then letter" chord alone (g m is My Day, not Members)', () => {
+    expect(resolveCardKey(letter('m'), {...idle, chord: true})).toBeNull();
   });
   it('leaves a handled key alone', () => {
     expect(resolveCardKey(letter('m', {defaultPrevented: true}), idle)).toBeNull();
@@ -218,15 +221,15 @@ describe('reorderStep: Shift+Up and Shift+Down', () => {
 
 describe('assignToggle: Space', () => {
   it('unassigns when I am on the card face', () => {
-    expect(assignToggle([{id: 5, name: 'Me'}], 1, 5)).toBe('unassign');
+    expect(assignToggle([{id: 5}], 1, 5)).toBe('unassign');
   });
   it('assigns when the face lists every assignee and I am not one', () => {
     expect(assignToggle([], 0, 5)).toBe('assign');
-    expect(assignToggle([{id: 1, name: 'A'}, {id: 2, name: 'B'}], 2, 5)).toBe('assign');
+    expect(assignToggle([{id: 1}, {id: 2}], 2, 5)).toBe('assign');
     expect(assignToggle(undefined, undefined, 5)).toBe('assign');
   });
   it('is unknown when the face shows only some assignees and not me', () => {
-    expect(assignToggle([{id: 1, name: 'A'}, {id: 2, name: 'B'}, {id: 3, name: 'C'}], 5, 9)).toBe('unknown');
+    expect(assignToggle([{id: 1}, {id: 2}, {id: 3}], 5, 9)).toBe('unknown');
   });
 });
 
