@@ -23,7 +23,8 @@ export type CardCommand =
   | {kind: 'reorder'; step: -1 | 1};
 
 const LETTERS: Record<string, CardQuick> = {e: 'title', l: 'labels', m: 'members', d: 'dates'};
-const DIGIT_CODE = /^(?:Digit|Numpad)([1-4])$/;
+/** The main row's digit keys by position (never the number pad: with Num Lock off it sends arrows and Home / End). */
+const DIGIT_CODE = /^Digit([1-4])$/;
 
 /**
  * The command a key press stands for, or null. Never with Ctrl, Cmd or Alt held (those chords belong to the browser,
@@ -40,18 +41,20 @@ export function cardCommand(event: KeyLike): CardCommand | null {
   }
   if (event.key === 'Enter') return {kind: 'open'};
   if (event.key === ' ' || event.code === 'Space') return {kind: 'assign'};
-  // The digit typed, or (a layout whose unshifted digit row types symbols, AZERTY) the digit key's position.
+  // The digit typed (main row or number pad), or (a layout whose unshifted digit row types symbols, AZERTY) the digit
+  // key's position. The position only counts for a key that types a character: never for Arrow, Home, Dead…
+  const printable = event.key.length === 1;
   if (/^[0-9]$/.test(event.key)) {
     return /^[1-4]$/.test(event.key) ? {kind: 'priority', level: Number(event.key) as 1 | 2 | 3 | 4} : null;
   }
-  const code = DIGIT_CODE.exec(event.code);
+  const code = printable ? DIGIT_CODE.exec(event.code) : null;
   if (code) return {kind: 'priority', level: Number(code[1]) as 1 | 2 | 3 | 4};
   if (event.key === '[') return {kind: 'lane', step: -1};
   if (event.key === ']') return {kind: 'lane', step: 1};
   const quick = LETTERS[letterOf(event)];
   if (quick) return {kind: 'quick', target: quick};
-  // A layout with a letter or a dead key where US has the brackets (German ü / +, French ^ / $): the key's position.
-  if (!/^[a-z]$/i.test(event.key)) {
+  // A layout with another character where US has the brackets (German ü / +, French $): the key's position.
+  if (printable && !/^[a-z]$/i.test(event.key)) {
     if (event.code === 'BracketLeft') return {kind: 'lane', step: -1};
     if (event.code === 'BracketRight') return {kind: 'lane', step: 1};
   }
@@ -82,7 +85,8 @@ export function resolveCardKey(event: KeyLike, ctx: CardKeyContext): CardCommand
   const command = cardCommand(event);
   if (!command) return null;
   if ((command.kind === 'open' || command.kind === 'assign') && ctx.onControl) return null;
-  if (command.kind === 'open' && ctx.panel) return null;
+  // In the panel the card is open already, and Space scrolls it (the focus is on the panel itself or on a control).
+  if ((command.kind === 'open' || command.kind === 'assign') && ctx.panel) return null;
   return command;
 }
 
@@ -107,10 +111,11 @@ const takesCards = (lane: LaneT | undefined): lane is LaneT => !!lane && !lane.a
 
 /**
  * `[` / `]`: the previous / next list in the order on screen (`order`: lane ids, pinned lists first), skipping lists
- * that cannot take a card. Same position as the quick menu's Move starts with: the card's index, kept in range.
- * Null at the first / last list, or for a card that is not on the board or still being saved.
+ * that cannot take a card and lists the person has folded (`folded`: collapsed on screen). Same position as the quick
+ * menu's Move starts with: the card's index, kept in range. Null at the first / last list, or for a card that is not on
+ * the board or still being saved.
  */
-export function laneStep(lanes: LaneT[], order: readonly number[], cardId: number, step: -1 | 1): Place | null {
+export function laneStep(lanes: LaneT[], order: readonly number[], cardId: number, step: -1 | 1, folded: (laneId: number) => boolean = () => false): Place | null {
   if (cardId <= 0) return null;
   const at = findCard(lanes, cardId);
   if (!at) return null;
@@ -119,7 +124,7 @@ export function laneStep(lanes: LaneT[], order: readonly number[], cardId: numbe
   if (from < 0) return null;
   for (let i = from + step; i >= 0 && i < order.length; i += step) {
     const lane = byId.get(order[i]!);
-    if (takesCards(lane)) return {laneId: lane.id, index: Math.min(at.index, lane.cards.length)};
+    if (takesCards(lane) && !folded(lane.id)) return {laneId: lane.id, index: Math.min(at.index, lane.cards.length)};
   }
   return null;
 }
@@ -175,4 +180,13 @@ export function isControl(target: ElementLike | null): boolean {
   if (target.isContentEditable) return true;
   const role = target.getAttribute?.('role');
   return role != null && CONTROL_ROLES.has(role);
+}
+
+/**
+ * Which card a key acts on, on the board: the card holding the focus; else the card under the pointer, but only while
+ * the focus is nowhere in particular (the page, the board itself). Focus on another control (a list header, a button
+ * in the board's header) means the keys are not meant for the card the pointer happens to rest on.
+ */
+export function pickCard<T>(focused: T | null, focusIsNeutral: boolean, hovered: T | null): T | null {
+  return focused ?? (focusIsNeutral ? hovered : null);
 }

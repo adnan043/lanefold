@@ -9,6 +9,7 @@ import {
   isControl,
   isTyping,
   laneStep,
+  pickCard,
   priorityFor,
   reorderStep,
   resolveCardKey,
@@ -54,6 +55,13 @@ describe('cardCommand: every key', () => {
     expect(cardCommand(press('5', 'Digit5'))).toBeNull();
     expect(cardCommand(press('0', 'Digit0'))).toBeNull();
   });
+  it('never reads a number pad key that types no digit (Num Lock off: arrows, Home, End)', () => {
+    expect(cardCommand(press('ArrowDown', 'Numpad2'))).toBeNull();
+    expect(cardCommand(press('End', 'Numpad1'))).toBeNull();
+    expect(cardCommand(press('ArrowLeft', 'Numpad4'))).toBeNull();
+    expect(cardCommand(press('2', 'Numpad2'))).toEqual({kind: 'priority', level: 2});
+    expect(cardCommand(press('Unidentified', 'Digit1'))).toBeNull();
+  });
   it('takes the digit row on AZERTY (unshifted key is not a digit; Shift gives the digit)', () => {
     expect(cardCommand(press('&', 'Digit1'))).toEqual({kind: 'priority', level: 1});
     expect(cardCommand(press('1', 'Digit1', {shiftKey: true}))).toEqual({kind: 'priority', level: 1});
@@ -63,6 +71,8 @@ describe('cardCommand: every key', () => {
     expect(cardCommand(press(']', 'BracketRight'))).toEqual({kind: 'lane', step: 1});
     // A layout with a letter on that key (German ü) still uses the physical key.
     expect(cardCommand(press('ü', 'BracketLeft'))).toEqual({kind: 'lane', step: -1});
+    // A dead key types nothing by itself: left alone.
+    expect(cardCommand(press('Dead', 'BracketLeft'))).toBeNull();
   });
   it('Shift+Up and Shift+Down reorder; plain arrows do not', () => {
     expect(cardCommand(press('ArrowUp', 'ArrowUp', {shiftKey: true}))).toEqual({kind: 'reorder', step: -1});
@@ -119,9 +129,10 @@ describe('resolveCardKey: when keys are ignored', () => {
     // Letters still work from a card's own buttons.
     expect(resolveCardKey(letter('d'), {...idle, onControl: true})).toEqual({kind: 'quick', target: 'dates'});
   });
-  it('in the open card panel: Enter does nothing (the card is open), the other keys work', () => {
+  it('in the open card panel: Enter (the card is open) and Space (it scrolls the panel) are left alone, the other keys work', () => {
     expect(resolveCardKey(press('Enter', 'Enter'), {...idle, panel: true})).toBeNull();
-    expect(resolveCardKey(press(' ', 'Space'), {...idle, panel: true})).toEqual({kind: 'assign'});
+    expect(resolveCardKey(press(' ', 'Space'), {...idle, panel: true})).toBeNull();
+    expect(resolveCardKey(press('1', 'Digit1'), {...idle, panel: true})).toEqual({kind: 'priority', level: 1});
     expect(resolveCardKey(letter('e'), {...idle, panel: true})).toEqual({kind: 'quick', target: 'title'});
   });
 });
@@ -189,6 +200,12 @@ describe('laneStep: [ and ]', () => {
     expect(laneStep(more, [1, -5, 2, 3], 11, 1)).toEqual({laneId: 3, index: 0});
     expect(laneStep(more, [1, -5, 2, 3], 31, -1)).toEqual({laneId: 1, index: 0});
   });
+  it('skips lists the person has folded', () => {
+    const folded = (id: number) => id === 2;
+    expect(laneStep(lanes, order, 12, 1, folded)).toEqual({laneId: 3, index: 1});
+    expect(laneStep(lanes, order, 31, -1, folded)).toEqual({laneId: 1, index: 0});
+    expect(laneStep(lanes, order, 11, 1, id => id !== 1)).toBeNull();
+  });
   it('does nothing for a card that is not on the board or still being saved', () => {
     expect(laneStep(lanes, order, 99, 1)).toBeNull();
     expect(laneStep([lane(1, [-3]), lane(2, [])], [1, 2], -3, 1)).toBeNull();
@@ -255,5 +272,17 @@ describe('isTyping and isControl', () => {
     expect(isControl({tagName: 'BODY'})).toBe(false);
     expect(isControl({tagName: 'DIALOG'})).toBe(false);
     expect(isControl(null)).toBe(false);
+  });
+});
+
+describe('pickCard: which card on the board', () => {
+  it('takes the focused card first', () => {
+    expect(pickCard('focused', true, 'hovered')).toBe('focused');
+    expect(pickCard('focused', false, 'hovered')).toBe('focused');
+  });
+  it('takes the hovered card only while the focus is nowhere in particular', () => {
+    expect(pickCard(null, true, 'hovered')).toBe('hovered');
+    expect(pickCard(null, false, 'hovered')).toBeNull();
+    expect(pickCard(null, true, null)).toBeNull();
   });
 });

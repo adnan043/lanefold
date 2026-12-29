@@ -3,7 +3,11 @@ import {useT, type MessageKey} from '../i18n';
 import {Modal} from '../portal/ui';
 import {Kbd} from './shortcuts';
 
-/** `seps`: what stands between the keys when it is not "then" (a chord with Ctrl): `+` for a chord, `/` for either key. */
+/**
+ * `keys`: what is printed on each key; a `shortcuts.key*` message key is a named key in the reader's language (Space,
+ * Shift…). `seps`: what stands between the keys when it is not "then" (a chord with Ctrl): `+` for a chord, `/` for
+ * either key.
+ */
 export const SHORTCUT_GROUPS: {title: MessageKey; items: {keys: string[]; label: MessageKey; seps?: string[]}[]}[] = [
   {
     title: 'shortcuts.general',
@@ -26,22 +30,25 @@ export const SHORTCUT_GROUPS: {title: MessageKey; items: {keys: string[]; label:
   {
     title: 'shortcuts.card',
     items: [
-      {keys: ['Enter'], label: 'shortcuts.cardOpen'},
+      {keys: ['shortcuts.keyEnter'], label: 'shortcuts.cardOpen'},
       {keys: ['e'], label: 'shortcuts.cardEdit'},
       {keys: ['l'], label: 'shortcuts.cardLabels'},
       {keys: ['m'], label: 'shortcuts.cardMembers'},
       {keys: ['d'], label: 'shortcuts.cardDue'},
-      {keys: ['Space'], label: 'shortcuts.cardAssign'},
+      {keys: ['shortcuts.keySpace'], label: 'shortcuts.cardAssign'},
       {keys: ['1', '2', '3', '4'], label: 'shortcuts.cardPriority', seps: ['/', '/', '/']},
       {keys: ['[', ']'], label: 'shortcuts.cardMoveList', seps: ['/']},
-      {keys: ['Shift', '↑', '↓'], label: 'shortcuts.cardReorder', seps: ['+', '/']},
-      {keys: ['Esc'], label: 'shortcuts.escape'},
+      {keys: ['shortcuts.keyShift', '↑', '↓'], label: 'shortcuts.cardReorder', seps: ['+', '/']},
+      {keys: ['shortcuts.keyEsc'], label: 'shortcuts.escape'},
     ],
   },
 ];
 
+const isKeyName = (key: string): key is MessageKey => key.startsWith('shortcuts.key');
+
 export function ShortcutsDialog({open, setOpen}: {open: boolean; setOpen: (value: boolean) => void}) {
   const t = useT();
+  const keyCap = (key: string) => (isKeyName(key) ? t(key) : key);
   return (
     <Modal open={open} onClose={() => setOpen(false)} title={t('shortcuts.title')} description={t('shortcuts.lead')}>
       <div className="lf-shortcuts">
@@ -58,7 +65,7 @@ export function ShortcutsDialog({open, setOpen}: {open: boolean; setOpen: (value
                     {item.keys.map((key, i) => (
                       <Fragment key={key}>
                         {i > 0 && <span className="lf-shortcuts-then">{item.seps?.[i - 1] ?? (item.keys[0] === 'Ctrl' ? '+' : t('shortcuts.then'))}</span>}
-                        <Kbd>{key}</Kbd>
+                        <Kbd>{keyCap(key)}</Kbd>
                       </Fragment>
                     ))}
                   </dd>

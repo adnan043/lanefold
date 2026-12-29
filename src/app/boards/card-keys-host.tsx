@@ -1,17 +1,16 @@
 import {useQueryClient} from '@tanstack/react-query';
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 
 import {useI18n} from '../../i18n';
 import {useOverlayHost, useToast} from '../../portal/ui';
-import {useMe} from '../../portal/shared';
 import type {BoardData, CardT} from '../api';
 import {findCard} from '../board-state';
 import {cardDetailQuery, type DetailT, useCardActions} from '../cards/use-card';
 import {storedShortcuts} from '../settings/prefs';
 import {letterOf} from '../shortcut-keys';
 import type {BoardActions, Undoable} from './actions';
-import {assignToggle, cardCommand, type CardCommand, gateCommand, isControl, isTyping, laneStep, priorityFor, reorderStep, resolveCardKey} from './card-keys';
+import {assignToggle, cardCommand, type CardCommand, gateCommand, isControl, isTyping, laneStep, pickCard, priorityFor, reorderStep, resolveCardKey} from './card-keys';
 import {pressQuickTarget, setQuickAction} from './quick-action';
 
 type Props = {
@@ -33,6 +32,13 @@ const OVERLAY = 'dialog[open], [role="dialog"], [role="menu"]';
 const OVERLAY_IN_PANEL = 'dialog[open]:not(.cd-dialog), [role="dialog"], [role="menu"]';
 /** At most one "you can only view" note this often. */
 const NOTE_EVERY_MS = 5000;
+/** How long a moved card waits to be drawn in its new place before it gets the focus back. */
+const FOCUS_WAIT_MS = 1500;
+/** How long Space trusts its own last assign over the card face (the face catches up with the next board sync). */
+const ASSIGN_MEMORY_MS = 15_000;
+
+/** A moved card to focus once the board has drawn it at `laneId` / `index`, inside `scope` (its swimlane row) if set. */
+type PendingFocus = {cardId: number; laneId: number; index: number; scope: Element | null; until: number};
 
 /**
  * Card-level keyboard shortcuts (docs/product/features/card-shortcuts.md): ONE document listener for the board screen.
@@ -48,14 +54,41 @@ export function CardKeys(props: Props) {
   const host = useOverlayHost();
   const [said, setSaid] = useState('');
   const noteAt = useRef(0);
-  const myName = useMe().data?.viewer.name ?? '';
-  const live = useRef({props, t, errorMessage, toast, queryClient, cardActions, myName});
-  live.current = {props, t, errorMessage, toast, queryClient, cardActions, myName};
+  const live = useRef({props, t, errorMessage, toast, queryClient, cardActions});
+  live.current = {props, t, errorMessage, toast, queryClient, cardActions};
+  const pendingFocus = useRef<PendingFocus | null>(null);
+
+  // A card moved by a key gets the focus back once the board has drawn it in its new place (this commit's DOM), so the
+  // next key acts on it again and never on whatever card now sits under the pointer.
+  useLayoutEffect(() => {
+    const pending = pendingFocus.current;
+    if (!pending) return;
+    if (Date.now() > pending.until) {
+      pendingFocus.current = null;
+      return;
+    }
+    const at = findCard(props.data.lanes, pending.cardId);
+    if (!at || at.laneId !== pending.laneId || at.index !== pending.index) return;
+    pendingFocus.current = null;
+    let tries = 0;
+    const apply = () => {
+      const scope = pending.scope?.isConnected ? pending.scope : document;
+      const el = scope.querySelector<HTMLElement>(`li[data-card-id="${pending.cardId}"]`) ?? document.querySelector<HTMLElement>(`.lf-board li[data-card-id="${pending.cardId}"]`);
+      if (el) el.focus();
+      // Drawn a moment later (a lazy part of the board): look again for a few frames.
+      else if (++tries < 10) requestAnimationFrame(apply);
+    };
+    apply();
+  }, [props.data]);
 
   useEffect(() => {
     let frame = 0;
     /** When `g` was last pressed: the next key within 1.5 s finishes a "g then letter" chord (shortcuts.tsx), never a card key. */
     let gAt = 0;
+    /** Cards with a priority or assign write from a key still on its way: their keys wait (the state they read is old). */
+    const busy = new Set<number>();
+    /** My last assign / unassign by Space per card, until the card face shows it (the bulk write is not optimistic). */
+    const assigned = new Map<number, {on: boolean; at: number}>();
     /** Polite, and said again even when the text is the same as last time. */
     const announce = (text: string) => {
       setSaid('');
@@ -64,12 +97,18 @@ export function CardKeys(props: Props) {
     };
 
     const run = (command: CardCommand, cardId: number, inPanel: boolean, cardEl: HTMLElement | null) => {
-      const {props: p, t, errorMessage, toast, queryClient, cardActions, myName} = live.current;
-      const lanes = p.data.lanes;
+      const {props: p, t, errorMessage, toast, queryClient, cardActions} = live.current;
+      // The cache as it is NOW (a write a moment ago is in it), not the last render's copy.
+      const lanes = queryClient.getQueryData<BoardData>(['board', p.data.board.id])?.lanes ?? p.data.lanes;
       const at = findCard(lanes, cardId);
       const card = at ? lanes.find(l => l.id === at.laneId)!.cards[at.index]! : null;
       const detail = inPanel ? queryClient.getQueryData<DetailT>(['card', cardId]) : undefined;
       const fail = (error: unknown) => toast.danger(errorMessage(error));
+      const hold = <T,>(work: Promise<T>): Promise<T> => {
+        busy.add(cardId);
+        return work.finally(() => busy.delete(cardId));
+      };
+      if (busy.has(cardId) && (command.kind === 'priority' || command.kind === 'assign')) return;
       /** The board shows its Undo bar; in the panel, a toast with Undo (the panel's pattern for move and archive). */
       const offerUndo = (label: string, undo: NonNullable<Undoable>) => {
         if (inPanel) toast.success(label, {action: {label: t('card.undo'), onSelect: undo.run}});
@@ -93,7 +132,7 @@ export function CardKeys(props: Props) {
             if (!detail) return;
             const before = detail.card.priority;
             const next = priorityFor(before, command.level);
-            cardActions.patchDetails({priority: next}).then(
+            hold(cardActions.patchDetails({priority: next})).then(
               () => offerUndo(priorityLabel(t, next), {token: {}, run: () => void cardActions.patchDetails({priority: before}).catch(fail)}),
               fail
             );
@@ -103,42 +142,36 @@ export function CardKeys(props: Props) {
           const before = card.priority;
           const next = priorityFor(before, command.level);
           // Shown at once; the Undo is offered once it is saved (a failed save puts it back and says why).
-          void p.actions.updateCard(card.id, {priority: next}).then(saved => {
+          void hold(p.actions.updateCard(card.id, {priority: next})).then(saved => {
             if (saved) offerUndo(priorityLabel(t, next), {token: {}, run: () => void p.actions.updateCard(card.id, {priority: before})});
           });
           return;
         }
         case 'assign': {
-          if (inPanel) {
-            if (!detail) return;
-            const me = detail.me;
-            const on = !detail.members.some(m => m.id === me);
-            const person = detail.members.find(m => m.id === me) ?? {id: me, name: myName};
-            cardActions.setMember(person, on).then(
-              () => offerUndo(t(on ? 'cardKeys.assigned' : 'cardKeys.unassigned'), {token: {}, run: () => void cardActions.setMember(person, !on).catch(fail)}),
-              fail
-            );
-            return;
-          }
+          // Board only (in the panel Space scrolls: card-keys.ts).
           const me = p.meId;
-          if (!card || me === null) return;
-          const known = assignToggle(card.members, card.memberCount, me);
+          if (inPanel || !card || me === null) return;
+          const mine = assigned.get(card.id);
+          const known = mine && Date.now() - mine.at < ASSIGN_MEMORY_MS ? (mine.on ? 'unassign' : 'assign') : assignToggle(card.members, card.memberCount, me);
           // The face lists only the first few people: when it cannot tell, the card's own list does.
           const decide =
             known === 'unknown'
               ? queryClient.fetchQuery(cardDetailQuery(card.id)).then(d => (d.members.some(m => m.id === me) ? 'unassign' : 'assign'))
               : Promise.resolve(known);
           // The bulk bar's write for one card: the server answers the exact inverse for Undo.
-          decide
-            .then(action => p.actions.bulkCards([card.id], {action, userId: me}).then(answer => ({action, answer})))
+          hold(decide.then(action => p.actions.bulkCards([card.id], {action, userId: me}).then(answer => ({action, answer}))))
             .then(({action, answer}) => {
+              assigned.set(card.id, {on: action === 'assign', at: Date.now()});
               if (answer.changed === 0) return;
               const label = t(action === 'assign' ? 'cardKeys.assigned' : 'cardKeys.unassigned');
               const steps = answer.undo;
               if (steps?.length) {
                 offerUndo(label, {
                   token: {},
-                  run: () => void p.actions.undoBulk(steps).then(result => result.failed && fail(result.failed)),
+                  run: () => {
+                    assigned.delete(card.id);
+                    void p.actions.undoBulk(steps).then(result => result.failed && fail(result.failed));
+                  },
                 });
               } else toast.success(label);
             })
@@ -150,13 +183,12 @@ export function CardKeys(props: Props) {
           if (!card) return;
           const place =
             command.kind === 'lane'
-              ? laneStep(lanes, laneOrder(p), card.id, command.step)
+              ? laneStep(lanes, laneOrder(p), card.id, command.step, folded)
               : reorderStep(lanes, card.id, command.step, visibleNear(card.id, cardEl, p.match, lanes));
           if (!place) {
             announce(t('cardKeys.cannotMove'));
             return;
           }
-          const hadFocus = !!cardEl && cardEl.contains(document.activeElement);
           const undo = p.actions.moveCard(card.id, place.laneId, place.index);
           if (!undo) return;
           offerUndo(t('polish.cardMoved'), undo);
@@ -165,8 +197,9 @@ export function CardKeys(props: Props) {
           const there = findCard(now, card.id);
           const lane = there && now.find(l => l.id === there.laneId);
           if (lane) announce(t('dnd.movedCard', {title: card.title, lane: lane.name, position: there.index + 1, total: lane.cards.length}));
-          // The card is drawn again in its new place: the focus goes back to it, so the next key moves it again.
-          if (hadFocus) requestAnimationFrame(() => document.querySelector<HTMLElement>(`.lf-board li[data-card-id="${card.id}"]`)?.focus());
+          // On the board the moved card takes the focus (focused or hovered before), so the next key moves it again; in
+          // its own swimlane row when the board is grouped (a card can show in several rows).
+          if (!inPanel) pendingFocus.current = {cardId: card.id, laneId: place.laneId, index: place.index, scope: cardEl?.closest('.lf-swim-row') ?? null, until: Date.now() + FOCUS_WAIT_MS};
           return;
         }
       }
@@ -183,8 +216,11 @@ export function CardKeys(props: Props) {
       const panelEl = document.querySelector('dialog.cd-dialog[open]');
       const inPanel = panelEl !== null;
       if (inPanel ? p.openCardId === null || !target || !panelEl.contains(target) : !p.boardView) return;
-      // Board: the focused card, else the one under the pointer (not a card still being saved).
-      const cardEl = inPanel ? null : (target?.closest<HTMLElement>('.lf-board li[data-card-id]') ?? document.querySelector<HTMLElement>('.lf-board li[data-card-id]:hover'));
+      // Board: the focused card, else the one under the pointer while the focus is nowhere in particular.
+      const neutral = !target || target === document.body || target === document.documentElement || target.matches('.lf-board');
+      const cardEl = inPanel
+        ? null
+        : pickCard(target?.closest<HTMLElement>('.lf-board li[data-card-id]') ?? null, neutral, document.querySelector<HTMLElement>('.lf-board li[data-card-id]:hover'));
       const command = resolveCardKey(event, {
         enabled: storedShortcuts(),
         typing: isTyping(target),
@@ -200,14 +236,15 @@ export function CardKeys(props: Props) {
       const board = p.data.board;
       const detail = inPanel ? live.current.queryClient.getQueryData<DetailT>(['card', cardId]) : undefined;
       const canWrite = board.canWrite && !board.archived && (detail?.canWrite ?? true);
-      event.preventDefault();
       if (gateCommand(command, canWrite) === 'view-only') {
-        if (Date.now() - noteAt.current > NOTE_EVERY_MS) {
+        // The key keeps its own job (Space scrolls, Shift+arrows select); a write key says once why nothing changed.
+        if (command.kind !== 'assign' && Date.now() - noteAt.current > NOTE_EVERY_MS) {
           noteAt.current = Date.now();
           toast.info(t(board.archived ? 'boards.archivedNotice' : 'boards.readOnly'));
         }
         return;
       }
+      event.preventDefault();
       run(command, cardId, inPanel, cardEl);
     };
 
@@ -229,6 +266,11 @@ export function CardKeys(props: Props) {
 
 function priorityLabel(t: ReturnType<typeof useI18n>['t'], priority: string): string {
   return priority === 'none' ? t('cardKeys.priorityCleared') : t('cardKeys.prioritySet', {level: t(`card.priority.${priority}` as 'card.priority.low')});
+}
+
+/** A list folded on screen (the person's own fold, or "collapse empty lists" with a filter): `[` `]` pass it by. */
+function folded(laneId: number): boolean {
+  return document.querySelector(`.lf-lane[data-lane-id="${laneId}"][data-collapsed]`) !== null;
 }
 
 /** The lists in the order on screen: pinned lists first on the plain board (canvas.tsx), saved order in swimlanes. */
