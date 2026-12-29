@@ -48,13 +48,17 @@ import {flowsAfterResponse, notifyAfterResponse} from '../after-response';
  *    no query per card.
  *  - `set_due`: a due day never before a card's start day (the card panel's rule, 422 on dueDate); an Undo skips such
  *    cards instead.
- *  - Side effects, bounded: ONE activity row for the whole action (`cards.bulk`, meta {action, count, cardIds}); an
+ *  - Side effects, bounded: ONE activity row for the whole action (`cards.bulk`, meta {action, count, cardIds}), plus for
+ *    move, archive and restore one row per changed card (`card.moved` {from, to} / `card.archived` / `card.restored`,
+ *    meta `partOf: 'cards.bulk'`: the card's history and the flow metrics need where each card went); an
  *    assignee follows the cards and gets ONE bell notification (pointing at the first card they were added to);
  *    followers of the cards are NOT told one by one (bulk edits would flood them); Flows run for the first 20 moved
  *    cards only (the engine's own batch size).
  */
 
 export const MAX_BULK_CARDS = 50;
+/** The meta of a per-card row a bulk action writes beside its one `cards.bulk` row (see `perCard`). */
+const PART_OF_BULK = JSON.stringify({partOf: 'cards.bulk'});
 const PRIORITIES = ['none', 'low', 'medium', 'high', 'urgent'] as const;
 /** Same limit as the card panel's assignees. */
 const MAX_ASSIGNEES = 50;
@@ -256,6 +260,15 @@ export const cardBulkRoutes = new Hono()
   const activity = (meta: object) => Prisma.sql`
     INSERT INTO activity (workspace_id, board_id, actor_id, kind, meta)
     VALUES (${workspaceId}::int, ${boardId}::int, ${userId}::int, 'cards.bulk', ${JSON.stringify(meta)}::jsonb)`;
+  /**
+   * Plus one row PER CARD for what changes where a card is (move, archive, restore): `card.moved` {from, to} and
+   * `card.archived` / `card.restored`, each marked `partOf: 'cards.bulk'`. The card's own history and the flow metrics
+   * (docs/product/features/flow-metrics.md) read them; the board feed shows only the one `cards.bulk` row (it skips
+   * `partOf` rows). `rows` selects (card id, meta) from the statement's own RETURNING, so only cards really changed.
+   */
+  const perCard = (kind: 'card.moved' | 'card.archived' | 'card.restored', rows: Prisma.Sql) => Prisma.sql`
+    INSERT INTO activity (workspace_id, board_id, card_id, actor_id, kind, meta)
+    SELECT ${workspaceId}::int, ${boardId}::int, r.id, ${userId}::int, ${kind}, r.meta FROM (${rows}) AS r(id, meta)`;
 
   const out = await db
     .$transaction(async tx => {
@@ -336,7 +349,13 @@ export const cardBulkRoutes = new Hono()
               WHERE EXISTS (SELECT 1 FROM t)
                 AND lanes.id = u.id AND lanes.board_id = ${boardId}::int AND lanes.workspace_id = ${workspaceId}::int
               RETURNING lanes.id
-            ), a AS (${activity(meta())})
+            ), a AS (${activity(meta())}), m AS (${perCard(
+              'card.moved',
+              Prisma.sql`
+                SELECT u.id, jsonb_build_object('from', u.f, 'to', ${input.laneId}::int, 'partOf', 'cards.bulk')
+                FROM unnest(${moving.map(m => m.id)}::int[], ${moving.map(m => m.laneId)}::int[]) AS u(id, f)
+                WHERE u.id IN (SELECT id FROM k)`
+            )})
             SELECT EXISTS (SELECT 1 FROM t) AS room,
                    EXISTS (SELECT 1 FROM lanes WHERE id = ${input.laneId}::int AND board_id = ${boardId}::int AND archived_at IS NULL) AS open`;
           if (!row?.room) throw new Stop(row?.open ? 'full' : 'lane');
@@ -355,7 +374,7 @@ export const cardBulkRoutes = new Hono()
               FROM unnest(${per.ids}::int[], ${per.counts}::int[]) AS u(id, n)
               WHERE lanes.id = u.id AND lanes.board_id = ${boardId}::int AND lanes.workspace_id = ${workspaceId}::int
               RETURNING lanes.id
-            ), a AS (${activity(meta())})
+            ), a AS (${activity(meta())}), m AS (${perCard('card.archived', Prisma.sql`SELECT k.id, ${PART_OF_BULK}::jsonb FROM k`)})
             SELECT 1`;
           break;
         }
@@ -374,7 +393,7 @@ export const cardBulkRoutes = new Hono()
               UPDATE cards SET archived_at = NULL, updated_rev = ${rev}::bigint, updated_at = now()
               WHERE id = ANY(${ids}::int[]) AND board_id = ${boardId}::int AND workspace_id = ${workspaceId}::int AND archived_at IS NOT NULL
               RETURNING id
-            ), a AS (${activity(meta())})
+            ), a AS (${activity(meta())}), m AS (${perCard('card.restored', Prisma.sql`SELECT k.id, ${PART_OF_BULK}::jsonb FROM k`)})
             SELECT (SELECT count(*)::int FROM r) AS room,
                    (SELECT count(*)::int FROM lanes
                     WHERE id = ANY(${per.ids}::int[]) AND board_id = ${boardId}::int AND workspace_id = ${workspaceId}::int AND archived_at IS NULL) AS open`;

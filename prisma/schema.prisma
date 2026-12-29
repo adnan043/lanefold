@@ -1285,6 +1285,9 @@ model CardLink {
   @@map("card_links")
 }
 
+// NOTE: SQL-only partial index (keep it if a later `--create-only` migration drops it): `activity_board_flow_idx`
+// (workspace_id, board_id, created_at) WHERE kind IN ('card.moved','card.archived','card.restored') AND card_id IS NOT NULL
+// (20261229170000_activity_board_flow_idx: the flow metrics, src/server/flow-metrics.ts).
 /// Append-only board history.
 model Activity {
   id          BigInt   @id @default(autoincrement())

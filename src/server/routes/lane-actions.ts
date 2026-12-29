@@ -223,6 +223,13 @@ export const laneActionRoutes = new Hono()
             INSERT INTO activity (workspace_id, board_id, actor_id, kind, meta)
             SELECT ${workspaceId}::int, ${ctx.boardId}::int, ${userId}::int, 'lane.moved', ${meta}::jsonb
             WHERE EXISTS (SELECT 1 FROM t)
+          ), m AS (
+            -- One card.moved row per card moved (partOf: the board feed shows only the lane.moved row above; the card's
+            -- history and the flow metrics need where each card went).
+            INSERT INTO activity (workspace_id, board_id, card_id, actor_id, kind, meta)
+            SELECT ${workspaceId}::int, ${ctx.boardId}::int, k.id, ${userId}::int, 'card.moved',
+                   jsonb_build_object('from', ${ctx.lane.id}::int, 'to', ${toLaneId}::int, 'partOf', 'lane.moved')
+            FROM k
           )
           SELECT EXISTS (SELECT 1 FROM t) AS room,
                  EXISTS (SELECT 1 FROM lanes WHERE id = ${toLaneId}::int AND board_id = ${ctx.boardId}::int AND archived_at IS NULL) AS open`;
@@ -259,6 +266,11 @@ export const laneActionRoutes = new Hono()
           INSERT INTO activity (workspace_id, board_id, actor_id, kind, meta)
           SELECT ${workspaceId}::int, ${ctx.boardId}::int, ${userId}::int, 'lane.updated', jsonb_build_object('laneId', ${ctx.lane.id}::int, 'archivedCards', n.c)
           FROM n WHERE n.c > 0
+        ), m AS (
+          -- One card.archived row per card (partOf: the board feed shows only the lane.updated row above).
+          INSERT INTO activity (workspace_id, board_id, card_id, actor_id, kind, meta)
+          SELECT ${workspaceId}::int, ${ctx.boardId}::int, k.id, ${userId}::int, 'card.archived', jsonb_build_object('partOf', 'lane.updated')
+          FROM k
         )
         SELECT c AS archived FROM n`;
       return {archived: row?.archived ?? 0, rev};
