@@ -8,6 +8,12 @@
 - The shared popover now focuses without scrolling, so a popover opened while the card panel is still opening (the quick menu's "Change cover") no longer closes at once.
 - The new strings are machine-translated in 19 catalogs and need the same native review as before.
 
+## Update: card-level keyboard shortcuts (2026-12-29, roadmap item 8). Read with the updates below.
+- On the Board view (swimlanes included) the keys act on the focused card, or else the card under the pointer while focus is on the page itself. In the open card panel they act on that card. `Enter` opens the card. `E`, `L`, `M` and `D` open the panel with the title, labels, members or due-date control ready. `Space` assigns or unassigns you (board only). `1` to `4` set the priority from urgent to low, and the card's own number again clears it. `[` and `]` move the card to the previous or next list, skipping folded lists. `Shift+↑/↓` move it one place in its list.
+- Every change goes through the existing client actions and routes, with Undo, and moves are announced like drag moves. A moved card keeps the focus, so the next key acts on the same card. Keys never fire while typing, with a menu, popover or dialog open, during a drag, or with Ctrl, Cmd or Alt held. Read-only viewers get one polite note, and Space still scrolls for them and in the panel.
+- The existing Settings › Appearance "Keyboard shortcuts" switch turns all of them off (WCAG 2.1.4). While it is on, a keyboard drag of a card starts with Shift+Space. The cheat sheet has an "On a card" group, and the key names on it are translated.
+- No new route, no migration (spec `features/card-shortcuts.md`; tests `tests/card-keys.test.ts`).
+
 ## Update: Timeline view (2026-12-28, roadmap item 5). Read with the updates below.
 - Board views in the toolbar: board, table, calendar, **timeline**. Dated cards are bars from start to due day under their list (one row per card, lists fold); a card with one date is a one-day marker; undated cards wait in an "Unscheduled" tray. Zoom Weeks / Months / Quarters with Today, kept per person per board.
 - People who can write drag a bar to move it, its ends to change start or due, or a tray card onto a day; Space + arrows does the same from the keyboard. Each change is one `PATCH /cards/:id/details` (existing route: write access and the date order checked there) with one Undo; a due time moves with its day.
