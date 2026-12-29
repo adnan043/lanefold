@@ -1,5 +1,13 @@
 # Lanefold: status (checked against code and docs, 2026-11-03)
 
+## Update: colour covers + card aging (2026-12-29, roadmap item 6). Read with the updates below.
+- A card's cover is now an image OR one of ten fixed colours, never both. Its size is a strip (a band at the top of the card) or full (the card is the colour and shows only its title). The Cover button in the card panel and the quick menu's "Change cover" open the same picker: size, ten colours, the card's images, remove. Every change has Undo and writes a "changed the cover" activity row. The colours have light and dark shades, with ink checked to at least 4.5:1 in both.
+- The Board view (swimlanes included) and the panel's top band show the cover. The Table view shows a colour dot before the title. Calendar, Timeline and the public share page are unchanged.
+- Board settings has a **Card aging** switch, off by default and separate from stale reminders. When it's on, cards that have sat in a list for 7, 14 or 28 days look older on the Board view: a paler background, a faded cover and labels, stripes at the last step, and a "1w / 2w / 4w" badge that screen readers hear as "In this list for N days". Text never fades. Done cards and cards in the last list never age. The clock is the existing `lane_entered_at`.
+- Migration `20261228120000_card_covers_aging` adds `cards.cover_color` (checked against the ten names), `cards.cover_full` and `boards.card_aging`. No new route: `PUT /cards/:id/cover` also takes `{color, full}`, and `PATCH /boards/:id` also takes `cardAging`. Copying a card, or copying it to another board, keeps its colour. Spec `features/card-covers-aging.md`; integration test `tests/integration/card-covers-aging.test.ts`.
+- The shared popover now focuses without scrolling, so a popover opened while the card panel is still opening (the quick menu's "Change cover") no longer closes at once.
+- The new strings are machine-translated in 19 catalogs and need the same native review as before.
+
 ## Update: Timeline view (2026-12-28, roadmap item 5). Read with the updates below.
 - Board views in the toolbar: board, table, calendar, **timeline**. Dated cards are bars from start to due day under their list (one row per card, lists fold); a card with one date is a one-day marker; undated cards wait in an "Unscheduled" tray. Zoom Weeks / Months / Quarters with Today, kept per person per board.
 - People who can write drag a bar to move it, its ends to change start or due, or a tray card onto a day; Space + arrows does the same from the keyboard. Each change is one `PATCH /cards/:id/details` (existing route: write access and the date order checked there) with one Undo; a due time moves with its day.
