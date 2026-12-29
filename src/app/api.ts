@@ -179,6 +179,8 @@ export type BoardT = {
   archived: boolean;
   rev: string;
   starred: boolean;
+  /** Board watch: the viewer hears about every card on this board (their own flag). */
+  watching?: boolean;
   role: 'admin' | 'member' | 'viewer';
   canWrite: boolean;
   canAdmin: boolean;

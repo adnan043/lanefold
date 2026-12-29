@@ -64,6 +64,8 @@ export function useBoardActions(boardId: number) {
   const archiveFailed = useRef(new Set<number>());
   /** Star writes run one after the other, so a double click never lands PUT and DELETE out of order. */
   const starChain = useRef<Promise<unknown>>(Promise.resolve());
+  /** Board watch writes, one after the other (the same reason). */
+  const watchChain = useRef<Promise<unknown>>(Promise.resolve());
   const tempId = useRef(0);
   /** The token of the last Undoable whose write failed: the screen drops its Undo bar. */
   const [failedToken, setFailedToken] = useState<object | null>(null);
@@ -466,6 +468,26 @@ export function useBoardActions(boardId: number) {
     };
 
     /**
+     * Board watch: this person's own flag (every card's changes reach their bell). Optimistic, and chained like the
+     * star so a double click never lands out of order; a failure puts the old flag back and rejects (the caller says why).
+     */
+    const setWatching = (watching: boolean): Promise<void> => {
+      const was = get()?.board.watching ?? false;
+      set(data => ({...data, board: {...data.board, watching}}));
+      const run = watchChain.current.then(() => tracked(() => call<{watching: boolean}>('PUT', `/boards/${boardId}/watch`, {watching})));
+      watchChain.current = run.catch(() => undefined);
+      return run.then(
+        res => {
+          set(data => ({...data, board: {...data.board, watching: res.watching}}));
+        },
+        error => {
+          set(data => ({...data, board: {...data.board, watching: was}}));
+          throw error;
+        }
+      );
+    };
+
+    /**
      * To ANOTHER board (the card keeps its id): not optimistic, the dialog waits on a pending button. On success the card
      * leaves this board at once and the target board reloads; a refusal is thrown for the dialog to show. No undo.
      */
@@ -489,7 +511,7 @@ export function useBoardActions(boardId: number) {
       return res.cardId;
     };
 
-    return {moveCard, moveCardToBoard, copyCardToBoard, moveCardAfter, moveLane, addCards, archiveCard, updateCard, setDates, addLane, updateLane, archiveLane, lanes, copyLane, moveLaneCards, archiveLaneCards, bulkCards, undoBulk, sortLane, setLanePrefs, loadLane, updateBoard, uploadBackground, removeBackground, toggleStar};
+    return {moveCard, moveCardToBoard, copyCardToBoard, moveCardAfter, moveLane, addCards, archiveCard, updateCard, setDates, addLane, updateLane, archiveLane, lanes, copyLane, moveLaneCards, archiveLaneCards, bulkCards, undoBulk, sortLane, setLanePrefs, loadLane, updateBoard, uploadBackground, removeBackground, toggleStar, setWatching};
   }, [get, set, setLanes, rollback, rollbackWithRetry, boardId, queryClient, key, navigate, toast, errorMessage]);
   return useMemo(() => ({...api, failure, clearFailure, failedToken, failedLanes}), [api, failure, clearFailure, failedToken, failedLanes]);
 }
