@@ -137,7 +137,8 @@ export function SearchScreen() {
 
   const cards = results.data?.pages.flatMap(page => page.cards) ?? [];
   const busy = searchable && results.isFetching && !results.isFetchingNextPage;
-  const shownError = fieldError ?? (parsed.problem ? problemText(parsed.problem) : undefined);
+  // The URL's own problem (a link or the palette brought it) shows until the box is edited.
+  const shownError = fieldError ?? (parsed.problem && normalizeQuery(draft) === parsed.text ? problemText(parsed.problem) : undefined);
 
   const header = <PageHeader title={t('search.title')} description={current ? t('search.subtitle', {workspace: current.name}) : undefined} />;
   if (workspacePending) {
