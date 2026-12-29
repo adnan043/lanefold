@@ -393,6 +393,22 @@ export function BoardScreen() {
             className={board.starred ? 'lf-star is-on' : 'lf-star'}
             onClick={() => actions.toggleStar(!board.starred)}
           />
+          {/* Board watch: one fixed name, the state is aria-pressed; hidden on an archived board (it tells no one). */}
+          {!board.archived && (
+            <IconButton
+              icon="eye"
+              size="sm"
+              label={t('boards.watch')}
+              aria-pressed={board.watching === true}
+              onClick={() => {
+                const on = board.watching !== true;
+                actions.setWatching(on).then(
+                  () => toast.success(t(on ? 'boards.watchOn' : 'boards.watchOff')),
+                  error => toast.danger(errorMessage(error))
+                );
+              }}
+            />
+          )}
           {board.visibility === 'private' && (
             <span className="lf-board-private" title={t('boards.visibility.privateHint')}>
               <Icon name="lock" size={14} />

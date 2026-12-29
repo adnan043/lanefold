@@ -9,7 +9,7 @@ import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
 import {ALLOWED_FILE_TYPES} from '../../platform/files';
 import {completeUpload, createUpload, deleteFile, fileUrl} from '../files';
 import {getEntitlements, forgetEntitlements} from '../entitlements';
-import {addWatcher, notifyWatchers} from '../card-watch';
+import {addWatcher, notifyWatchers, watchersToTell} from '../card-watch';
 import {FIELD_LIMITS, FIELD_ORDER, fieldCols, fieldShape, valueCols, valueMap} from '../field-shapes';
 import {boardAccess, notFound, boardReachable} from '../workspaces';
 import {isEmoji} from '../emoji';
@@ -1207,12 +1207,13 @@ export const cardDetailRoutes = new Hono()
     if ((out as unknown) === 'too_fast') return c.json(problem('rate_limited', 'Too many comments. Wait a moment and try again.'), 429);
     // After the answer, and never failing the request: who hears about it.
     await notifyAfterResponse(c, db, 'comment notifications', async () => {
+      // The card's watchers and its board's watchers (board watch), merged and access-checked in ONE query.
       const [members, watchers] = await Promise.all([
         db.cardMember.findMany({where: {cardId: ctx.cardId, workspaceId: ctx.workspaceId}, select: {userId: true}, take: 50}),
-        db.cardWatcher.findMany({where: {cardId: ctx.cardId}, select: {userId: true}, orderBy: {userId: 'asc'}, take: 100}),
+        watchersToTell(db, {workspaceId: ctx.workspaceId, boardId: ctx.boardId, cardId: ctx.cardId}, userId, mentioned),
       ]);
       const base = {workspaceId: ctx.workspaceId, actorId: userId, boardId: ctx.boardId, cardId: ctx.cardId};
-      const candidates = [...new Set([...members, ...watchers].map(m => m.userId))].filter(id => id !== userId && !mentioned.includes(id));
+      const candidates = [...new Set([...members.map(m => m.userId), ...watchers])].filter(id => id !== userId && !mentioned.includes(id));
       // Board access is re-checked now: a member or watcher may have lost their seat since they joined the card.
       const others = await eligible(db, ctx, candidates, 150);
       return [

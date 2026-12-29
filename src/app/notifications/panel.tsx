@@ -45,6 +45,7 @@ const KIND_KEYS: Record<string, MessageKey> = {
   card_due: "notif.kind.card_due",
   card_done: "notif.kind.card_done",
   card_member: "notif.kind.card_member",
+  card_created: "notif.kind.card_created",
   board_member: "notif.kind.board_member",
   access_request: "notif.kind.access_request",
   access_granted: "notif.kind.access_granted",

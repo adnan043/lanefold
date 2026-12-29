@@ -206,6 +206,8 @@ async function removeFromWorkspace(
   await Promise.all([
     tx.boardMember.deleteMany({ where: { workspaceId, userId } }),
     tx.cardMember.deleteMany({ where: { workspaceId, userId } }),
+    // Board watch: they watch none of this workspace's boards any more (index board_watchers(user_id, workspace_id)).
+    tx.boardWatcher.deleteMany({ where: { userId, workspaceId } }),
     // Their notifications here can never be shown again: drop them so list and badge never scan dead rows.
     tx.notification.deleteMany({ where: { userId, workspaceId } }),
   ]);

@@ -19,6 +19,7 @@ import {boardAccess, membership, notFound, rankOf, resolveBoardRole, type BoardA
 import {bgImageUrl} from '../bg-image';
 import {HEX_RE, idOf, intField, invalid, objectOf, textField, type FieldError} from '../validation';
 import {afterResponse} from '../after-response';
+import {isDemoViewer, refuseDemo} from '../demo-guard';
 import {boardAccessGated, cardWithAccess, laneWithAccess, workspaceReadOnly, type Gated} from '../board-access-via';
 
 /**
@@ -31,6 +32,7 @@ import {boardAccessGated, cardWithAccess, laneWithAccess, workspaceReadOnly, typ
  *   GET  /boards/:id                           board + lanes + first 15 cards per lane (SPEC §13)
  *   PATCH /boards/:id                          name, visibility, background, archive (board admin)
  *   PUT|DELETE /boards/:id/star                star / unstar for me
+ *   PUT  /boards/:id/watch {watching}          watch the board (every card's changes in my bell) or stop, for me
  *   GET  /boards/:id/rev                       one tiny read: the board's revision (SPEC §8)
  *   GET  /boards/:id/changes?since=            the poll: lanes and cards changed after `since`, and cards that left for
  *                                              another board (`removed`); an empty delta from the access read alone
@@ -396,6 +398,13 @@ const newCardsBody = validator('json', (value, c) => {
     titles.push(t.value);
   }
   return {titles};
+});
+
+/** `PUT /boards/:id/watch`: exactly `{watching: boolean}`. */
+const watchBody = validator('json', (value, c) => {
+  const v = objectOf(value);
+  if (typeof v?.watching !== 'boolean') return invalid(c, {watching: {code: 'invalid', message: 'Use true or false.'}});
+  return {watching: v.watching};
 });
 
 const cardPatchBody = validator('json', (value, c) => {
@@ -824,8 +833,10 @@ export const boardRoutes = new Hono()
     // Board and lanes in parallel, then ONE statement for the cards: a UNION ALL of per-lane LIMIT queries
     // that each walk the partial open index (a window function over the whole board sorts every open card).
     // The board's own columns came with the access check; only the star is left to read (same round trip as the lanes).
-    const [star, lanes, prefs] = await Promise.all([
+    const [star, watch, lanes, prefs] = await Promise.all([
       db.boardStar.findFirst({where: {userId, boardId: ctx.boardId}, select: {userId: true}}),
+      // Board watch: this person's own flag, on the key (board_id, user_id), in the same round trip.
+      db.boardWatcher.findFirst({where: {boardId: ctx.boardId, userId, workspaceId}, select: {userId: true}}),
       db.lane.findMany({
         where: {workspaceId, boardId: ctx.boardId, archivedAt: null},
         orderBy: [...order('asc')],
@@ -909,6 +920,7 @@ export const boardRoutes = new Hono()
         archived: access.archived,
         rev: String(access.rev),
         starred: star !== null,
+        watching: watch !== null,
         role: access.boardRole,
         canWrite: access.canWrite,
         canAdmin: access.canAdmin,
@@ -983,6 +995,21 @@ export const boardRoutes = new Hono()
     if (refused(ctx)) return c.json(ctx.body, ctx.status);
     await c.var.db.boardStar.deleteMany({where: {userId, boardId: ctx.boardId}});
     return c.json({ok: true, starred: false});
+  })
+
+  /* ---- board watch: this person's own flag, so reading the board is enough (viewers too); the rev is untouched ---- */
+  .put('/boards/:id/watch', watchBody, withViewer, requireAuth, withDb, noStore, async c => {
+    const userId = c.var.viewer.id!;
+    const {watching} = c.req.valid('json');
+    // The demo check and the board access in parallel (one round trip); the demo admin is refused first (D11).
+    const [demo, ctx] = await Promise.all([isDemoViewer(c), boardFor(c.var.db, userId, idOf(c.req.param('id')), 'read', true)]);
+    if (demo) return refuseDemo(c);
+    if (refused(ctx)) return c.json(ctx.body, ctx.status);
+    const {workspaceId} = ctx.access;
+    // Idempotent both ways: ON CONFLICT DO NOTHING on (board_id, user_id), and a delete of nothing is fine.
+    if (watching) await c.var.db.boardWatcher.createMany({data: [{boardId: ctx.boardId, userId, workspaceId}], skipDuplicates: true});
+    else await c.var.db.boardWatcher.deleteMany({where: {boardId: ctx.boardId, userId, workspaceId}});
+    return c.json({watching});
   })
 
   /* -------------------------------------------------------------- sync */
@@ -1245,9 +1272,15 @@ export const boardRoutes = new Hono()
       throw err;
     });
     if (!out) return c.json(problem('lane_card_limit', `A list holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
-    // Flows (Phase 7) run after the answer and never fail the request.
+    // After the answer, never failing the request, in ONE step and in this order: the board's watchers hear about the
+    // new card(s) FIRST (one notice per add, on its first card; an unread one from the same person is not repeated),
+    // then Flows (Phase 7) run, so a flow that moves the card to another board cannot lose the notice.
     const db = c.var.db;
-    await afterResponse(c, 'flows', () => runFlows(db, out.cards.map(card => ({kind: 'card_created' as const, workspaceId, boardId: ctx.boardId, cardId: card.id, laneId: ctx.lane.id}))));
+    const first = out.cards[0];
+    await afterResponse(c, 'card created', async () => {
+      if (first) await notifyWatchers(db, {workspaceId, boardId: ctx.boardId, cardId: first.id}, userId, 'card_created');
+      await runFlows(db, out.cards.map(card => ({kind: 'card_created' as const, workspaceId, boardId: ctx.boardId, cardId: card.id, laneId: ctx.lane.id})));
+    });
     return c.json({items: out.cards.map(cardShape), rev: String(out.rev)}, 201);
   })
 
