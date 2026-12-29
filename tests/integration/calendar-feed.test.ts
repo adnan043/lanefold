@@ -1,8 +1,9 @@
 import {createHash} from 'node:crypto';
 import {afterAll, beforeAll, beforeEach, describe, expect, it} from 'vitest';
 
+import {setCacheModeForTests} from '../../src/platform/cache';
 import {app} from '../../src/server/app';
-import {FEED_MAX_EVENTS, FEED_READS_PER_MINUTE, FEED_WRITES_PER_HOUR} from '../../src/server/routes/calendar-feed';
+import {FEED_MAX_EVENTS, FEED_MISS_LIMIT, FEED_READS_PER_MINUTE, FEED_WRITES_PER_HOUR} from '../../src/server/routes/calendar-feed';
 import {Browser, configureEnv, DATABASE_URL, db, resetDatabase, signedIn, userId} from './support/harness';
 
 type J = Record<string, any>;
@@ -34,6 +35,7 @@ describe.skipIf(!DATABASE_URL)('calendar feed (integration, real Postgres)', () 
   afterAll(() => db.$disconnect());
   beforeEach(async () => {
     await resetDatabase();
+    setCacheModeForTests('memory'); // empties the in-memory Site Cache: each test starts with fresh limit counters
     ann = await signedIn(app, 'ann@example.test', undefined, '203.0.113.81');
     cat = await signedIn(app, 'cat@example.test', undefined, '203.0.113.82');
     bob = await signedIn(app, 'bob@example.test', undefined, '203.0.113.83');
@@ -96,8 +98,8 @@ describe.skipIf(!DATABASE_URL)('calendar feed (integration, real Postgres)', () 
   }
 
   /** The feed as a calendar app reads it: no cookies, no origin, its own address. */
-  async function read(path: string) {
-    const res = await new Browser(app, '198.51.100.20').request('GET', path, undefined, {origin: '', 'sec-fetch-site': ''});
+  async function read(path: string, ip = '198.51.100.20') {
+    const res = await new Browser(app, ip).request('GET', path, undefined, {origin: '', 'sec-fetch-site': ''});
     const raw = typeof res.json.text === 'string' ? (res.json.text as string) : '';
     // `body`: the content lines with folding undone (RFC 5545 §3.1); `raw`: the bytes as sent.
     return {status: res.status, raw, body: raw.replace(/\r\n /g, ''), json: res.json as J, headers: res.headers};
@@ -286,18 +288,47 @@ describe.skipIf(!DATABASE_URL)('calendar feed (integration, real Postgres)', () 
     expect((await read(evePath)).status).toBe(404);
   });
 
-  it(`reads are limited per feed (${FEED_READS_PER_MINUTE} a minute)`, async () => {
+  it(`reads are limited per feed (${FEED_READS_PER_MINUTE} a minute), whatever the address`, async () => {
     const path = await turnOn(cat);
-    const subject = sha(`rl-user|${catId}`);
-    await db.loginAttempt.createMany({
-      data: Array.from({length: FEED_READS_PER_MINUTE - 1}, () => ({kind: 'rl:icalfeed', ipHash: subject, succeeded: true, createdAt: new Date()})),
-    });
-    expect((await read(path)).status).toBe(200);
-    const limited = await read(path);
+    for (let i = 0; i < FEED_READS_PER_MINUTE; i++) expect((await read(path, `198.51.100.${i % 50}`)).status).toBe(200);
+    const limited = await read(path, '198.51.100.99');
     expect(limited.status).toBe(429);
     expect(limited.headers.get('retry-after')).toBe('60');
+    // No row per read in the database: the count lives in the Site Cache.
+    expect(await db.loginAttempt.count({where: {kind: {startsWith: 'rl:ical'}}})).toBe(0);
     // Another person's feed is not slowed by it.
-    expect((await read(await turnOn(bob))).status).toBe(200);
+    expect((await read(await turnOn(bob), '198.51.100.99')).status).toBe(200);
+  });
+
+  it(`misses are limited per address (${FEED_MISS_LIMIT} per 10 minutes), malformed and unknown tokens alike`, async () => {
+    const path = await turnOn(cat);
+    for (let i = 0; i < FEED_MISS_LIMIT; i++) {
+      const miss = i % 2 ? '/site-api/calendar/nope.ics' : `/site-api/calendar/${String(i).padStart(43, 'Z')}.ics`;
+      expect((await read(miss, '198.51.100.77')).status).toBe(404);
+    }
+    // Past the limit this address gets 429 before any lookup, even with a good link; another address still reads.
+    const blocked = await read(path, '198.51.100.77');
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get('retry-after')).toBe('600');
+    expect((await read(path, '198.51.100.78')).status).toBe(200);
+  });
+
+  it('a sign out everywhere (or any security event) ends the link: the feed is 404 and Settings shows it off', async () => {
+    const path = await turnOn(cat);
+    expect((await read(path)).status).toBe(200);
+    expect((await cat.post('/site-api/auth/logout-all')).status).toBe(200);
+    expect((await read(path)).status).toBe(404);
+    const again = new Browser(app, '203.0.113.90');
+    expect((await again.post('/site-api/auth/login', {email: 'cat@example.test', password: PASSWORD})).status).toBe(200);
+    expect((await again.get('/site-api/calendar-feed')).json).toEqual({on: false, createdAt: null, lastUsedAt: null});
+    expect((await again.get('/site-api/account/export')).json.calendarFeed.on).toBe(false);
+    // Turning it on again gives a link that works under the new session version.
+    const fresh = await turnOn(again);
+    expect((await read(fresh)).status).toBe(200);
+    expect((await read(path)).status).toBe(404);
+    // Any other bump of the account's session version (password change or reset, new email, suspension) does the same.
+    await db.user.update({where: {id: catId}, data: {sessionVersion: {increment: 1}}});
+    expect((await read(fresh)).status).toBe(404);
   });
 
   it(`turn on / reset is limited per person (${FEED_WRITES_PER_HOUR} an hour)`, async () => {
@@ -346,7 +377,7 @@ describe.skipIf(!DATABASE_URL)('calendar feed (integration, real Postgres)', () 
     const on = await demo.post('/site-api/calendar-feed');
     expect(on.status).toBe(403);
     expect(on.json.error).toBe('forbidden');
-    await db.calendarFeed.create({data: {userId: demoId, tokenHash: sha('seeded')}});
+    await db.calendarFeed.create({data: {userId: demoId, tokenHash: sha('seeded'), sessionVersion: 1}});
     expect((await demo.delete('/site-api/calendar-feed')).status).toBe(403);
     expect(await db.calendarFeed.count({where: {userId: demoId}})).toBe(1);
   });

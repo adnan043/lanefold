@@ -25,7 +25,7 @@ Trello's calendar feed: a private link a calendar app subscribes to.
 - No per-board or per-workspace feed, and no feed of cards you only watch. One feed of your own assignments.
 - No checklist item due dates.
 - No two-way sync. A calendar app can't change a card.
-- No Site Cache: the feed is per person and changes often. Calendar apps poll on their own (from minutes to a day; the
+- No Site Cache for the feed's content: it is per person and changes often (only the rate-limit counters use it). Calendar apps poll on their own (from minutes to a day; the
   feed asks for an hour with `REFRESH-INTERVAL` and `X-PUBLISHED-TTL`).
 - No plan gating.
 
@@ -37,11 +37,17 @@ Migration `20261229160000_calendar_feed` adds one table and nothing else:
 | --- | --- | --- |
 | `user_id` | int | primary key, FK `users`, `ON DELETE CASCADE` |
 | `token_hash` | varchar(64) | SHA-256 hex of the link's token; unique index |
+| `session_version` | int | the owner's `users.session_version` when the link was made (see "Ended by security events") |
 | `created_at` | timestamptz(3) | when the current link was made (reset moves it) |
 | `last_used_at` | timestamptz(3), null | when a calendar app last read it; written at most once an hour |
 
 - One row per person (the primary key). The link itself is never stored.
 - Turn off deletes the row; reset replaces the hash. Either way the old link stops at once.
+- **Ended by security events.** Every security event bumps the account's `session_version`: password reset or change,
+  new email, sign out everywhere, suspension, an inbox proven for the first time (`src/platform/auth/end-access.ts`). A
+  link made under an older version gets the same 404, `GET /calendar-feed` and the export report the feed as off, and
+  turning it on again makes a link under the new version. So a session stolen once can't keep a feed alive after the
+  owner secures the account. The platform code is not touched: the feed reads `users.session_version` in its own lookup.
 - Delete account removes it (cascade). The account export lists `calendarFeed: {on, createdAt, lastUsedAt}`, never the
   hash.
 
@@ -61,16 +67,20 @@ Migration `20261229160000_calendar_feed` adds one table and nothing else:
   Turn off has no limit: it only takes access away. Each change is audited (`calendar_feed.create`, `.reset`,
   `.revoke`).
 - The feed (`calendarFileRoutes`): `withDb` only, no viewer.
-  - A malformed, unknown, reset or turned-off token, and the link of a suspended or deleted account, all get the same
-    404 (`not_found`, "This calendar feed is not available.").
-  - 60 reads a minute per feed (`dbLimited` keyed on the feed's owner, so per token); then 429 with `Retry-After: 60`.
+  - A malformed, unknown, reset or turned-off token, a link from before the owner's latest security event, and the
+    link of a suspended or deleted account, all get the same 404 (`not_found`, "This calendar feed is not available.").
+  - Misses: 20 per address per 10 minutes (malformed and unknown tokens alike), then 429 with `Retry-After: 600`
+    before any lookup, the public board's pattern. Reads: 60 a minute per feed, whatever the address, then 429 with
+    `Retry-After: 60`. Both are Site Cache counters keyed by a 16-hex-digit hash of the address or of the token hash,
+    salted with the site secret (never the raw value). Approximate under a burst: a cost guard, as on the public board.
   - Headers: `Cache-Control: private, max-age=300` (404s `private, no-store`), `X-Robots-Tag: noindex, nofollow,
     noarchive`, `Referrer-Policy: no-referrer`, no `Set-Cookie`.
   - It is mounted in `app.ts` before `csrf`, as a separate GET-only app. On a GET, `csrf` guards nothing and only hands
     out its cookie, and the feed must set none. Every write route stays behind `csrf`.
   - The request log redacts it: `redactPath` turns the segment after `/calendar/` into `:token`.
-- Round trips per feed read: 3 (the link check by hash, the limit, ONE query for the cards), plus at most one small
-  write an hour after the answer (`last_used_at`).
+- Per feed read: one parallel pair of cache reads (the two counters), then 2 database round trips (the link check by
+  hash, ONE query for the cards). After the answer: the read counter's cache write, and at most once an hour a small
+  write (`last_used_at`). No row per read in the database.
 - The card query is one Prisma `findMany` on `card_members` (index `(user_id, workspace_id, card_id)`). It uses
   `boardReadable` (`src/server/board-access-via.ts`), the access filter the account export uses and that
   `tests/board-access-via.test.ts` checks against `boardAccess()`. The card, its list and its board must not be
@@ -93,7 +103,9 @@ your own (invite, share link, API token you issue)":
   app, call another route or act as the person.
 - **It can't widen access.** Every read applies the person's current access, so a link never shows a card its owner
   could not open in the app right now.
-- **Turned off at once**: reset replaces the hash, turn off deletes the row, a suspended or deleted account gets 404.
+- **Turned off at once**: reset replaces the hash, turn off deletes the row, a suspended or deleted account gets 404,
+  and every security event (password reset or change, new email, sign out everywhere, suspension) ends the link
+  through `session_version`.
 - What it can leak, if someone forwards the link: card titles, due dates, board and list names, card links (the links
   still need a sign-in). The Settings copy says so and says how to replace the link.
 
@@ -143,14 +155,14 @@ All plans, Free included (D6).
    can still read when it is read (the access rule on every read), excluding archived cards, lists, boards and
    workspaces. Done cards are included, marked, for 14 days after their due date.
 2. **Window and size**: due dates from 30 days ago to 365 days ahead, at most 500 events, by due date. One bounded
-   query, 3 round trips per read.
+   query; 2 database round trips per read.
 3. **Events**: one VEVENT per card, all-day without a due time, 30 minutes at the due time with one. Title, "Board ›
    List" plus the link, `URL`, a stable `UID`, stamps from the card's last change, a ✓ for done cards. Nothing private
    beyond that. Proper escaping, folding, CRLF and `text/calendar; charset=utf-8`. The builder is a pure module
    (`src/server/ical.ts`) with unit tests.
 4. **Link**: `GET /site-api/calendar/<token>.ics`, public. Every miss is the same 404. `private, max-age=300`,
-   `noindex`, no cookies. Limited per token (60 a minute) with the database-counted limiter. No Site Cache. A suspended
-   or deleted account gets 404.
+   `noindex`, no cookies. Limited per token (60 a minute). No Site Cache for the content. A suspended or deleted
+   account gets 404.
 5. **Managing it**: Settings › Notifications, off by default. Turn on shows the link once with Copy and the steps;
    Reset (confirm) makes a new one and stops the old one; Turn off (confirm) deletes it. The UI says the link can't be
    shown again. Routes are the person's own row; the writes refuse the demo admin (D11), with a test.
@@ -169,6 +181,13 @@ Decided while building (the brief was silent):
 12. Turn on and reset are limited to 10 an hour per person, and audited.
 13. The calendar's name is "Lanefold: my cards", in English. The feed has no session, so no language to choose.
 
+Changed after review:
+
+14. The link is tied to the owner's `session_version`, so every security event ends it, not only suspension.
+15. A per-address miss limit (20 per 10 minutes) before the lookup, like the public board.
+16. The per-feed read limit is a Site Cache counter keyed on the token's hash, read beside the miss counter before
+    the lookup, instead of `dbLimited` after it: one database round trip less per read, and no row per read.
+
 ## Tests
 
 - `tests/ical.test.ts` (unit): escaping; folding at 75 octets with 2-, 3- and 4-byte characters; all-day vs timed,
@@ -184,7 +203,10 @@ Decided while building (the brief was silent):
   - headers (content type, private cache, noindex, no-referrer, no `Set-Cookie`) and CRLF;
   - bad, unknown, wrong-case and one-character-off tokens: the same 404, no cookie;
   - a suspended account gets 404; account deletion removes the row;
-  - the read limit per feed, and the turn-on limit per person;
+  - sign out everywhere (the real route) ends the link: 404, Settings and the export show off, turning on again works;
+    a direct session-version bump does the same;
+  - the read limit per feed (from many addresses; no `login_attempts` rows), the miss limit per address (malformed and
+    unknown tokens; another address still reads), and the turn-on limit per person;
   - signed out: 401 on all three management routes;
   - another person can't see, reset or turn off my feed;
   - the demo admin is refused on turn on and turn off;

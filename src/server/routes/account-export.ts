@@ -365,8 +365,9 @@ export const accountExportRoutes = new Hono()
         },
       }),
       readDevices(db, me),
-      // On or off and when it was made: never the link's hash (the link itself is never stored).
-      db.calendarFeed.findUnique({where: {userId: me}, select: {createdAt: true, lastUsedAt: true}}),
+      // On or off and when it was made: never the link's hash (the link itself is never stored). A link made before the
+      // account's latest security event is ended (calendar-feed.ts): off.
+      db.calendarFeed.findUnique({where: {userId: me}, select: {createdAt: true, lastUsedAt: true, sessionVersion: true, user: {select: {sessionVersion: true}}}}),
       ...LIST_NAMES.map(name => readPage(db, me, name, null)),
     ]);
     if (!user) return c.json(problem('not_found', 'No such account.'), 404);
@@ -378,7 +379,9 @@ export const accountExportRoutes = new Hono()
       account: {...user, twoStepOn: user.totpEnabledAt !== null, totpEnabledAt: undefined},
       preferences: profile,
       devices,
-      calendarFeed: {on: calendarFeed !== null, createdAt: calendarFeed?.createdAt ?? null, lastUsedAt: calendarFeed?.lastUsedAt ?? null},
+      calendarFeed: (feed => ({on: feed !== null, createdAt: feed?.createdAt ?? null, lastUsedAt: feed?.lastUsedAt ?? null}))(
+        calendarFeed && calendarFeed.sessionVersion === calendarFeed.user.sessionVersion ? calendarFeed : null,
+      ),
     };
     LIST_NAMES.forEach((name, i) => (body[name] = pages[i]));
 

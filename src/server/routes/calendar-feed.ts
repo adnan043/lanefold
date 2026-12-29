@@ -2,6 +2,8 @@ import {Hono} from 'hono';
 import {createMiddleware} from 'hono/factory';
 
 import {audit} from '../../platform/auth';
+import {cache} from '../../platform/cache';
+import {config} from '../../platform/config';
 import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
 import {afterResponse} from '../after-response';
 import {boardReadable} from '../board-access-via';
@@ -29,6 +31,10 @@ import {sha256Hex} from './public-board';
  * Writes refuse the read-only demo admin (D11) and are limited (`dbLimited`). The feed answers what its owner may read
  * NOW: the access rule (`boardReadable`, the same filter the account export uses) is in the query on every fetch, so
  * a workspace left or a board seat lost drops those cards at once. A suspended or deleted account gets the 404.
+ *
+ * A link is tied to the owner's `session_version` when it was made: every security event bumps that (password reset
+ * or change, new email, sign out everywhere, suspension: platform/auth/end-access.ts), and a link from an older
+ * version answers the same 404 and shows as off in Settings. A session stolen once can't keep a feed alive.
  */
 
 /** `<43 base64url characters>.ics`: the token `newShareToken()` makes, then the extension calendar apps expect. */
@@ -45,6 +51,10 @@ export const FEED_DONE_DAYS = 14;
 /** Feed reads per feed per minute (calendar apps read every few hours), and turn on / reset per person per hour. */
 export const FEED_READS_PER_MINUTE = 60;
 export const FEED_WRITES_PER_HOUR = 10;
+/** Misses (malformed, unknown, ended links) per address in MISS_WINDOW_S; then 429 before any lookup. */
+export const FEED_MISS_LIMIT = 20;
+const MISS_WINDOW_S = 600;
+const READ_WINDOW_S = 60;
 /** `last_used_at` is written at most this often (a read stays a read). */
 const LAST_USED_EVERY_MS = 3600_000;
 
@@ -66,11 +76,32 @@ const stateOut = (row: {createdAt: Date; lastUsedAt: Date | null} | null) => ({
   lastUsedAt: row?.lastUsedAt?.toISOString() ?? null,
 });
 
+/** A row still counts only while it was made under the owner's current session version (an older one is ended). */
+const live = <T extends {sessionVersion: number; user: {sessionVersion: number}}>(row: T | null): T | null =>
+  row && row.sessionVersion === row.user.sessionVersion ? row : null;
+
+/**
+ * A rate-limit key segment: the value hashed with the site secret and kept to 16 hex digits (the Site Cache refuses a
+ * longer hex segment as token-like, which would switch the limit off), as the public board hashes addresses. Never the
+ * raw address or token hash.
+ */
+async function limitKey(kind: 'ip' | 'feed', value: string): Promise<string> {
+  return (await sha256Hex(`${config.jwtSecret ?? ''}|ical-${kind}|${value}`)).slice(0, 16);
+}
+
+const tooMany = (c: {header: (k: string, v: string) => void; json: (b: unknown, s: 429) => Response}, wait: number, message: string) => {
+  c.header('Retry-After', String(wait));
+  return c.json(problem('rate_limited', message), 429);
+};
+
 export const calendarFeedRoutes = new Hono()
   .use('/calendar-feed', noStore)
   .get('/calendar-feed', withViewer, requireAuth, withDb, async c => {
-    const row = await c.var.db.calendarFeed.findUnique({where: {userId: c.var.viewer.id!}, select: {createdAt: true, lastUsedAt: true}});
-    return c.json(stateOut(row));
+    const row = await c.var.db.calendarFeed.findUnique({
+      where: {userId: c.var.viewer.id!},
+      select: {createdAt: true, lastUsedAt: true, sessionVersion: true, user: {select: {sessionVersion: true}}},
+    });
+    return c.json(stateOut(live(row)));
   })
 
   .post('/calendar-feed', withViewer, requireAuth, withDb, async c => {
@@ -84,15 +115,21 @@ export const calendarFeedRoutes = new Hono()
     }
     const token = newShareToken();
     const tokenHash = await sha256Hex(token);
-    const before = await db.calendarFeed.findUnique({where: {userId}, select: {userId: true}});
-    // ONE write: a new row, or the old row with the new hash (the old link stops matching at that moment).
+    // The account's current session version (the link is tied to it), and whether a live link exists (then: a reset).
+    const me = await db.user.findUnique({
+      where: {id: userId},
+      select: {sessionVersion: true, calendarFeed: {select: {sessionVersion: true}}},
+    });
+    if (!me) return c.json(problem('not_found', 'No such account.'), 404);
+    // ONE write: a new row, or the old row with the new hash (the old link stops matching at that moment). A bump of the
+    // session version between the read and this write leaves a link that is already ended: safe, never the reverse.
     const row = await db.calendarFeed.upsert({
       where: {userId},
-      create: {userId, tokenHash},
-      update: {tokenHash, createdAt: new Date(), lastUsedAt: null},
+      create: {userId, tokenHash, sessionVersion: me.sessionVersion},
+      update: {tokenHash, sessionVersion: me.sessionVersion, createdAt: new Date(), lastUsedAt: null},
       select: {createdAt: true, lastUsedAt: true},
     });
-    const reset = before !== null;
+    const reset = me.calendarFeed !== null && me.calendarFeed.sessionVersion === me.sessionVersion;
     await audit(db, {actorUserId: userId, action: reset ? 'calendar_feed.reset' : 'calendar_feed.create', target: ['user', userId]});
     return c.json({...stateOut(row), reset, url: feedUrl(linkOrigin(c.req.url), token)}, reset ? 200 : 201);
   })
@@ -101,7 +138,7 @@ export const calendarFeedRoutes = new Hono()
     const db = c.var.db;
     const userId = c.var.viewer.id!;
     if (await isDemoViewer(c)) return refuseDemo(c);
-    // Idempotent: off stays off. No limit: turning a link off only takes access away.
+    // Idempotent: off stays off (an ended link's row goes too). No limit: turning a link off only takes access away.
     const {count} = await db.calendarFeed.deleteMany({where: {userId}});
     if (count > 0) await audit(db, {actorUserId: userId, action: 'calendar_feed.revoke', target: ['user', userId]});
     return c.json(stateOut(null));
@@ -118,24 +155,37 @@ export const calendarFileRoutes = new Hono()
     c.header('X-Robots-Tag', 'noindex, nofollow, noarchive');
     c.header('Referrer-Policy', 'no-referrer');
     const db = c.var.db;
-    const token = FEED_FILE.exec(c.req.param('file'))?.[1];
-    if (!token) return c.json(NOT_FOUND, 404);
 
-    // Query 1: the link check, by the hash on its unique index; the owner must still be an active account.
-    const feed = await db.calendarFeed.findFirst({
-      where: {tokenHash: await sha256Hex(token), user: {status: 'active'}},
-      select: {userId: true, lastUsedAt: true},
-    });
-    if (!feed) return c.json(NOT_FOUND, 404);
+    // The address's misses and the feed's reads so far, both from the Site Cache, in parallel and BEFORE any query
+    // (approximate under a burst, like the public board's limits: a cost guard, not a security boundary).
+    const match = FEED_FILE.exec(c.req.param('file'));
+    const tokenHash = match ? await sha256Hex(match[1]!) : null;
+    const [ip, feedKey] = await Promise.all([limitKey('ip', c.req.header('cf-connecting-ip') ?? 'local'), tokenHash ? limitKey('feed', tokenHash) : null]);
+    const missKey = `icalmiss:${ip}`;
+    const readKey = feedKey ? `icalread:${feedKey}` : null;
+    const [misses, reads] = await Promise.all([cache.get<number>(missKey), readKey ? cache.get<number>(readKey) : null]);
+    if ((misses ?? 0) >= FEED_MISS_LIMIT) return tooMany(c, MISS_WINDOW_S, 'Too many requests. Try again later.');
+    if ((reads ?? 0) >= FEED_READS_PER_MINUTE) return tooMany(c, READ_WINDOW_S, 'This calendar feed was read too often. Try again in a minute.');
+    const miss = async () => {
+      await cache.set(missKey, (misses ?? 0) + 1, MISS_WINDOW_S);
+      return c.json(NOT_FOUND, 404);
+    };
+    if (!tokenHash || !readKey) return miss();
+
+    // Query 1: the link check, by the hash on its unique index; the owner must still be an active account, and the link
+    // must have been made under their current session version (any security event since ends it).
+    const feed = live(
+      await db.calendarFeed.findFirst({
+        where: {tokenHash, user: {status: 'active'}},
+        select: {userId: true, lastUsedAt: true, sessionVersion: true, user: {select: {sessionVersion: true}}},
+      }),
+    );
+    if (!feed) return miss();
     const userId = feed.userId;
+    // The read is counted after the answer (one feed per person, so per token; the window starts at the first read).
+    await afterResponse(c, 'calendar feed reads', () => cache.set(readKey, (reads ?? 0) + 1, READ_WINDOW_S));
 
-    // Query 2: the feed's own limit (one feed per person, so per token).
-    if (await dbLimited(db, userId, 'icalfeed', FEED_READS_PER_MINUTE, 60)) {
-      c.header('Retry-After', '60');
-      return c.json(problem('rate_limited', 'This calendar feed was read too often. Try again in a minute.'), 429);
-    }
-
-    // Query 3, ONE statement: my assignments with a due date in the window, on boards I may read now (boardReadable:
+    // Query 2, ONE statement: my assignments with a due date in the window, on boards I may read now (boardReadable:
     // workspace member or board seat, never another person's Inbox, private boards by seat or as owner/admin, archived
     // workspace out), the card, its list and its board not archived; a done card until FEED_DONE_DAYS after its due
     // day. Index: card_members(user_id, workspace_id, card_id), then the card by its key.

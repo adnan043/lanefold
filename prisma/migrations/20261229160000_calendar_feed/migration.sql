@@ -6,6 +6,7 @@ BEGIN;
 CREATE TABLE "calendar_feeds" (
     "user_id" INTEGER NOT NULL,
     "token_hash" VARCHAR(64) NOT NULL,
+    "session_version" INTEGER NOT NULL,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "last_used_at" TIMESTAMPTZ(3),
 
