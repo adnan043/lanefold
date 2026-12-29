@@ -119,7 +119,7 @@ function FlowLocked({workspaceId}: {workspaceId: number}) {
   );
 }
 
-/** The cumulative flow diagram: stacked bands (Done at the bottom, the first list on top), a legend and the numbers as a table. */
+/** The cumulative flow diagram: stacked bands (Completed at the bottom, the first list on top), a legend and the numbers as a table. */
 function CumulativeFlow({data}: {data: FlowMetrics}) {
   const t = useT();
   const {formatDate} = useI18n();
@@ -133,7 +133,7 @@ function CumulativeFlow({data}: {data: FlowMetrics}) {
   const stacked = stackFlow([{key: 'done', counts: data.cfd.done}, ...[...lanes].reverse().map(l => ({key: String(l.id), counts: l.counts}))]);
   const paths = areaPaths(stacked, W, H);
   const byKey = new Map(lanes.map(l => [String(l.id), l]));
-  const summary = [...lanes.map(l => `${l.name} ${l.counts[last] ?? 0}`), `${t('views.db.done')} ${data.cfd.done[last] ?? 0}`].join(', ');
+  const summary = [...lanes.map(l => `${l.name} ${l.counts[last] ?? 0}`), `${t('views.fm.completed')} ${data.cfd.done[last] ?? 0}`].join(', ');
 
   return (
     <div className="lf-cfd">
@@ -172,7 +172,7 @@ function CumulativeFlow({data}: {data: FlowMetrics}) {
         ))}
         <li>
           <span className="lf-cfd-swatch lf-cfd-done" aria-hidden="true" />
-          <span className="lf-cfd-name">{t('views.db.done')}</span>
+          <span className="lf-cfd-name">{t('views.fm.completed')}</span>
           <span className="lf-cfd-n">{data.cfd.done[last] ?? 0}</span>
         </li>
       </ul>
@@ -186,7 +186,7 @@ function CumulativeFlow({data}: {data: FlowMetrics}) {
                 {lanes.map(l => (
                   <th key={l.id} scope="col" className="lf-ppl-n" dir="auto">{l.name}</th>
                 ))}
-                <th scope="col" className="lf-ppl-n">{t('views.db.done')}</th>
+                <th scope="col" className="lf-ppl-n">{t('views.fm.completed')}</th>
               </tr>
             </thead>
             <tbody>
