@@ -1,6 +1,8 @@
 /* The Flow section of the Dashboard view (docs/product/features/flow-metrics.md). Tokens only; logical properties only
    (RTL); a list's own colour arrives as --series through the CSSOM (the CSP blocks style="" attributes). */
-.lf-fm { gap: 1rem; }
+/* Positioned, so screen-reader-only text inside (the histograms' tables) is placed within the Dashboard's scroller, not
+   against the app body, where it stretched the page below the view. */
+.lf-fm { position: relative; gap: 1rem; }
 .lf-fm-head { flex-wrap: wrap; }
 .lf-fm-subhead { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
 .lf-fm-h4 { margin: 0; font-size: var(--vt-body); font-weight: 600; }
