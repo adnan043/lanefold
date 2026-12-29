@@ -34,7 +34,8 @@ import {body, cardCtx, errAt, noStore, refused, send} from './card-detail';
  * Writes: one transaction; links write an activity row on both cards and bump both boards' revs (in id order, after
  * the named lock that keeps the per-card cap honest), so open panels re-read; mirrors bump the mirror board's rev, so
  * open copies of it get the change through the existing changes sync, and write an activity row on the source card.
- * Activity `meta` holds ids only: a reader of one card never learns the other's title from it.
+ * Activity `meta` holds the link's or mirror's own id only (`/cards/:id/activity` returns it as is): a reader of one card
+ * never learns the other card or the other board from it.
  */
 
 const LINK_KIND_SET = new Set<string>(LINK_KINDS);
@@ -90,11 +91,15 @@ async function bumpBoards(tx: Tx, boardIds: number[], workspaceId: number): Prom
   return revs;
 }
 
-/** Stamp the linked cards with their boards' new revs: open panels and boards see the change through the delta. */
-async function stampCards(tx: Tx, cards: {id: number; boardId: number}[], revs: Map<number, bigint>, workspaceId: number) {
-  for (const card of cards) {
-    await tx.card.updateMany({where: {id: card.id, boardId: card.boardId, workspaceId}, data: {updatedRev: revs.get(card.boardId)!}});
-  }
+/**
+ * Stamp both linked cards with their boards' new revs, in ONE statement: open panels and boards see the change through
+ * the delta. A card that moved boards meanwhile keeps its stamp (its own move stamped it).
+ */
+async function stampCards(tx: Tx, cards: [{id: number; boardId: number}, {id: number; boardId: number}], revs: Map<number, bigint>, workspaceId: number) {
+  const [a, b] = cards;
+  await tx.$executeRaw`
+    UPDATE cards SET updated_rev = CASE WHEN id = ${a.id}::int THEN ${revs.get(a.boardId)!}::bigint ELSE ${revs.get(b.boardId)!}::bigint END
+    WHERE workspace_id = ${workspaceId}::int AND ((id = ${a.id}::int AND board_id = ${a.boardId}::int) OR (id = ${b.id}::int AND board_id = ${b.boardId}::int))`;
 }
 
 /** The mirror and the access to its board, or the refusal (404 for a mirror of a board the viewer can't see). */
@@ -142,8 +147,8 @@ export const cardLinkRoutes = new Hono()
       const [lo, hi] = [Math.min(ctx.cardId, other.cardId), Math.max(ctx.cardId, other.cardId)];
       await lockNamed(tx, [`card-links:${lo}`, `card-links:${hi}`]);
       const [count] = await tx.$queryRaw<{a: bigint; b: bigint}[]>`
-        SELECT (SELECT count(*) FROM card_links WHERE workspace_id = ${workspaceId} AND (card_id = ${lo} OR linked_card_id = ${lo})) AS a,
-               (SELECT count(*) FROM card_links WHERE workspace_id = ${workspaceId} AND (card_id = ${hi} OR linked_card_id = ${hi})) AS b`;
+        SELECT (SELECT count(*) FROM (SELECT 1 FROM card_links WHERE workspace_id = ${workspaceId} AND (card_id = ${lo} OR linked_card_id = ${lo}) LIMIT ${LINKS_PER_CARD}) x) AS a,
+               (SELECT count(*) FROM (SELECT 1 FROM card_links WHERE workspace_id = ${workspaceId} AND (card_id = ${hi} OR linked_card_id = ${hi}) LIMIT ${LINKS_PER_CARD}) y) AS b`;
       if (Number(count!.a) >= LINKS_PER_CARD || Number(count!.b) >= LINKS_PER_CARD) {
         throw new Refuse(409, 'link_limit', `A card can have at most ${LINKS_PER_CARD} links.`);
       }
@@ -158,15 +163,15 @@ export const cardLinkRoutes = new Hono()
         RETURNING id`;
       const id = inserted[0]?.id;
       if (id === undefined) {
-        const gone = await tx.card.count({where: {id: ctx.cardId, workspaceId, archivedAt: null}});
-        if (!gone) throw new Refuse(404, 'not_found', 'No such card.');
+        const open = await tx.card.findFirst({where: {id: ctx.cardId, workspaceId, archivedAt: null}, select: {id: true}});
+        if (!open) throw new Refuse(404, 'not_found', 'No such card.');
         throw new Refuse(409, 'already_linked', 'These cards are already linked.');
       }
       const meta = {linkId: id, kind: row.kind};
       await tx.activity.createMany({
         data: [
-          {workspaceId, boardId: ctx.boardId, cardId: ctx.cardId, actorId: userId, kind: 'card.link_added', meta: {...meta, otherCardId: other.cardId}},
-          {workspaceId, boardId: other.boardId, cardId: other.cardId, actorId: userId, kind: 'card.link_added', meta: {...meta, otherCardId: ctx.cardId}},
+          {workspaceId, boardId: ctx.boardId, cardId: ctx.cardId, actorId: userId, kind: 'card.link_added', meta},
+          {workspaceId, boardId: other.boardId, cardId: other.cardId, actorId: userId, kind: 'card.link_added', meta},
         ],
       });
       const revs = await bumpBoards(tx, [ctx.boardId, other.boardId], workspaceId);
@@ -200,8 +205,8 @@ export const cardLinkRoutes = new Hono()
       const meta = {linkId, kind: gone.kind};
       await tx.activity.createMany({
         data: [
-          {workspaceId, boardId: ctx.boardId, cardId: ctx.cardId, actorId: userId, kind: 'card.link_removed', meta: {...meta, otherCardId: gone.other_id}},
-          {workspaceId, boardId: gone.other_board, cardId: gone.other_id, actorId: userId, kind: 'card.link_removed', meta: {...meta, otherCardId: ctx.cardId}},
+          {workspaceId, boardId: ctx.boardId, cardId: ctx.cardId, actorId: userId, kind: 'card.link_removed', meta},
+          {workspaceId, boardId: gone.other_board, cardId: gone.other_id, actorId: userId, kind: 'card.link_removed', meta},
         ],
       });
       const revs = await bumpBoards(tx, [ctx.boardId, gone.other_board], workspaceId);
@@ -233,14 +238,14 @@ export const cardLinkRoutes = new Hono()
     const out = await attempt(db, async tx => {
       // The target board's lock FIRST: mirrors on one board are added one at a time, so the cap and the end key hold.
       const rev = await bumpRev(tx, target.boardId, workspaceId);
-      const [state] = await tx.$queryRaw<{lane_ok: boolean; on_board: bigint; of_card: bigint; mine: boolean; last: string | null}[]>`
-        SELECT EXISTS (SELECT 1 FROM lanes WHERE id = ${laneId}::int AND board_id = ${target.boardId}::int AND workspace_id = ${workspaceId}::int AND archived_at IS NULL) AS lane_ok,
-               (SELECT count(*) FROM card_mirrors WHERE board_id = ${target.boardId}::int) AS on_board,
-               (SELECT count(*) FROM card_mirrors WHERE card_id = ${ctx.cardId}::int) AS of_card,
+      const [state] = await tx.$queryRaw<{lane_name: string | null; on_board: bigint; of_card: bigint; mine: boolean; last: string | null}[]>`
+        SELECT (SELECT name FROM lanes WHERE id = ${laneId}::int AND board_id = ${target.boardId}::int AND workspace_id = ${workspaceId}::int AND archived_at IS NULL) AS lane_name,
+               (SELECT count(*) FROM (SELECT 1 FROM card_mirrors WHERE board_id = ${target.boardId}::int LIMIT ${MIRRORS_PER_BOARD}) x) AS on_board,
+               (SELECT count(*) FROM (SELECT 1 FROM card_mirrors WHERE card_id = ${ctx.cardId}::int LIMIT ${MIRRORS_PER_CARD}) y) AS of_card,
                EXISTS (SELECT 1 FROM card_mirrors WHERE card_id = ${ctx.cardId}::int AND board_id = ${target.boardId}::int) AS mine,
                (SELECT position FROM card_mirrors WHERE board_id = ${target.boardId}::int AND lane_id = ${laneId}::int
                 ORDER BY position COLLATE "C" DESC, id DESC LIMIT 1) AS last`;
-      if (!state!.lane_ok) throw new Refuse(422, 'required', 'Choose an open list of that board.', 'laneId');
+      if (state!.lane_name === null) throw new Refuse(422, 'required', 'Choose an open list of that board.', 'laneId');
       if (state!.mine) throw new Refuse(409, 'already_mirrored', 'This card is already mirrored on that board.');
       if (Number(state!.on_board) >= MIRRORS_PER_BOARD) throw new Refuse(409, 'mirror_limit', `A board can show at most ${MIRRORS_PER_BOARD} mirrors.`);
       if (Number(state!.of_card) >= MIRRORS_PER_CARD) throw new Refuse(409, 'mirror_limit', `A card can be mirrored on at most ${MIRRORS_PER_CARD} boards.`);
@@ -254,14 +259,14 @@ export const cardLinkRoutes = new Hono()
       const id = made[0]?.id;
       if (id === undefined) throw new Refuse(404, 'not_found', 'No such card.');
       await tx.activity.create({
-        data: {workspaceId, boardId: ctx.boardId, cardId: ctx.cardId, actorId: userId, kind: 'card.mirror_added', meta: {mirrorId: id, boardId: target.boardId}},
+        data: {workspaceId, boardId: ctx.boardId, cardId: ctx.cardId, actorId: userId, kind: 'card.mirror_added', meta: {mirrorId: id}},
         select: {id: true},
       });
-      return {id, rev: String(rev)};
+      return {id, rev: String(rev), laneName: state!.lane_name};
     });
     if (out instanceof Refuse) return answer(c, out);
-    const mirrors = await mirroredOn(db, workspaceId, ctx.cardId, userId);
-    return c.json({mirror: mirrors.find(m => m.id === out.id) ?? {id: out.id, boardId: target.boardId, boardName: target.access.name, laneName: ''}, rev: out.rev}, 201);
+    // The person can write the target board, so they may see its name and the list's (no read again).
+    return c.json({mirror: {id: out.id, boardId: target.boardId, boardName: target.access.name, laneName: out.laneName}, rev: out.rev}, 201);
   })
 
   .delete('/mirrors/:id', withViewer, requireAuth, withDb, noStore, async c => {
@@ -278,7 +283,7 @@ export const cardLinkRoutes = new Hono()
       // On the source card's history (its board's own id; the mirror's board by id only).
       await tx.$executeRaw`
         INSERT INTO activity (workspace_id, board_id, card_id, actor_id, kind, meta)
-        SELECT c.workspace_id, c.board_id, c.id, ${userId}::int, 'card.mirror_removed', ${JSON.stringify({mirrorId: mirror.id, boardId: mirror.boardId})}::jsonb
+        SELECT c.workspace_id, c.board_id, c.id, ${userId}::int, 'card.mirror_removed', ${JSON.stringify({mirrorId: mirror.id})}::jsonb
         FROM cards c WHERE c.id = ${mirror.cardId}::int AND c.workspace_id = ${mirror.workspaceId}::int`;
       return {rev: String(rev)};
     });

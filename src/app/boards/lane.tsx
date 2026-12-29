@@ -12,7 +12,7 @@ import {isTemp} from './actions';
 import {CardFace, coverAttrs, SortableCard} from './card';
 import {CardComposer} from './composers';
 import {LaneMenu, type LaneMenuApi} from './lane-menu';
-import {LaneMirrors} from './mirrors';
+import {LaneMirrors, useHasMirrors} from './mirrors';
 import {CardSkeletons} from './polish';
 
 export type LaneHandlers = {
@@ -166,6 +166,7 @@ export const LaneColumn = memo(function LaneColumn({
   const visibleCards = useMemo(() => (match ? lane.cards.filter(match) : lane.cards), [lane.cards, match]);
   // A new `items` array makes dnd-kit publish a new context value, which re-renders every card of the lane.
   const cardIds = useMemo(() => visibleCards.map(c => `card-${c.id}`), [visibleCards]);
+  const hasMirrors = useHasMirrors(lane.id);
   const held = drag?.cardId ?? null;
   const emptyForDrag = held !== null && lane.cards.every(c => c.id === held);
   // A pending lane (negative id) has no server row yet: nothing can be dropped on it.
@@ -309,7 +310,7 @@ export const LaneColumn = memo(function LaneColumn({
           {/* Other boards' cards mirrored into this list, under its own cards (docs/product/features/card-links.md). */}
           {lane.loaded && <LaneMirrors laneId={lane.id} match={match} />}
           {emptyForDrag && lane.loaded && <p className="lf-drop-hint">{t('lane.dropHere')}</p>}
-          {!emptyForDrag && lane.cards.length === 0 && lane.loaded && <p className="lf-empty">{t('lane.empty')}</p>}
+          {!emptyForDrag && lane.cards.length === 0 && lane.loaded && !hasMirrors && <p className="lf-empty">{t('lane.empty')}</p>}
           {!lane.loaded && !loadFailed && <CardSkeletons label={t('common.loading')} />}
           {!lane.loaded && loadFailed && (
             <div role="alert">

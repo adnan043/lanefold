@@ -72,6 +72,11 @@ export function MirrorsHost({boardId, data, children}: {boardId: number; data: B
   return <MirrorsContext.Provider value={value}>{children}</MirrorsContext.Provider>;
 }
 
+/** True when the list shows mirrors (its "empty" line then stays hidden). */
+export function useHasMirrors(laneId: number): boolean {
+  return (useContext(MirrorsContext)?.byLane.get(laneId)?.length ?? 0) > 0;
+}
+
 /** The mirrors of one list (under the board filter: only those whose card matches). Nothing when it has none. */
 export function LaneMirrors({laneId, match}: {laneId: number; match?: ((card: CardT) => boolean) | null}) {
   const t = useT();

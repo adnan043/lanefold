@@ -235,7 +235,7 @@ export function BoardScreen() {
             body: t('laneMenu.archiveCardsBody'),
             confirmLabel: t('laneMenu.archiveCards'),
             action: async () => {
-              await leaveAll(document.querySelector(`.lf-lane[data-lane-id="${lane.id}"]`), '.lf-card');
+              await leaveAll(document.querySelector(`.lf-lane[data-lane-id="${lane.id}"]`), '.lf-card[data-card-id]');
               const count = await actions.archiveLaneCards(lane.id);
               toast.success(t('laneMenu.cardsArchived', {count}));
             },
