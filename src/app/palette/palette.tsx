@@ -7,6 +7,7 @@ import {useToast} from '../../portal/ui';
 import {CommandPalette, type CommandItem} from '../../portal/ui/command';
 import {ApiError, call} from '../api';
 import {useWorkspace} from '../workspace';
+import {isBlankQuery, parseSearchQuery} from '../../lib/search-query';
 import {searchQuery} from './queries';
 
 const MIN_QUERY = 2;
@@ -39,11 +40,15 @@ export function AppPalette({open, setOpen}: {open: boolean; setOpen: (open: bool
   const canCreate = current !== null && current.role !== 'viewer' && current.role !== 'guest';
 
   const searching = typed.trim().length >= MIN_QUERY;
+  // Operators are welcome here too (`label:bug due:week`); a query the grammar refuses is not sent, its problem is shown.
+  const parsedRested = useMemo(() => parseSearchQuery(rested), [rested]);
+  const parsedTyped = useMemo(() => parseSearchQuery(typed), [typed]);
+  const refused = parsedRested.problem !== null;
   // After a 429 stop searching for a while (the server asks for 30 s; the client error does not carry the header).
   const [cooling, setCooling] = useState(false);
   const results = useQuery({
     ...searchQuery(workspaceId, rested),
-    enabled: open && !cooling && workspaceId > 0 && rested.length >= MIN_QUERY,
+    enabled: open && !cooling && !refused && workspaceId > 0 && rested.length >= MIN_QUERY,
     placeholderData: keepPreviousData,
   });
   const limited = results.error instanceof ApiError && results.error.status === 429;
@@ -102,6 +107,18 @@ export function AppPalette({open, setOpen}: {open: boolean; setOpen: (open: bool
         onSelect: () => void navigate({to: '/b/$boardId/c/$cardId', params: {boardId: String(card.boardId), cardId: String(card.id)}}),
       });
     }
+    // The full search screen, with this query (Load more, order, operators as chips).
+    if (searching && !parsedTyped.problem && !isBlankQuery(parsedTyped)) {
+      const q = parsedTyped.text;
+      list.push({
+        id: 'search-all',
+        label: t('palette.seeAll', {q}),
+        icon: 'search',
+        group: t('palette.groupCards'),
+        always: true,
+        onSelect: () => void navigate({to: '/search', search: {q}}),
+      });
+    }
     for (const person of found?.people ?? []) {
       list.push({
         id: `person-${person.id}`,
@@ -118,11 +135,17 @@ export function AppPalette({open, setOpen}: {open: boolean; setOpen: (open: bool
       if (name) list.push({id: 'create-board', label: t('palette.createBoard', {name}), icon: 'plus', group: actions, always: true, fallback: true, onSelect: () => create.mutate(name)});
     }
     return list;
-  }, [t, has, navigate, canCreate, typed, searching, results.data, create]);
+  }, [t, has, navigate, canCreate, typed, parsedTyped, searching, results.data, create]);
 
-  const waiting = searching && !cooling && (typed.trim() !== rested || results.isFetching);
-  const pending = searching && !cooling && !results.isError && (typed.trim() !== rested || results.isFetching || results.isPlaceholderData);
-  const emptyText = waiting ? t('palette.searching') : results.isError || cooling ? t('palette.error') : t('shell.paletteEmpty');
+  const waiting = searching && !cooling && !refused && (typed.trim() !== rested || results.isFetching);
+  const pending = searching && !cooling && !refused && !results.isError && (typed.trim() !== rested || results.isFetching || results.isPlaceholderData);
+  const emptyText = refused
+    ? t('palette.queryProblem')
+    : waiting
+      ? t('palette.searching')
+      : results.isError || cooling
+        ? t('palette.error')
+        : t('shell.paletteEmpty');
 
   return (
     <CommandPalette
