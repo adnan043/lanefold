@@ -1,24 +1,28 @@
 import {type RefObject, useEffect, useRef, useState} from 'react';
 
 import {useI18n, useT} from '../../i18n';
-import {Button, Checkbox, Field, Icon, type IconName, IconButton, Select, useConfirm} from '../../portal/ui';
+import {Avatar, Button, Checkbox, Field, Icon, type IconName, IconButton, Select, useConfirm} from '../../portal/ui';
 import {Chip} from '../../portal/ui/chips';
 import {COLOR_PRESETS} from '../../portal/ui/contrast';
 import {DatePicker, Popover} from '../../portal/ui/popover';
 import {CARD_ESTIMATE} from '../../lib/rules';
+import {FIELD_VALUE_LIMITS, type FieldPersonValue, parseFieldUrl, shortUrl} from '../../lib/field-values';
 import {useAction} from './parts';
-import type {CardActions, DetailT, FieldT, FieldType} from './use-card';
+import {PeoplePopover} from './pickers';
+import type {CardActions, DetailT, FieldT, FieldType, FieldValueT} from './use-card';
 
-const TYPES: FieldType[] = ['dropdown', 'text', 'number', 'date', 'checkbox'];
+const TYPES: FieldType[] = ['dropdown', 'text', 'number', 'date', 'checkbox', 'multi', 'url', 'person'];
+/** The types whose values are picked from the field's own options. */
+const hasOptions = (type: FieldType | '') => type === 'dropdown' || type === 'multi';
 /** The server's limits (src/server/field-shapes.ts FIELD_LIMITS). */
 const FIELD_MAX = 20;
 const OPTION_MAX = 30;
 const PRIORITIES = ['none', 'low', 'medium', 'high', 'urgent'] as const;
 /** Trello puts the field's kind in front of its name. */
-const TYPE_ICON: Record<FieldType, IconName> = {dropdown: 'select-box', text: 'type', number: 'hash', date: 'calendar', checkbox: 'check-square'};
+const TYPE_ICON: Record<FieldType, IconName> = {dropdown: 'select-box', text: 'type', number: 'hash', date: 'calendar', checkbox: 'check-square', multi: 'tag', url: 'link', person: 'user'};
 
-/** A field's name with its kind's icon; a `<label>` when it names one control. */
-function FieldName({htmlFor, icon, children}: {htmlFor?: string; icon: IconName; children: string}) {
+/** A field's name with its kind's icon; a `<label>` when it names one control (else a span its controls point to by `id`). */
+function FieldName({htmlFor, id, icon, children}: {htmlFor?: string; id?: string; icon: IconName; children: string}) {
   const body = (
     <>
       <Icon name={icon} size={14} />
@@ -30,7 +34,9 @@ function FieldName({htmlFor, icon, children}: {htmlFor?: string; icon: IconName;
       {body}
     </label>
   ) : (
-    <span className="cd-field-name cd-label-text">{body}</span>
+    <span id={id} className="cd-field-name cd-label-text">
+      {body}
+    </span>
   );
 }
 
@@ -107,7 +113,20 @@ function BuiltInFields({detail, actions}: {detail: DetailT; actions: CardActions
   );
 }
 const typeLabel = (t: ReturnType<typeof useT>, type: FieldType) =>
-  t(({dropdown: 'cd.fieldTypeDropdown', text: 'cd.fieldTypeText', number: 'cd.fieldTypeNumber', date: 'cd.fieldTypeDate', checkbox: 'cd.fieldTypeCheckbox'} as const)[type]);
+  t(
+    (
+      {
+        dropdown: 'cd.fieldTypeDropdown',
+        text: 'cd.fieldTypeText',
+        number: 'cd.fieldTypeNumber',
+        date: 'cd.fieldTypeDate',
+        checkbox: 'cd.fieldTypeCheckbox',
+        multi: 'cd.fieldTypeMulti',
+        url: 'cd.fieldTypeUrl',
+        person: 'cd.fieldTypePerson',
+      } as const
+    )[type]
+  );
 
 /** A text or number box that saves on Enter or blur when the value changed. */
 function TextValue({field, stored, canWrite, actions}: {field: FieldT; stored: string; canWrite: boolean; actions: CardActions}) {
@@ -168,6 +187,221 @@ function TextValue({field, stored, canWrite, actions}: {field: FieldT; stored: s
   );
 }
 
+/** A multi-select: the chosen options as chips; the popover ticks options on and off (each change saves the whole set). */
+function MultiValue({field, stored, canWrite, pending, onSet}: {field: FieldT; stored: FieldValueT | undefined; canWrite: boolean; pending: boolean; onSet: (value: number[] | null) => void}) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLButtonElement>(null);
+  const ids = Array.isArray(stored) ? stored : [];
+  const chosen = field.options.filter(o => ids.includes(o.id));
+  const full = ids.length >= FIELD_VALUE_LIMITS.multiPerCard;
+  const chips =
+    chosen.length > 0 ? (
+      <span className="cd-chips">
+        {chosen.map(o => (
+          <Chip key={o.id} color={o.colorHex} size="sm">
+            {o.name}
+          </Chip>
+        ))}
+      </span>
+    ) : null;
+  if (!canWrite) return chips ?? <span className="cd-none">{t('cd.fieldSelect')}</span>;
+  const toggle = (id: number, on: boolean) => {
+    const next = on ? field.options.filter(o => o.id === id || ids.includes(o.id)).map(o => o.id) : ids.filter(x => x !== id);
+    onSet(next.length ? next : null);
+  };
+  return (
+    <>
+      <button
+        ref={anchor}
+        id={`cd-field-${field.id}`}
+        type="button"
+        className="input cd-field-pick"
+        aria-labelledby={`cd-field-${field.id}-name cd-field-${field.id}`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-busy={pending || undefined}
+        onClick={() => setOpen(v => !v)}>
+        {chips ?? <span className="cd-field-placeholder">{t('cd.fieldSelect')}</span>}
+      </button>
+      {open && (
+        <Popover open onClose={() => setOpen(false)} anchor={anchor} label={field.name} className="cd-pop">
+          {field.options.length === 0 ? (
+            <p className="cd-none">{t('cd.fieldMultiEmpty')}</p>
+          ) : (
+            <ul className="cd-field-checks" aria-busy={pending || undefined}>
+              {field.options.map(o => {
+                const on = ids.includes(o.id);
+                return (
+                  <li key={o.id}>
+                    <Checkbox
+                      label={
+                        <Chip color={o.colorHex} size="sm">
+                          {o.name}
+                        </Chip>
+                      }
+                      checked={on}
+                      disabled={pending || (!on && full)}
+                      onChange={next => toggle(o.id, next)}
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {full && <p className="cd-pop-note">{t('cd.fieldMultiLimit', {max: String(FIELD_VALUE_LIMITS.multiPerCard)})}</p>}
+        </Popover>
+      )}
+    </>
+  );
+}
+
+const asPerson = (v: FieldValueT | undefined): FieldPersonValue | null => (v !== undefined && typeof v === 'object' && !Array.isArray(v) ? v : null);
+
+/** A person: picked from the people who can see the board (names only); someone who lost access reads "Former member". */
+function PersonValue({
+  field,
+  stored,
+  cardId,
+  canWrite,
+  pending,
+  onSet,
+}: {
+  field: FieldT;
+  stored: FieldValueT | undefined;
+  cardId: number;
+  canWrite: boolean;
+  pending: boolean;
+  onSet: (value: FieldPersonValue | null) => void;
+}) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLButtonElement>(null);
+  const person = asPerson(stored);
+  const shown = person ? (
+    person.former ? (
+      <span className="cd-field-person cd-field-former">
+        <Icon name="user" size={16} />
+        <span>{t('cd.fieldFormerMember')}</span>
+      </span>
+    ) : (
+      <span className="cd-field-person">
+        <Avatar name={person.name} size="xs" />
+        <span dir="auto">{person.name}</span>
+      </span>
+    )
+  ) : null;
+  if (!canWrite) return shown ?? <span className="cd-none">{t('cd.fieldPickPerson')}</span>;
+  const label = person ? (person.former ? t('cd.fieldFormerMember') : person.name) : '';
+  return (
+    <span className="cd-field-row">
+      <button
+        ref={anchor}
+        id={`cd-field-${field.id}`}
+        type="button"
+        className="input cd-field-pick"
+        aria-labelledby={`cd-field-${field.id}-name cd-field-${field.id}`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-busy={pending || undefined}
+        disabled={pending}
+        onClick={() => setOpen(v => !v)}>
+        {shown ?? <span className="cd-field-placeholder">{t('cd.fieldPickPerson')}</span>}
+      </button>
+      {person && <IconButton icon="x" size="sm" label={t('cd.fieldClear', {name: label})} disabled={pending} onClick={() => onSet(null)} />}
+      <PeoplePopover
+        cardId={cardId}
+        open={open}
+        onClose={() => setOpen(false)}
+        anchor={anchor}
+        label={field.name}
+        isOn={id => !!person && !person.former && person.id === id}
+        disabled={pending}
+        onPick={p => {
+          setOpen(false);
+          onSet(person && person.id === p.id ? null : {id: p.id, name: p.name, former: false});
+        }}
+      />
+    </span>
+  );
+}
+
+/** A link: shown shortened (host and path), opens in a new tab; Edit (or an empty field) gives the box, saved on Enter or blur. */
+function UrlValue({field, stored, canWrite, actions}: {field: FieldT; stored: string; canWrite: boolean; actions: CardActions}) {
+  const t = useT();
+  const {run} = useAction();
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(stored);
+  const [error, setError] = useState('');
+  const box = useRef<HTMLInputElement>(null);
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!focused.current) setValue(stored);
+  }, [stored]);
+  useEffect(() => {
+    if (editing) box.current?.focus();
+  }, [editing]);
+  // Only an http(s) link is ever made clickable, even if something else reached the page.
+  const href = stored ? parseFieldUrl(stored) : null;
+  if (href && !editing) {
+    return (
+      <span className="cd-field-row">
+        <a className="cd-field-link" href={href} target="_blank" rel="noopener noreferrer" title={href} dir="ltr" aria-describedby={`cd-field-${field.id}-name`}>
+          <span>{shortUrl(href)}</span>
+          <span className="sr-only"> {t('cd.fieldNewTab')}</span>
+        </a>
+        {canWrite && <IconButton icon="pencil" size="sm" label={t('cd.fieldUrlEdit')} onClick={() => setEditing(true)} />}
+      </span>
+    );
+  }
+  const save = async () => {
+    const raw = value.trim();
+    if (raw === stored) return setEditing(false), setError('');
+    const next = raw === '' ? null : parseFieldUrl(raw);
+    if (raw !== '' && !next) return setError(t('cd.fieldUrlInvalid'));
+    setError('');
+    if (await run(`field-${field.id}`, () => actions.setFieldValue(field.id, next))) setEditing(false);
+    else setValue(stored);
+  };
+  const errorId = `cd-field-${field.id}-error`;
+  return (
+    <>
+      <input
+        ref={box}
+        id={`cd-field-${field.id}`}
+        type="url"
+        dir="ltr"
+        value={value}
+        readOnly={!canWrite}
+        maxLength={FIELD_VALUE_LIMITS.urlMax}
+        placeholder={t('cd.fieldAddUrl')}
+        inputMode="url"
+        autoComplete="off"
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
+        onChange={event => {
+          setValue(event.target.value);
+          if (error) setError('');
+        }}
+        onFocus={() => {
+          focused.current = true;
+        }}
+        onBlur={() => {
+          focused.current = false;
+          if (canWrite) void save();
+        }}
+        aria-labelledby={`cd-field-${field.id}-name`}
+        onKeyDown={event => event.key === 'Enter' && (event.preventDefault(), event.currentTarget.blur())}
+      />
+      {error && (
+        <p id={errorId} className="field-error" role="alert">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
 function FieldControl({field, detail, actions}: {field: FieldT; detail: DetailT; actions: CardActions}) {
   const t = useT();
   const {locale, firstDayOfWeek} = useI18n();
@@ -175,7 +409,7 @@ function FieldControl({field, detail, actions}: {field: FieldT; detail: DetailT;
   const {canWrite} = detail;
   const stored = detail.fieldValues[String(field.id)];
   const pending = busy === `field-${field.id}`;
-  const set = (value: string | number | boolean | null) => void run(`field-${field.id}`, () => actions.setFieldValue(field.id, value));
+  const set = (value: FieldValueT | null) => void run(`field-${field.id}`, () => actions.setFieldValue(field.id, value));
   if (field.type === 'checkbox') {
     return (
       <div className="cd-field">
@@ -184,12 +418,20 @@ function FieldControl({field, detail, actions}: {field: FieldT; detail: DetailT;
       </div>
     );
   }
+  // A multi-select, a person and a link are buttons or a link, not one form control: their name is pointed to, not a label.
+  const named = field.type === 'multi' || field.type === 'person' || field.type === 'url';
   return (
     <div className="cd-field">
-      <FieldName htmlFor={`cd-field-${field.id}`} icon={TYPE_ICON[field.type]}>
+      <FieldName htmlFor={named ? undefined : `cd-field-${field.id}`} id={named ? `cd-field-${field.id}-name` : undefined} icon={TYPE_ICON[field.type]}>
         {field.name}
       </FieldName>
-      {field.type === 'dropdown' ? (
+      {field.type === 'multi' ? (
+        <MultiValue field={field} stored={stored} canWrite={canWrite} pending={pending} onSet={set} />
+      ) : field.type === 'person' ? (
+        <PersonValue field={field} stored={stored} cardId={detail.card.id} canWrite={canWrite} pending={pending} onSet={set} />
+      ) : field.type === 'url' ? (
+        <UrlValue field={field} stored={typeof stored === 'string' ? stored : ''} canWrite={canWrite} actions={actions} />
+      ) : field.type === 'dropdown' ? (
         <Select
           id={`cd-field-${field.id}`}
           value={typeof stored === 'number' ? String(stored) : ''}
@@ -428,7 +670,7 @@ function NewFieldForm({actions, onDone}: {actions: CardActions; onDone: () => vo
     setStatus('');
     setPending(true);
     try {
-      await actions.createField({name: name.trim(), type, options: type === 'dropdown' ? options.map((o, i) => ({name: o, colorHex: colorAt(i)})) : []});
+      await actions.createField({name: name.trim(), type, options: hasOptions(type) ? options.map((o, i) => ({name: o, colorHex: colorAt(i)})) : []});
       onDone();
     } catch (error) {
       setStatus(errorMessage(error));
@@ -471,7 +713,7 @@ function NewFieldForm({actions, onDone}: {actions: CardActions; onDone: () => vo
           options={types}
         />
       </Field>
-      {type === 'dropdown' && <DraftOptions value={options} onChange={setOptions} />}
+      {hasOptions(type) && <DraftOptions value={options} onChange={setOptions} />}
       {status && (
         <p className="field-error" role="alert">
           {status}
@@ -529,7 +771,7 @@ function EditField({field, actions, onDelete}: {field: FieldT; actions: CardActi
         <Icon name={TYPE_ICON[field.type]} size={16} />
         <span>{typeLabel(t, field.type)}</span>
       </p>
-      {field.type === 'dropdown' && (
+      {hasOptions(field.type) && (
         <div className="cd-fm-options">
           <p className="cd-pop-label">{t('cd.fieldOptionsTitle')}</p>
           {field.options.length > 0 && (

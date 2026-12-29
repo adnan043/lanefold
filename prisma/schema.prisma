@@ -99,6 +99,7 @@ model User {
   cardWatches            CardWatcher[]
   staleReminders         StaleReminder[]
   dueReminders           DueReminder[]
+  personFieldValues      CardFieldValue[]
   checklistItemsAssigned ChecklistItem[]
   itemDueReminders       ItemDueReminder[]
   comments               Comment[]
@@ -964,6 +965,7 @@ model Card {
   comments       Comment[]
   attachments    Attachment[]
   fieldValues    CardFieldValue[]
+  fieldOptions   CardFieldOption[]
   blockers       CardDependency[] @relation("blocked")
   blocks         CardDependency[] @relation("blocker")
   recurrence     CardRecurrence?
@@ -1382,7 +1384,8 @@ model FileDeletion {
   @@map("file_deletions")
 }
 
-/// A custom field a board defines for its cards. `type`: text, number, date, checkbox or dropdown (validator + CHECK).
+/// A custom field a board defines for its cards. `type`: text, number, date, checkbox, dropdown, multi (multi-select),
+/// url or person (validator + CHECK).
 model CustomField {
   id          Int      @id @default(autoincrement())
   boardId     Int      @map("board_id")
@@ -1396,6 +1399,7 @@ model CustomField {
   board   Board               @relation(fields: [boardId], references: [id], onDelete: Cascade)
   options CustomFieldOption[]
   values  CardFieldValue[]
+  picks   CardFieldOption[]
 
   @@index([workspaceId, boardId, id])
   /// The boards -> custom_fields cascade (audit DATA-1).
@@ -1410,8 +1414,9 @@ model CustomFieldOption {
   name        String @db.VarChar(40)
   colorHex    String @map("color_hex") @db.VarChar(7)
 
-  field  CustomField      @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+  field  CustomField       @relation(fields: [fieldId], references: [id], onDelete: Cascade)
   values CardFieldValue[]
+  picks  CardFieldOption[]
 
   @@index([workspaceId, fieldId, id])
   /// The custom_fields -> options cascade (audit DATA-1).
@@ -1429,15 +1434,43 @@ model CardFieldValue {
   dateValue   DateTime? @map("date_value") @db.Date
   boolValue   Boolean?  @map("bool_value")
   optionId    Int?      @map("option_id")
+  /// url: http(s) only, at most 2048 characters (checked by the route); shown as a link, never fetched by the server.
+  urlValue    String?   @map("url_value") @db.VarChar(2048)
+  /// person: someone who could see the board when it was set. Kept if they lose access (shown as "Former member");
+  /// gone with their account.
+  personId    Int?      @map("person_id")
 
   card   Card               @relation(fields: [cardId], references: [id], onDelete: Cascade)
   field  CustomField        @relation(fields: [fieldId], references: [id], onDelete: Cascade)
   option CustomFieldOption? @relation(fields: [optionId], references: [id], onDelete: SetNull)
+  person User?              @relation(fields: [personId], references: [id], onDelete: Cascade)
 
   @@id([cardId, fieldId])
   @@index([fieldId, cardId])
   @@index([optionId])
+  /// The users -> card_field_values cascade (an account deleted).
+  @@index([personId])
   @@map("card_field_values")
+}
+
+/// A multi-select value: one row per chosen option (a join table, never Json or an array column), at most 10 per card
+/// and field (checked by the route). Deleting the option, the field or the card removes the row.
+/// The key (card_id, field_id, option_id) serves a card's read; (field_id, card_id) the Table view's board-wide read.
+model CardFieldOption {
+  cardId      Int @map("card_id")
+  fieldId     Int @map("field_id")
+  optionId    Int @map("option_id")
+  workspaceId Int @map("workspace_id")
+
+  card   Card              @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  field  CustomField       @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+  option CustomFieldOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+
+  @@id([cardId, fieldId, optionId])
+  @@index([fieldId, cardId])
+  /// The custom_field_options -> card_field_options cascade.
+  @@index([optionId])
+  @@map("card_field_options")
 }
 
 /// "blocker blocks blocked", both cards on the same board. No cycles (checked in the route, under the board lock).
