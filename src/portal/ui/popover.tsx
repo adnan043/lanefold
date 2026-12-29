@@ -67,11 +67,12 @@ export function Popover({open, onClose, anchor, label, children, align = 'start'
       box.style.left = `${Math.max(8, Math.min(left, window.innerWidth - box.offsetWidth - 8))}px`;
     };
     place();
-    // Focus the first control (or the panel itself) so the keyboard is inside.
+    // Focus the first control (or the panel itself) so the keyboard is inside. Without scrolling: the panel is fixed and
+    // placed above, and a scroll the focus caused in a scrolling parent (a card panel still opening) would close it.
     const first =
       panel.current?.querySelector<HTMLElement>('[data-autofocus]') ??
       panel.current?.querySelector<HTMLElement>('input, button:not(:disabled), [tabindex="0"]');
-    (first ?? panel.current)?.focus();
+    (first ?? panel.current)?.focus({preventScroll: true});
 
     const trigger = anchor.current;
     const outside = (event: PointerEvent) => {
