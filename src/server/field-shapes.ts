@@ -23,18 +23,30 @@ export const valueCols = {fieldId: true, textValue: true, numberValue: true, dat
 type ValueRow = Prisma.CardFieldValueGetPayload<{select: typeof valueCols}>;
 /** A multi-select's chosen options (card_field_options), one row each. */
 export const multiCols = {fieldId: true, optionId: true} as const;
-type MultiRow = {fieldId: number; optionId: number};
+/** A card's chosen options of one multi-select field (the Table read gets these straight from `array_agg`). */
+export type PickGroup = {fieldId: number; optionIds: number[]};
+
+/** One card's card_field_options rows grouped by field, in first-seen field order. */
+export function pickGroups(rows: {fieldId: number; optionId: number}[]): PickGroup[] {
+  const by = new Map<number, number[]>();
+  for (const r of rows) {
+    const list = by.get(r.fieldId);
+    if (list) list.push(r.optionId);
+    else by.set(r.fieldId, [r.optionId]);
+  }
+  return [...by].map(([fieldId, optionIds]) => ({fieldId, optionIds}));
+}
 
 /** A person value: a name only, never an email. `former`: they can no longer see the board (no name then). */
 export type PersonValue = {id: number; name: string; former: boolean};
 export type FieldValue = string | number | boolean | number[] | PersonValue | null;
 
 /**
- * One value per field id, in the shape its type uses; a field with no value has no key. `multi` lists the card's
- * multi-select rows; `people` holds the person values' users who can still see the board, by id, with their names
+ * One value per field id, in the shape its type uses; a field with no value has no key. `multi` holds the card's
+ * multi-select picks by field (`pickGroups`); `people` holds the person values' users who can still see the board, by id, with their names
  * (`boardPeople`): anyone else is a former member.
  */
-export function valueMap(rows: ValueRow[], fields: {id: number; type: string}[], multi: MultiRow[] = [], people: ReadonlyMap<number, string> = new Map()): Record<string, FieldValue> {
+export function valueMap(rows: ValueRow[], fields: {id: number; type: string}[], multi: PickGroup[] = [], people: ReadonlyMap<number, string> = new Map()): Record<string, FieldValue> {
   const type = new Map(fields.map(f => [f.id, f.type]));
   const out: Record<string, FieldValue> = {};
   for (const r of rows) {
@@ -50,15 +62,8 @@ export function valueMap(rows: ValueRow[], fields: {id: number; type: string}[],
       : null;
     if (v !== null && v !== undefined) out[String(r.fieldId)] = v;
   }
-  for (const m of multi) {
-    if (type.get(m.fieldId) !== 'multi') continue;
-    const key = String(m.fieldId);
-    const list = out[key];
-    if (Array.isArray(list)) list.push(m.optionId);
-    else out[key] = [m.optionId];
-  }
   // Option order (ids ascending, as the field lists its options).
-  for (const v of Object.values(out)) if (Array.isArray(v)) v.sort((a, b) => a - b);
+  for (const m of multi) if (type.get(m.fieldId) === 'multi' && m.optionIds.length) out[String(m.fieldId)] = [...m.optionIds].sort((a, b) => a - b);
   return out;
 }
 

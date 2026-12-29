@@ -7,7 +7,7 @@ import {reserveCardNumbers} from '../card-number';
 import {copyCardParts} from '../card-copy';
 import {getEntitlements, MAX_CARDS_PER_LANE} from '../entitlements';
 import {accessSelect, resolveAccess} from '../board-access-via';
-import {FIELD_LIMITS, FIELD_ORDER, FIELD_TYPES, type FieldType, type FieldValue, fieldCols, fieldShape, multiCols, OPTION_TYPES, personIds, valueCols, valueMap} from '../field-shapes';
+import {FIELD_LIMITS, FIELD_ORDER, FIELD_TYPES, type FieldType, type FieldValue, fieldCols, fieldShape, multiCols, OPTION_TYPES, personIds, type PickGroup, valueCols, valueMap} from '../field-shapes';
 import {boardPeople} from '../field-people';
 import {FIELD_VALUE_LIMITS, multiIds, parseFieldUrl} from '../../lib/field-values';
 import {boardAccess, notFound, boardReachable} from '../workspaces';
@@ -118,7 +118,7 @@ async function fieldFor(db: PrismaClient, userId: number, fieldId: number | unde
 export const TABLE_CARDS = 1000;
 
 type ValueRow = Parameters<typeof valueMap>[0][number] & {cardId: number};
-type PickRow = {cardId: number; fieldId: number; optionId: number};
+type PickRow = PickGroup & {cardId: number};
 /** `{[cardId]: {[fieldId]: value}}`: a card without values has no key. */
 function byCard(rows: ValueRow[], picks: PickRow[], fields: Parameters<typeof valueMap>[1], people: ReadonlyMap<number, string>) {
   const grouped = new Map<number, {rows: ValueRow[]; picks: PickRow[]}>();
@@ -142,8 +142,9 @@ export const cardFieldRoutes = new Hono()
   // Read only. The board, boardAccess()'s columns and its fields in ONE query (the visitor's membership or seat is IN
   // its where: another workspace's board, a private board without a seat, someone else's inbox → 404); then ONE
   // bounded values query (TABLE_CARDS cards x the board's fields, index card_field_values(field_id, card_id)) and, beside
-  // it, ONE bounded multi-select query (TABLE_CARDS cards x the multi fields x their cap, index card_field_options(field_id,
-  // card_id)); then, only when a person field is set, ONE query for those people's names and access (boardPeople).
+  // it, ONE bounded multi-select query: one row per (card, field) with its options as an array (array_agg), so at most
+  // TABLE_CARDS x the multi fields small rows reach the Worker, never one object per option (index
+  // card_field_options(field_id, card_id)); then, only when a person field is set, ONE query for those people's names and access (boardPeople).
   // `partial: true` when a bound was hit (the first possibly cut card and those after it are left out, so every card
   // comes whole).
   .get('/boards/:id/field-values', withViewer, requireAuth, withDb, noStore, async c => {
@@ -163,7 +164,7 @@ export const cardFieldRoutes = new Hono()
     if (!fields.length) return c.json({fields: [], values: {}, partial: false, rev});
     const take = TABLE_CARDS * fields.length;
     const multi = fields.filter(f => f.type === 'multi').map(f => f.id);
-    const takePicks = TABLE_CARDS * multi.length * FIELD_VALUE_LIMITS.multiPerCard;
+    const takePicks = TABLE_CARDS * multi.length;
     const [rows, picks] = await Promise.all([
       db.cardFieldValue.findMany({
         where: {workspaceId, fieldId: {in: fields.map(f => f.id)}, card: {workspaceId, boardId, archivedAt: null}},
@@ -172,12 +173,14 @@ export const cardFieldRoutes = new Hono()
         select: {cardId: true, ...valueCols},
       }),
       multi.length
-        ? db.cardFieldOption.findMany({
-            where: {workspaceId, fieldId: {in: multi}, card: {workspaceId, boardId, archivedAt: null}},
-            orderBy: [{cardId: 'asc'}, {fieldId: 'asc'}, {optionId: 'asc'}],
-            take: takePicks + 1,
-            select: {cardId: true, ...multiCols},
-          })
+        ? db.$queryRaw<PickRow[]>`
+            SELECT p.card_id AS "cardId", p.field_id AS "fieldId", array_agg(p.option_id ORDER BY p.option_id) AS "optionIds"
+            FROM card_field_options p
+            JOIN cards c ON c.id = p.card_id AND c.workspace_id = ${workspaceId}::int AND c.board_id = ${boardId}::int AND c.archived_at IS NULL
+            WHERE p.workspace_id = ${workspaceId}::int AND p.field_id IN (${Prisma.join(multi)})
+            GROUP BY p.card_id, p.field_id
+            ORDER BY p.card_id, p.field_id
+            LIMIT ${takePicks + 1}`
         : [],
     ]);
     // Both lists are in card order: the first card a bound may have cut, and every card after it, is left out of both.
@@ -308,14 +311,18 @@ export const cardFieldRoutes = new Hono()
       },
     });
     if (!src) return notFound(c, 'card');
-    // Only assignees and person-field values who can still see this board come along (MAP-10): someone deactivated or
-    // without a seat any more stays on the original card but is never put on a new one (the same rule as assigning, `eligible`).
-    const named = [...new Set([...src.members.map(m => m.userId), ...personIds(src.fieldValues)])];
-    const keep = new Set(await eligible(db, ctx, named, named.length));
+    // Only assignees who can still see this board come along (MAP-10): someone deactivated or without a seat any more
+    // stays on the original card but is never put on a new one (the same rule as assigning, `eligible`). A person-field
+    // value comes along only while that person is in the board's audience (`boardPeople`, the rule every read and the
+    // recurring copy use, so a value is never copied that would read "Former member").
+    const [keep, people] = await Promise.all([
+      eligible(db, ctx, src.members.map(m => m.userId), src.members.length).then(ids => new Set(ids)),
+      boardPeople(db, {workspaceId: ctx.workspaceId, boardId: ctx.boardId, visibility: ctx.access.visibility, inboxOf: ctx.inboxOf}, personIds(src.fieldValues)),
+    ]);
     const parts = {
       ...src,
       members: src.members.filter(m => keep.has(m.userId)),
-      fieldValues: src.fieldValues.filter(v => v.personId === null || keep.has(v.personId)),
+      fieldValues: src.fieldValues.filter(v => v.personId === null || people.has(v.personId)),
     };
     const out = await atomically(db, async tx => {
       const rev = await bumpRev(tx, ctx.boardId, ctx.workspaceId);

@@ -1,6 +1,7 @@
 import {afterAll, beforeAll, beforeEach, describe, expect, it} from 'vitest';
 
 import {app} from '../../src/server/app';
+import {copyPicks} from '../../src/server/card-copy';
 import {runRecurringCards} from '../../src/server/jobs/recurring-cards';
 import {Browser, configureEnv, DATABASE_URL, db, resetDatabase, signedIn} from './support/harness';
 
@@ -256,6 +257,38 @@ describe.skipIf(!DATABASE_URL)('custom field types (integration, real Postgres)'
     expect(moved.status).toBe(200);
     expect(await db.cardFieldOption.count({where: {cardId: card}})).toBe(0);
     expect(await db.cardFieldValue.count({where: {cardId: card}})).toBe(0);
+  });
+
+  it('a guest seated on a workspace board copies a card: a workspace member in a person field comes along (board audience)', async () => {
+    const gus = await signedIn(app, 'gus@example.test', undefined, '203.0.113.86');
+    await db.boardMember.create({data: {boardId: board, userId: await ids('gus@example.test'), workspaceId: wsA, role: 'member'}});
+    await put(ann, person.id, deeId);
+    const copy = await gus.post(`/site-api/cards/${card}/copy`);
+    expect(copy.status).toBe(201);
+    expect((await values(ann, copy.json.cardId))[person.id]).toEqual({id: deeId, name: 'Dee Dee', former: false});
+  });
+
+  it('copied picks skip an option deleted since the source was read (no foreign-key error)', async () => {
+    const [web, ios] = multi.options.map((o: J) => o.id as number);
+    const target = (await ann.post(`/site-api/lanes/${lane}/cards`, {title: 'Target'})).json.items[0].id;
+    await db.customFieldOption.delete({where: {id: ios}});
+    await copyPicks(db, wsA, target, [
+      {fieldId: multi.id, optionId: web},
+      {fieldId: multi.id, optionId: ios},
+      {fieldId: url.id, optionId: web}, // wrong field: skipped too
+    ]);
+    const rows = await db.cardFieldOption.findMany({where: {cardId: target}, select: {fieldId: true, optionId: true, workspaceId: true}});
+    expect(rows).toEqual([{fieldId: multi.id, optionId: web, workspaceId: wsA}]);
+  });
+
+  it('the migration validated what it added NOT VALID', async () => {
+    const rows = await db.$queryRaw<{conname: string; convalidated: boolean}[]>`
+      SELECT conname, convalidated FROM pg_constraint
+      WHERE conname IN ('custom_fields_type_check', 'card_field_values_person_id_fkey') ORDER BY conname`;
+    expect(rows).toEqual([
+      {conname: 'card_field_values_person_id_fkey', convalidated: true},
+      {conname: 'custom_fields_type_check', convalidated: true},
+    ]);
   });
 
   it('AUTHORIZATION: a member writes; a viewer gets 403; another workspace 404; signed out 401', async () => {

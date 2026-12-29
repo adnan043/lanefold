@@ -6,14 +6,17 @@
 BEGIN;
 
 ALTER TABLE "custom_fields" DROP CONSTRAINT "custom_fields_type_check";
-ALTER TABLE "custom_fields" ADD CONSTRAINT "custom_fields_type_check" CHECK ("type" IN ('text','number','date','checkbox','dropdown','multi','url','person'));
+-- NOT VALID (no scan under this transaction's locks; new rows are checked): validated in 20261229140200.
+ALTER TABLE "custom_fields" ADD CONSTRAINT "custom_fields_type_check" CHECK ("type" IN ('text','number','date','checkbox','dropdown','multi','url','person')) NOT VALID;
 
 ALTER TABLE "card_field_values" ADD COLUMN "url_value" VARCHAR(2048);
 ALTER TABLE "card_field_values" ADD COLUMN "person_id" INTEGER;
 
 -- The users -> card_field_values cascade (an account deleted): its index is built CONCURRENTLY in the next migration
--- (20261229140100_card_field_values_person_idx), alone, as card_field_values is a live table.
-ALTER TABLE "card_field_values" ADD CONSTRAINT "card_field_values_person_id_fkey" FOREIGN KEY ("person_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+-- (20261229140100_card_field_values_person_idx), alone, as card_field_values is a live table. The key is added NOT VALID
+-- (instant: no scan of card_field_values while ADD COLUMN holds its lock; new writes are enforced) and validated in
+-- 20261229140200, which takes only a SHARE UPDATE EXCLUSIVE lock.
+ALTER TABLE "card_field_values" ADD CONSTRAINT "card_field_values_person_id_fkey" FOREIGN KEY ("person_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE NOT VALID;
 
 CREATE TABLE "card_field_options" (
     "card_id" INTEGER NOT NULL,

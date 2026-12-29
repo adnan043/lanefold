@@ -2,7 +2,7 @@ import {describe, expect, it} from 'vitest';
 
 import {FIELD_VALUE_LIMITS, multiIds, parseFieldUrl, shortUrl} from '../src/lib/field-values';
 import {fieldSortValue} from '../src/app/boards/views/view-logic';
-import {valueMap} from '../src/server/field-shapes';
+import {pickGroups, valueMap} from '../src/server/field-shapes';
 
 /** More custom field types (docs/product/features/custom-field-types.md): the shared rules, the value map, the sort. */
 describe('parseFieldUrl', () => {
@@ -66,10 +66,10 @@ describe('valueMap with the new types', () => {
         {...row, fieldId: 4, personId: 8},
       ],
       fields,
-      [
+      pickGroups([
         {fieldId: 3, optionId: 12},
         {fieldId: 3, optionId: 10},
-      ],
+      ]),
       new Map([[7, 'Cat']])
     );
     expect(map).toEqual({
@@ -78,6 +78,20 @@ describe('valueMap with the new types', () => {
       3: [10, 12],
       4: {id: 8, name: '', former: true},
     });
+  });
+});
+
+describe('pickGroups', () => {
+  it('groups a card\'s multi-select rows by field (the shape the Table read gets from array_agg)', () => {
+    expect(pickGroups([])).toEqual([]);
+    expect(pickGroups([{fieldId: 3, optionId: 12}, {fieldId: 4, optionId: 1}, {fieldId: 3, optionId: 10}])).toEqual([
+      {fieldId: 3, optionIds: [12, 10]},
+      {fieldId: 4, optionIds: [1]},
+    ]);
+  });
+  it('valueMap takes the groups as they are, sorted into option order, and ignores a non-multi field', () => {
+    const map = valueMap([], [{id: 3, type: 'multi'}, {id: 4, type: 'text'}], [{fieldId: 3, optionIds: [12, 10, 11]}, {fieldId: 4, optionIds: [1]}]);
+    expect(map).toEqual({3: [10, 11, 12]});
   });
 });
 

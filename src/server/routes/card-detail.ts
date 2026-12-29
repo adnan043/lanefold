@@ -10,7 +10,7 @@ import {ALLOWED_FILE_TYPES} from '../../platform/files';
 import {completeUpload, createUpload, deleteFile, fileUrl} from '../files';
 import {getEntitlements, forgetEntitlements} from '../entitlements';
 import {addWatcher, notifyWatchers, watchersToTell} from '../card-watch';
-import {FIELD_LIMITS, FIELD_ORDER, fieldCols, fieldShape, multiCols, personIds, valueCols, valueMap} from '../field-shapes';
+import {FIELD_LIMITS, FIELD_ORDER, fieldCols, fieldShape, multiCols, personIds, pickGroups, valueCols, valueMap} from '../field-shapes';
 import {boardPeople} from '../field-people';
 import {FIELD_VALUE_LIMITS} from '../../lib/field-values';
 import {boardAccess, notFound, boardReachable} from '../workspaces';
@@ -772,7 +772,7 @@ export const cardDetailRoutes = new Hono()
       labelIds: cardLabels.map(l => l.labelId),
       labels: boardLabels.map(labelShape),
       fields: fields.map(fieldShape),
-      fieldValues: valueMap(fieldRows, fields, fieldPicks, fieldPeople),
+      fieldValues: valueMap(fieldRows, fields, pickGroups(fieldPicks), fieldPeople),
       members: members.flatMap(m => (names.has(m.userId) ? [{id: m.userId, name: names.get(m.userId)!}] : [{id: m.userId, name: ''}])),
       checklists: checklists.map(l => ({id: l.id, title: l.title, items: l.items.map(i => itemShape(i, names))})),
       attachments: attachments.map(a => attachmentShape(a, names, card.coverFileId, userId)),

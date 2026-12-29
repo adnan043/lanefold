@@ -22,8 +22,9 @@ This adds three more, like Trello's and Jira's: **multi-select**, **URL** and **
 - **Where they show**: the field editor (Edit in Custom Fields), the card panel, and the **Table view** column.
   Sorting in the Table: URL by how it reads (host and path), person by name (a former member sorts with the empty
   ones, last), multi-select by its first option in the field's option order.
-- **Copies**: copying a card (same board) carries all three. A person comes along only while they can still see the
-  board (the same rule as assignees, `eligible`). A recurring card's copies do the same. Copy or move to another
+- **Copies**: copying a card (same board) carries all three. A person comes along only while they are in the board's
+  audience (`boardPeople`, the rule every read uses, so a copy never gets a value that reads "Former member"). Picks
+  are written with one `INSERT … SELECT` from the field's options, so an option deleted meanwhile is skipped. A recurring card's copies do the same. Copy or move to another
   board carries no field values, as before (fields belong to a board); a move also clears the card's multi-select rows.
 - Every set, change or clear writes the same `card.field_set` activity row as the other types. All plans, the same
   limits as today (20 fields per board, 30 options per field).
@@ -42,7 +43,10 @@ This adds three more, like Trello's and Jira's: **multi-select**, **URL** and **
 
 Migration `20261229140000_custom_field_types` (expand only, safe for the previous code):
 
-- `custom_fields_type_check` now allows `multi`, `url` and `person` too (`type` stays `VARCHAR(10)`).
+- `custom_fields_type_check` now allows `multi`, `url` and `person` too (`type` stays `VARCHAR(10)`). It is re-added
+  `NOT VALID`, as is the new `person_id` foreign key, so nothing is scanned while the migration holds its locks; new rows
+  are checked at once. Migration `20261229140200_custom_field_types_validate` validates both afterwards (a SHARE UPDATE
+  EXCLUSIVE lock: reads and writes go on).
 - `card_field_values` gains two typed columns (still no Json, no array column):
 
 | Column | Type | |
@@ -87,8 +91,8 @@ No new route. The existing ones take the new types:
 
 - Card detail: one more read in its existing parallel batch (the card's multi-select rows, bounded), and the names /
   access of person values in the existing second batch (`boardPeople`, one query, only when a person value exists).
-- Table view: the multi-select rows are read beside the values in the same round trip, bounded at 1000 cards × the
-  board's multi fields × 10; the person names in one more query only when a person field has values. When a bound is
+- Table view: the multi-select picks are read beside the values in the same round trip, as one row per card and field
+  with the options in an array (`array_agg`), bounded at 1000 cards × the board's multi fields; the person names in one more query only when a person field has values. When a bound is
   hit, the first card that may be cut and every card after it are left out (`partial: true`), as before.
 - Writes: one validation read (options, or the person's access), then one transaction that bumps `boards.rev`.
 
@@ -108,6 +112,9 @@ No new route. The existing ones take the new types:
 5. All plans, the same field limits as today; each change writes the existing `card.field_set` activity row.
 6. No new write route, so no new demo-admin check (D11 applies to new routes).
 7. A deleted account removes its person values (`ON DELETE CASCADE`), as a deleted account leaves no assignee either.
+8. "Option belongs to its field" is enforced by the routes (`INSERT … SELECT … WHERE field_id = …`), not by a composite
+   foreign key: that would need a unique `(id, field_id)` index built CONCURRENTLY in its own migration before the
+   table's key, for no gain over the routes' check.
 
 ## Tests
 

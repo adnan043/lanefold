@@ -4,6 +4,7 @@ import {Prisma, type PrismaClient} from '../../generated/prisma/client';
 import {bumpRevIfLive} from '../board-rev';
 import {isFrequency, nextAfter, type RepeatRule} from '../../lib/recurrence';
 import {reserveCardNumbers} from '../card-number';
+import {copyPicks} from '../card-copy';
 import {boardPeople} from '../field-people';
 import {personIds} from '../field-shapes';
 import {FIELD_VALUE_LIMITS} from '../../lib/field-values';
@@ -123,6 +124,9 @@ async function runOne(db: PrismaClient, cardId: number, due: string, today: stri
     const made = await tx.card.findFirst({where: {boardId: src.boardId, importId: RECURRING_KEY, externalId: key}, select: {id: true}});
     if (made) return settle(true);
 
+    // A person-field value comes along only while that person can still see the board (custom-field-types.md). Read
+    // before the board lock (bumpRevIfLive), so the lock is not held for it.
+    const people = await boardPeople(tx, {workspaceId: src.workspaceId, boardId: src.boardId, visibility: src.board.visibility, inboxOf: src.board.inboxOf}, personIds(src.fieldValues));
     const rev = await bumpRevIfLive(tx, src.boardId, src.workspaceId);
     if (rev === null) return settle(false, true);
     const room = await tx.$queryRaw<{id: number}[]>`
@@ -138,8 +142,6 @@ async function runOne(db: PrismaClient, cardId: number, due: string, today: stri
       return new Date(dayDate(due).getTime() + offset * DAY);
     };
     const items = src.checklists.reduce((n, l) => n + l.items.length, 0);
-    // A person-field value comes along only while that person can still see the board (custom-field-types.md).
-    const people = await boardPeople(tx, {workspaceId: src.workspaceId, boardId: src.boardId, visibility: src.board.visibility, inboxOf: src.board.inboxOf}, personIds(src.fieldValues));
     const fieldValues = src.fieldValues.filter(v => v.personId === null || people.has(v.personId));
     const number = await reserveCardNumbers(tx, src.boardId, src.workspaceId, 1);
     const copy = await tx.card.create({
@@ -154,11 +156,11 @@ async function runOne(db: PrismaClient, cardId: number, due: string, today: stri
         labels: {create: src.labels.map(l => ({labelId: l.labelId}))},
         members: {create: src.members.map(m => ({userId: m.userId, workspaceId: src.workspaceId}))},
         fieldValues: {create: fieldValues.map(v => ({...v, workspaceId: src.workspaceId}))},
-        fieldOptions: {create: src.fieldOptions.map(o => ({...o, workspaceId: src.workspaceId}))},
         checklists: {create: src.checklists.map(l => ({workspaceId: src.workspaceId, title: l.title, position: l.position, items: {create: l.items.map(i => ({workspaceId: src.workspaceId, text: i.text, position: i.position}))}}))},
       },
       select: {id: true},
     });
+    await copyPicks(tx, src.workspaceId, copy.id, src.fieldOptions);
     await tx.activity.create({
       data: {workspaceId: src.workspaceId, boardId: src.boardId, cardId: copy.id, actorId: row.created_by, kind: 'card.created', meta: {title: src.title, recurring: true, copiedFrom: cardId}},
     });
