@@ -10,7 +10,8 @@ retries, and a delivery log.
   - At most **5 endpoints** per workspace.
   - Each endpoint has: an address (URL), a description (up to 200 characters), its events, all boards or one board,
     and an on/off switch.
-- **Pro and Team only.** On Free, the screen shows a locked state with an upgrade link.
+- **Pro and Team only** (by the plan's rank: any plan ranked at least as high as Pro has them, `features.webhooks` in
+  `src/server/entitlements.ts`). On Free, the screen shows a locked state with an upgrade link.
   - If the plan drops, deliveries stop: queued ones end as `skipped` (`plan`). Nothing is deleted.
   - When the plan comes back, new events are sent again. Endpoints can be deleted on any plan.
 - **Private boards are included**: an endpoint for all boards gets events from every board in the workspace, private
@@ -27,12 +28,15 @@ retries, and a delivery log.
 - No events for lists, boards, checklists, attachments or members joining. Only the card and comment events below.
 - No custom headers and no payload templates.
 - No body or response in the log: only the facts of each try.
+- Silent on purpose: **Copy list**, **import** (Trello and CSV) and **a board made from a template**. They make many cards
+  at once that nobody asked to hear about one by one.
+- No sample endpoint in `prisma/seed.sql` (D11): it would send real requests from the store's demo.
 
 ## Events
 
 | Event | Sent when |
 | --- | --- |
-| `card.created` | a card is added |
+| `card.created` | a card is added, copied (also to another board) or made by a recurring card |
 | `card.updated` | the title, description, due date or time, priority, labels or members change. `changes` names which |
 | `card.moved` | a card goes to another list, on the same board or another one. Bulk moves and the list menu's "Move all cards" send **one event per card** |
 | `card.completed` | a card is marked done |
@@ -43,10 +47,16 @@ retries, and a delivery log.
 - Events are queued **after the write is committed and after the answer is sent** (`afterResponse`). A card write
   never waits on a webhook and never fails because of one.
 - Exactly **one event per card per action**. Restoring an archived card sends nothing.
+- `card.updated` names only the fields whose value really changed. Saving a card with no change sends nothing; a bulk
+  due date or priority sends only for the cards it changed.
+- **Flows** send their actions' events too: a move (`card.moved`), an assign or a label (`card.updated`), a comment
+  (`comment.created`). So does the recurring-cards job (`card.created`). Their `actor` is `null`.
 - **A person's own Inbox is never sent**: it is theirs, not the workspace's. Only the workspace's shared boards (private
   ones included) send events, and only they can be picked as an endpoint's board.
 - An endpoint for one board only gets that board's events. A card moved to another board is reported on the board it
   arrived on.
+- A retry or a redelivery checks the card's board again: once the card has left the endpoint's board (or gone into a
+  person's Inbox), the delivery ends `skipped` (`out_of_scope`) and nothing is sent.
 
 ## Payload (version 1)
 
@@ -102,6 +112,9 @@ Every request carries three headers:
 - The secret is not stored. It is derived as `"whsec_" + hex(HMAC-SHA256(key = the site's secret, "webhook:v1:" +
   endpointId + ":" + salt))`. Only the random salt is stored (`newShareToken()`); rotating replaces the salt.
 - This signs outgoing requests. It is not sign-in and touches no session, cookie or password code.
+- **Changing the site's secret (`JWT_SECRET`) changes every endpoint's secret.** Receivers then refuse every request,
+  and each endpoint turns itself off after 20 failures in a row. After a change, rotate each webhook's secret and give
+  the new one to its receiver. The secret dialog says so too.
 
 Verify it on your server (Node 18+):
 
@@ -128,11 +141,12 @@ function verify(rawBody, headers, secret) {
   passes the URL rules (`blocked_url`).
 - A delivery that ends failed adds 1 to the endpoint's failures in a row. A delivered one resets it to 0. Retries in
   between don't count. Test events never count.
-- **After 20 failures in a row** the endpoint is turned off (`disabledReason: failures`). Every owner and admin of the
+- **After 20 failures in a row** the endpoint is turned off (`disabledReason: failing`). Every owner and admin of the
   workspace gets an in-app notification ("webhook_disabled") that opens Settings › Webhooks. Turning it on again resets
   the count.
 - Error codes in the log: `timeout`, `network`, `redirect`, `rejected` (4xx), `rate_limited` (429), `server_error`
-  (5xx), `blocked_url`. Skipped deliveries: `disabled`, `plan`, `gone`, `card_gone`, `bad_event`.
+  (5xx), `blocked_url`, `abandoned` (see below). Skipped deliveries: `disabled`, `plan`, `gone`, `card_gone`,
+  `out_of_scope`, `bad_event`.
 
 ### How it runs
 
@@ -143,8 +157,11 @@ function verify(rawBody, headers, secret) {
   one per event. The platform adds at most 10 jobs a minute to a list; one job per event would hit that at once.
 - The job leases due rows (`FOR UPDATE SKIP LOCKED`, a 2 minute lease), 12 per round, 6 requests at once, up to 10
   rounds or 30 seconds. A full batch sends a follow-up job; otherwise it arms one for the next retry.
-- The hourly `old-data-cleanup` job deletes log rows older than 14 days and old slots, and wakes the job if rows are
-  more than 5 minutes overdue.
+- A try is counted **when the row is leased**, so a row whose send kills the run still runs out of tries: leased more
+  than 6 times, it ends `failed` (`abandoned`) and is never sent again. The results are written only for rows still
+  under this run's lease.
+- The hourly `old-data-cleanup` job deletes finished log rows older than 14 days (never one still waiting for a
+  retry) and old slots, and wakes the job if rows are more than 5 minutes overdue.
 
 ## URL rules
 
@@ -153,17 +170,23 @@ Checked when saving (in the browser and on the server) and again before every tr
 - `https://` only, the default port (443), no user name or password in the address.
 - No IP address as the host (IPv4 in any form, IPv6).
 - Not `localhost`, not a single-label host (`intranet`), not a name ending in `.localhost`, `.local`, `.internal`,
-  `.localdomain` or `.home.arpa`, and not a host whose last label is a number.
+  `.localdomain`, `.home.arpa`, `.lan`, `.home`, `.corp`, `.test`, `.onion`, `.invalid` or `.example`, and not a host
+  whose last label is a number.
+- No address spelled inside the name: not four number labels in a row (`10.0.0.1.example.com`), not a dashed address
+  in a label (`127-0-0-1.example.com`), and nothing under the wildcard-DNS services `nip.io`, `sslip.io`, `xip.io`,
+  `localtest.me` and `lvh.me`.
 - Not this site's own address.
 - At most 2048 characters.
 - Redirects are never followed, so an allowed host can't send the request somewhere else.
+- These rules check the name only (a Worker can't resolve DNS). A public name that points at a private address, DNS
+  rebinding included, is stopped by the platform's egress block, which every outgoing request goes through.
 
 ## Limits
 
 | What | Limit |
 | --- | --- |
 | Endpoints per workspace | 5 |
-| Create, rotate, test and redeliver | 30 per hour per workspace (then 429 with `Retry-After`) |
+| Create, rotate, test, redeliver and a change of address | 30 per hour per workspace (then 429 with `Retry-After`) |
 | Timeout per try | 10 s |
 | Tries per delivery | 6 |
 | Failures in a row before the endpoint is turned off | 20 |
@@ -230,3 +253,7 @@ varchar(24), `event` json (ids only, never text), `status` (`pending`, `retrying
 14. The site's own address is refused as a target, so a webhook can't call this site's API.
 15. A person's Inbox is never sent, even to an all-boards endpoint.
 16. Test events never count toward the failures and are sent even when the endpoint's events or board would not match.
+17. The plan check is by rank (`features.webhooks`), not by plan name, so a new plan above Pro has webhooks too.
+18. Flows and the recurring-cards job queue their events directly (they already run in the background), once per
+    batch; copy list, import and templates stay silent.
+19. No sample endpoint in the seed (D11): the store's demo must never send requests to a real address.

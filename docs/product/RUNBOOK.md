@@ -57,6 +57,11 @@ Read only through `config` (`src/platform/config.ts`) and `config.ownerSecret('N
 | email set up on the platform | owner, platform dashboard (Plugins → Email: a sending domain; the app's Plugins tab: its sender) | access-approved emails, notification emails, the morning digest email, billing alert emails | nothing is emailed; the `/dashboard` overview tells the owner why (`app_settings.email_problem`) |
 | Storage and a pack | owner, platform Storage tab | file uploads | uploads answer `E_STORAGE_NEEDS_PACK` |
 | sandbox prices `pro-monthly`, `team-monthly` | owner, `npm run platform -- prices add ...` | plan checkout | billing says "Payments are not set up yet" |
+**Changing `JWT_SECRET`** also changes every outgoing webhook's signing secret (they are derived from it,
+`docs/product/features/webhooks.md` "Signing"). Receivers then refuse every request and each endpoint turns itself
+off after 20 failures in a row. After a change, ask each workspace's owners or admins to open Settings › Webhooks,
+rotate each webhook's secret and give the new one to its receiver, then turn the webhook back on.
+
 The server reads no owner secret (`config.ownerSecret`) any more: email is the platform's own (since roadmap item 1, 2026-12-22). Never put a secret's value in `.env`, a doc, a log or git.
 
 ## 3c. Migrations: order, repeat-safety, destructive ones (checked 2026-11-04)
