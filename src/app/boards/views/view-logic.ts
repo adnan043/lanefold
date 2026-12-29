@@ -1,7 +1,7 @@
 import {addMonths, monthGrid, parseISODate, toISODate} from '../../../portal/ui/date';
 import type {CardT, LaneT} from '../../api';
 import {byPosition} from '../../board-state';
-import {shortUrl} from '../../../lib/field-values';
+import {type AnyFieldValue, shortUrl} from '../../../lib/field-values';
 
 /** Pure logic of the Table and Calendar views and the view choice (the Timeline's own: timeline-logic.ts): no React, no network (tests/board-views.test.ts). */
 
@@ -71,11 +71,6 @@ export function lanesToLoad(lanes: LaneT[], asked: ReadonlySet<string>, max = TA
 export const tableLimitReached = (lanes: LaneT[], max = TABLE_MAX_CARDS) => loadedCards(lanes) >= max && lanes.some(lane => !lane.loaded || lane.hasMore);
 
 export const PRIORITY_RANK: Record<string, number> = {none: 0, low: 1, medium: 2, high: 3, urgent: 4};
-
-/** A person field's value: a name only; `former` = can no longer see the board (no name). */
-export type FieldPersonValue = {id: number; name: string; former: boolean};
-/** Any custom field value as the server sends it (src/server/field-shapes.ts valueMap). */
-export type AnyFieldValue = string | number | boolean | number[] | FieldPersonValue;
 
 /**
  * A custom field value as something to sort on (undefined: no value, sorts last). Dropdowns sort in option order, a

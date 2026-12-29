@@ -664,6 +664,65 @@
 .cd-field-name .icon {
   flex: none;
 }
+/* Multi-select, person and link fields (custom-field-types.md): a button that opens a picker, or a link with Edit. */
+.cd-field-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  inline-size: 100%;
+  min-inline-size: 0;
+  text-align: start;
+  cursor: pointer;
+}
+.cd-field-pick .cd-chips {
+  margin: 0;
+}
+.cd-field-placeholder {
+  color: var(--muted);
+}
+.cd-field-row {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-inline-size: 0;
+}
+.cd-field-row > .cd-field-pick {
+  flex: 1;
+}
+.cd-field-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-inline-size: 0;
+}
+.cd-field-person > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cd-field-former {
+  color: var(--muted);
+  font-style: italic;
+}
+.cd-field-link {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--accent);
+  font-size: 0.875rem;
+}
+.cd-field-checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.375rem;
+  max-block-size: 16rem;
+  overflow-y: auto;
+}
 /* One height for every control in the grid: the app-wide --control-h (40px, 44px on touch). :root beats `.cd-panel input:not(…)` (40px, wider padding). */
 :root .cd-dialog .cd-props .select-trigger,
 :root .cd-dialog .cd-props .picker-trigger,

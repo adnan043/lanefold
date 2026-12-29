@@ -9,6 +9,12 @@ export const FIELD_VALUE_LIMITS = {
   urlMax: 2048,
 } as const;
 
+/** A person field's value as the server sends it: a name only, never an email; `former` = can no longer see the board (no name). */
+export type FieldPersonValue = {id: number; name: string; former: boolean};
+/** Any custom field value as the server sends it (src/server/field-shapes.ts valueMap): text, number, date, checkbox,
+ * dropdown (option id), multi (option ids), url (the link), person. No key = no value. */
+export type AnyFieldValue = string | number | boolean | number[] | FieldPersonValue;
+
 /**
  * A URL field's link, normalised (`URL.href`), or null when it is not one: only `http:` and `https:` (never
  * `javascript:`, `data:`, `file:`…), no user name or password in it, at most `urlMax` characters. Never fetched.
