@@ -113,11 +113,17 @@ export async function queueWebhookEvents(db: PrismaClient, requestUrl: string, e
     take: MAX_ENDPOINTS * 2,
   });
   if (endpoints.length === 0) return 0;
-  if (!webhooksAllowed(await getEntitlements(db, workspaceId))) return 0;
+  // A person's own Inbox is never sent (it is theirs alone, not the workspace's): only shared boards of this workspace.
+  const [ent, shared] = await Promise.all([
+    getEntitlements(db, workspaceId),
+    db.board.findMany({where: {id: {in: boardIds}, workspaceId, inboxOf: null}, select: {id: true}}),
+  ]);
+  if (!webhooksAllowed(ent)) return 0;
+  const sharedIds = new Set(shared.map(b => b.id));
   const now = new Date();
   const rows = [];
   for (const event of events) {
-    if (event.workspaceId !== workspaceId || event.type === TEST_EVENT) continue;
+    if (event.workspaceId !== workspaceId || event.type === TEST_EVENT || !sharedIds.has(event.boardId)) continue;
     for (const endpoint of endpoints) {
       if (endpoint.boardId !== null && endpoint.boardId !== event.boardId) continue;
       if ((endpoint.events & WEBHOOK_EVENTS[event.type]) === 0) continue;

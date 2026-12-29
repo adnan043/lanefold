@@ -354,6 +354,18 @@ describe.skipIf(!DATABASE_URL)('outgoing webhooks (integration, real Postgres)',
     expect(hits.map(h => h.url)).toEqual([`${RECEIVER}/moves`]);
   });
 
+  it("never sends a person's own Inbox (it is not the workspace's), even to an all-boards endpoint", async () => {
+    const inbox = await db.board.create({data: {workspaceId: wsA, name: 'Inbox', inboxOf: megId, createdBy: megId}, select: {id: true}});
+    const inboxLane = (await db.lane.create({data: {boardId: inbox.id, workspaceId: wsA, name: 'Inbox', position: 'a0'}, select: {id: true}})).id;
+    await hook({url: `${RECEIVER}/all`});
+    const res = await meg.post(`/site-api/lanes/${inboxLane}/cards`, {title: 'My private note'});
+    expect(res.status).toBe(201);
+    expect(hits).toHaveLength(0);
+    expect(await db.webhookDelivery.count()).toBe(0);
+    await ann.post(`/site-api/lanes/${laneA}/cards`, {title: 'Shared'});
+    expect(hits).toHaveLength(1);
+  });
+
   it('the payload has no email and no description text; a disabled endpoint gets nothing', async () => {
     const {id} = await hook();
     const cardId = await card('Private board card');
