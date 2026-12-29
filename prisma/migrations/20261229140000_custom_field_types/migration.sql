@@ -11,8 +11,8 @@ ALTER TABLE "custom_fields" ADD CONSTRAINT "custom_fields_type_check" CHECK ("ty
 ALTER TABLE "card_field_values" ADD COLUMN "url_value" VARCHAR(2048);
 ALTER TABLE "card_field_values" ADD COLUMN "person_id" INTEGER;
 
--- The users -> card_field_values cascade (an account deleted).
-CREATE INDEX "card_field_values_person_id_idx" ON "card_field_values"("person_id");
+-- The users -> card_field_values cascade (an account deleted): its index is built CONCURRENTLY in the next migration
+-- (20261229140100_card_field_values_person_idx), alone, as card_field_values is a live table.
 ALTER TABLE "card_field_values" ADD CONSTRAINT "card_field_values_person_id_fkey" FOREIGN KEY ("person_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 CREATE TABLE "card_field_options" (
