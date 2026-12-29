@@ -1,0 +1,63 @@
+/* The Flow section of the Dashboard view (docs/product/features/flow-metrics.md). Tokens only; logical properties only
+   (RTL); a list's own colour arrives as --series through the CSSOM (the CSP blocks style="" attributes). */
+/* Positioned, so screen-reader-only text inside (the histograms' tables) is placed within the Dashboard's scroller, not
+   against the app body, where it stretched the page below the view. */
+.lf-fm { position: relative; gap: 1rem; }
+.lf-fm-head { flex-wrap: wrap; }
+.lf-fm-subhead { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.lf-fm-h4 { margin: 0; font-size: var(--vt-body); font-weight: 600; }
+.lf-fm-times { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1.25rem; padding-block-start: 1rem; border-block-start: 1px solid var(--line); }
+.lf-fm-time { display: flex; flex-direction: column; gap: 0.5rem; min-inline-size: 0; }
+
+/* Cumulative flow: stacked bands, first list on top, Completed at the bottom. */
+.lf-cfd { display: flex; flex-direction: column; gap: 0.5rem; }
+/* Time runs left to right in every language: the SVG always draws the oldest day on the left, so the plot and its date
+   labels stay LTR (in ar, fa and ur too); each label's own text keeps its direction. */
+.lf-cfd-plot { position: relative; padding-inline-start: 2rem; direction: ltr; }
+.lf-cfd-max { position: absolute; inset-block-start: 0; inset-inline-start: 0; color: var(--subtle); font-size: var(--vt-small); font-variant-numeric: tabular-nums; }
+.lf-cfd-svg { display: block; inline-size: 100%; block-size: 12rem; border-block-end: 1px solid var(--line-strong); }
+.lf-cfd-band { --series: var(--accent); fill: color-mix(in oklab, var(--series) var(--mix, 85%), var(--card)); stroke: var(--card); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.lf-cfd-band[data-i='1'], .lf-cfd-swatch[data-i='1'] { --mix: 70%; }
+.lf-cfd-band[data-i='2'], .lf-cfd-swatch[data-i='2'] { --mix: 56%; }
+.lf-cfd-band[data-i='3'], .lf-cfd-swatch[data-i='3'] { --mix: 44%; }
+.lf-cfd-band[data-i='4'], .lf-cfd-swatch[data-i='4'] { --mix: 34%; }
+.lf-cfd-band[data-i='5'], .lf-cfd-swatch[data-i='5'] { --mix: 26%; }
+.lf-cfd-band[data-i='6'], .lf-cfd-swatch[data-i='6'] { --mix: 20%; }
+.lf-cfd-band[data-i='7'], .lf-cfd-swatch[data-i='7'] { --mix: 15%; }
+.lf-cfd-band[data-colored], .lf-cfd-swatch[data-colored] { --mix: 80%; }
+/* A distinct hue per list (in board order) where the browser supports relative colours: the accent's own lightness and
+   chroma, so it fits the theme in light and dark; green is left to the Completed band. Older browsers keep the accent
+   steps above. A list's own colour (set through the CSSOM) still wins. */
+@supports (color: oklch(from red l c h)) {
+  .lf-cfd-band, .lf-cfd-swatch { --mix: 88%; }
+  .lf-cfd-band[data-i='0'], .lf-cfd-swatch[data-i='0'] { --series: oklch(from var(--accent) l c 262); }
+  .lf-cfd-band[data-i='1'], .lf-cfd-swatch[data-i='1'] { --series: oklch(from var(--accent) l c 55); }
+  .lf-cfd-band[data-i='2'], .lf-cfd-swatch[data-i='2'] { --series: oklch(from var(--accent) l c 325); }
+  .lf-cfd-band[data-i='3'], .lf-cfd-swatch[data-i='3'] { --series: oklch(from var(--accent) l c 200); }
+  .lf-cfd-band[data-i='4'], .lf-cfd-swatch[data-i='4'] { --series: oklch(from var(--accent) l c 95); }
+  .lf-cfd-band[data-i='5'], .lf-cfd-swatch[data-i='5'] { --series: oklch(from var(--accent) l c 20); }
+  .lf-cfd-band[data-i='6'], .lf-cfd-swatch[data-i='6'] { --series: oklch(from var(--accent) l c 290); }
+  .lf-cfd-band[data-i='7'], .lf-cfd-swatch[data-i='7'] { --series: oklch(from var(--accent) l c 230); }
+  .lf-cfd-band[data-colored], .lf-cfd-swatch[data-colored] { --mix: 80%; }
+}
+.lf-cfd-band.lf-cfd-done { fill: color-mix(in oklab, var(--success) 70%, var(--card)); }
+.lf-cfd-x { display: flex; justify-content: space-between; gap: 0.5rem; padding-block-start: 0.25rem; color: var(--muted); font-size: var(--vt-small); }
+.lf-cfd-x > span { unicode-bidi: plaintext; }
+
+.lf-cfd-legend { display: flex; flex-wrap: wrap; gap: 0.375rem 1rem; margin: 0; padding: 0; list-style: none; font-size: var(--vt-small); }
+.lf-cfd-legend li { display: inline-flex; align-items: center; gap: 0.375rem; min-inline-size: 0; }
+.lf-cfd-swatch { --series: var(--accent); flex: none; inline-size: 0.75rem; block-size: 0.75rem; border-radius: 3px; background: color-mix(in oklab, var(--series) var(--mix, 85%), var(--card)); }
+.lf-cfd-swatch.lf-cfd-done { background: color-mix(in oklab, var(--success) 70%, var(--card)); }
+.lf-cfd-name { color: var(--muted); max-inline-size: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lf-cfd-n { font-weight: 600; font-variant-numeric: tabular-nums; }
+.lf-cfd-table { max-block-size: 20rem; overflow: auto; }
+
+/* Locked: Free plan. */
+.lf-fm-locked { display: grid; justify-items: center; gap: 0.625rem; padding: 1.5rem 1rem; border: 1px dashed var(--line-strong); border-radius: var(--radius); text-align: center; }
+.lf-fm-locked h4 { margin: 0; font-size: var(--vt-h); font-weight: 600; }
+.lf-fm-locked p { max-inline-size: 30rem; margin: 0; color: var(--muted); font-size: var(--vt-small); line-height: 1.5; }
+.lf-fm-lock { display: grid; place-items: center; inline-size: 2.75rem; block-size: 2.75rem; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); }
+
+@media (forced-colors: active) {
+  .lf-cfd-band, .lf-cfd-swatch { forced-color-adjust: none; stroke: CanvasText; border: 1px solid CanvasText; }
+}

@@ -59,6 +59,8 @@ export const boardActivityRoutes = new Hono().get('/boards/:id/activity', pageQu
       AND pu.id = CASE WHEN (a.meta->>'userId') ~ '^[0-9]{1,9}$' THEN (a.meta->>'userId')::int END
     WHERE a.workspace_id = ${workspaceId}::int AND a.board_id = ${boardId}::int
       AND (${before}::bigint IS NULL OR a.id < ${before}::bigint)
+      -- A per-card row of a bulk or list action (partOf): the action's own row already says it once.
+      AND (a.meta->>'partOf') IS NULL
     ORDER BY a.id DESC
     LIMIT ${BOARD_ACTIVITY_PAGE + 1}`;
 
