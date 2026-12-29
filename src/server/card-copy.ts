@@ -8,19 +8,22 @@ import type {Prisma} from '../generated/prisma/client';
  * card-detail.ts for a same-board copy, the target board's seats for a cross-board one; MAP-10), never the source list as is.
  */
 export async function copyCardParts(
-  tx: Pick<Prisma.TransactionClient, 'cardLabel' | 'cardMember' | 'cardFieldValue' | 'checklist' | 'checklistItem'>,
+  tx: Pick<Prisma.TransactionClient, 'cardLabel' | 'cardMember' | 'cardFieldValue' | 'cardFieldOption' | 'checklist' | 'checklistItem'>,
   workspaceId: number,
   cardId: number,
   src: {
     labels: {labelId: number}[];
     members: {userId: number}[];
-    fieldValues: {fieldId: number; textValue: string | null; numberValue: number | null; dateValue: Date | null; boolValue: boolean | null; optionId: number | null}[];
+    fieldValues: {fieldId: number; textValue: string | null; numberValue: number | null; dateValue: Date | null; boolValue: boolean | null; optionId: number | null; urlValue: string | null; personId: number | null}[];
+    /** Multi-select picks (same board: the same field and option ids). A person value is passed only if they can see the board. */
+    fieldOptions?: {fieldId: number; optionId: number}[];
     checklists: {title: string; position: string; items: {text: string; position: string}[]}[];
   }
 ): Promise<void> {
   if (src.labels.length) await tx.cardLabel.createMany({data: src.labels.map(l => ({cardId, labelId: l.labelId}))});
   if (src.members.length) await tx.cardMember.createMany({data: src.members.map(m => ({cardId, userId: m.userId, workspaceId}))});
   if (src.fieldValues.length) await tx.cardFieldValue.createMany({data: src.fieldValues.map(v => ({...v, cardId, workspaceId}))});
+  if (src.fieldOptions?.length) await tx.cardFieldOption.createMany({data: src.fieldOptions.map(o => ({...o, cardId, workspaceId}))});
   if (!src.checklists.length) return;
   const lists = await tx.checklist.createManyAndReturn({
     data: src.checklists.map(l => ({cardId, workspaceId, title: l.title, position: l.position})),

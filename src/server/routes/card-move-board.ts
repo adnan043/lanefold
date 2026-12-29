@@ -155,6 +155,7 @@ export const cardMoveBoardRoutes = new Hono()
           WHERE id = ${from}::int AND board_id = ${srcBoard}::int AND workspace_id = ${workspaceId}::int`;
 
         await tx.cardFieldValue.deleteMany({where: {cardId: ctx.cardId, workspaceId}});
+        await tx.cardFieldOption.deleteMany({where: {cardId: ctx.cardId, workspaceId}});
         await tx.cardRecurrence.deleteMany({where: {cardId: ctx.cardId, workspaceId}});
 
         // Labels follow by name; the old board's labels are then removed from the card.
