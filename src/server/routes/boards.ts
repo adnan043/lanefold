@@ -8,7 +8,8 @@ import {dropNotificationsForPrivateBoard} from '../notification-cleanup';
 
 import {Prisma, type PrismaClient} from '../../generated/prisma/client';
 import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
-import {withFaces} from '../card-faces';
+import {faceExtras, foldFaces, withFaces} from '../card-faces';
+import {mirrorRows, mirrorSourceIds, mirrorsOut} from '../card-links';
 import {boardLimitMessage, boardLimitReached, getEntitlements, MAX_CARDS_PER_LANE} from '../entitlements';
 import {notifyWatchers} from '../card-watch';
 import {runFlows} from '../flows/engine';
@@ -843,7 +844,7 @@ export const boardRoutes = new Hono()
     // Board and lanes in parallel, then ONE statement for the cards: a UNION ALL of per-lane LIMIT queries
     // that each walk the partial open index (a window function over the whole board sorts every open card).
     // The board's own columns came with the access check; only the star is left to read (same round trip as the lanes).
-    const [star, watch, lanes, prefs] = await Promise.all([
+    const [star, watch, lanes, prefs, mirrorList] = await Promise.all([
       db.boardStar.findFirst({where: {userId, boardId: ctx.boardId}, select: {userId: true}}),
       // Board watch: this person's own flag, on the key (board_id, user_id), in the same round trip.
       db.boardWatcher.findFirst({where: {boardId: ctx.boardId, userId, workspaceId}, select: {userId: true}}),
@@ -855,6 +856,9 @@ export const boardRoutes = new Hono()
       }),
       // This person's own pins and watches on this board: one more read in the same round trip.
       db.lanePref.findMany({where: {userId, workspaceId, boardId: ctx.boardId}, take: MAX_LANES, select: {laneId: true, pinned: true, watching: true}}),
+      // Mirrors of other boards' cards shown here (docs/product/features/card-links.md): one more read in this round trip;
+      // a source the viewer can't open comes back without any of its fields.
+      mirrorRows(db, workspaceId, ctx.boardId, userId),
     ]);
     const prefOf = new Map(prefs.map(p => [p.laneId, p]));
     const cards = lanes.length
@@ -915,7 +919,10 @@ export const boardRoutes = new Hono()
     }
     // Labels, assignees and cover for every card in the answer: three more statements for the WHOLE board (a fourth,
     // in the same round trip, for my own votes while Voting is on).
-    const faced = new Map((await withFaces(c.var.db, workspaceId, [...byLane.values()].flat(), access.voting ? userId : null)).map(card => [card.id, card]));
+    // The mirrors' source cards share this face read (same workspace): still one round trip for the whole board.
+    const shown = [...byLane.values()].flat();
+    const extras = await faceExtras(c.var.db, workspaceId, [...shown.map(card => card.id), ...mirrorSourceIds(mirrorList)], access.voting ? userId : null);
+    const faced = new Map(foldFaces(shown, extras).map(card => [card.id, card]));
     return c.json({
       board: {
         id: ctx.boardId,
@@ -946,6 +953,7 @@ export const boardRoutes = new Hono()
         const pref = prefOf.get(l.id);
         return {...laneShape(l), pinned: pref?.pinned ?? false, watching: pref?.watching ?? false, cards: list, loaded: list.length > 0 || l.cardCount === 0, hasMore: l.cardCount > list.length};
       }),
+      mirrors: mirrorsOut(mirrorList, extras),
     });
   })
 
@@ -1075,24 +1083,31 @@ export const boardRoutes = new Hono()
     // the same way; the client ignores an answer older than what it holds.
     if (since >= board.rev) return c.json({...head, truncated: false, lanes: [], cards: [], removed: []});
     const upto = {gt: since, lte: board.rev};
-    const [lanes, cards, exits] = await Promise.all([
+    const [lanes, cards, exits, mirrorList] = await Promise.all([
       db.lane.findMany({where: {workspaceId, boardId: ctx.boardId, updatedRev: upto}, orderBy: {updatedRev: 'asc'}, take: CHANGES_CAP + 1, select: laneCols}),
       db.card.findMany({where: {workspaceId, boardId: ctx.boardId, updatedRev: upto}, orderBy: {updatedRev: 'asc'}, take: CHANGES_CAP + 1, select: cardCols}),
       // Cards that left this board for another one (their rows now carry the other board's id, so the read above
       // cannot see them): the client drops them. The (board_id, rev) index serves it.
       db.cardBoardExit.findMany({where: {boardId: ctx.boardId, workspaceId, rev: upto}, orderBy: {rev: 'asc'}, take: CHANGES_CAP + 1, select: {cardId: true}}),
+      // Every change on this board also sends its mirrors again, in full (at most MIRRORS_PER_BOARD), so their source
+      // cards' faces are as fresh as the board (docs/product/features/card-links.md).
+      mirrorRows(db, workspaceId, ctx.boardId, c.var.viewer.id!),
     ]);
     // Too many changes for a delta: the client reloads the board instead.
     const truncated = lanes.length > CHANGES_CAP || cards.length > CHANGES_CAP || exits.length > CHANGES_CAP;
     // A card that left and came back within the range is in `cards` (it is here now): never also removed.
     const here = new Set(cards.map(card => card.id));
     const removed = [...new Set(exits.map(e => e.cardId))].filter(id => !here.has(id));
+    if (truncated) return c.json({...head, truncated, lanes: [], cards: [], removed: []});
+    const shaped = cards.map(cardShape);
+    const extras = await faceExtras(db, workspaceId, [...shaped.map(card => card.id), ...mirrorSourceIds(mirrorList)], board.voting ? c.var.viewer.id! : null);
     return c.json({
       ...head,
       truncated,
-      lanes: truncated ? [] : lanes.map(laneShape),
-      cards: truncated ? [] : await withFaces(db, workspaceId, cards.map(cardShape), board.voting ? c.var.viewer.id! : null),
-      removed: truncated ? [] : removed,
+      lanes: lanes.map(laneShape),
+      cards: foldFaces(shaped, extras),
+      removed,
+      mirrors: mirrorsOut(mirrorList, extras),
     });
   })
 

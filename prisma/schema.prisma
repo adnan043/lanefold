@@ -98,6 +98,7 @@ model User {
   cardMemberships        CardMember[]
   cardWatches            CardWatcher[]
   cardVotes              CardVote[]
+  cardMirrors            CardMirror[]
   staleReminders         StaleReminder[]
   dueReminders           DueReminder[]
   personFieldValues      CardFieldValue[]
@@ -730,6 +731,8 @@ model Board {
   removals        BoardRemoval[]
   cardExits       CardBoardExit[]
   accessRequests  BoardAccessRequest[]
+  /// Mirrors of other boards' cards shown on this board (docs/product/features/card-links.md).
+  cardMirrors     CardMirror[]
   creator         User?                @relation("BoardCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
   inviteLinkMaker User?                @relation("BoardInviteLinkBy", fields: [inviteLinkBy], references: [id], onDelete: SetNull)
 
@@ -897,8 +900,9 @@ model Lane {
   updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   board Board      @relation(fields: [boardId], references: [id], onDelete: Cascade)
-  cards Card[]
-  prefs LanePref[]
+  cards   Card[]
+  prefs   LanePref[]
+  mirrors CardMirror[]
 
   @@index([workspaceId, boardId, position, id])
   @@index([boardId, updatedRev])
@@ -984,6 +988,11 @@ model Card {
   members        CardMember[]
   watchers       CardWatcher[]
   votes          CardVote[]
+  /// Card links (docs/product/features/card-links.md): rows where this card is `card_id` / `linked_card_id`.
+  linksOut       CardLink[]       @relation("linkFrom")
+  linksIn        CardLink[]       @relation("linkTo")
+  /// Mirrors of this card on other boards (docs/product/features/card-links.md).
+  mirrors        CardMirror[]
   dueReminders   DueReminder[]
   staleReminders StaleReminder[]
   labels         CardLabel[]
@@ -1280,9 +1289,40 @@ model CardLink {
   kind         String   @default("relates") @db.VarChar(10)
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
+  card       Card @relation("linkFrom", fields: [cardId], references: [id], onDelete: Cascade)
+  linkedCard Card @relation("linkTo", fields: [linkedCardId], references: [id], onDelete: Cascade)
+
+  /// Also, in SQL only (migration 20261229170100): one link per pair of cards whatever the kind or direction,
+  /// UNIQUE (LEAST(card_id, linked_card_id), GREATEST(card_id, linked_card_id)); and CHECK card_id <> linked_card_id.
   @@unique([cardId, linkedCardId, kind])
   @@index([workspaceId, linkedCardId])
+  @@index([linkedCardId])
   @@map("card_links")
+}
+
+/// A mirror (docs/product/features/card-links.md): the card `card_id` (its board's card) shown on ANOTHER board
+/// `board_id` of the same workspace, in that board's lane `lane_id` at its own fractional `position` (COLLATE "C").
+/// Only the mirror moves on that board; the card itself never does. At most one mirror of a card per board.
+model CardMirror {
+  id          Int      @id @default(autoincrement())
+  workspaceId Int      @map("workspace_id")
+  cardId      Int      @map("card_id")
+  boardId     Int      @map("board_id")
+  laneId      Int      @map("lane_id")
+  position    String   @db.VarChar(64)
+  createdBy   Int?     @map("created_by")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  card    Card  @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  board   Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  lane    Lane  @relation(fields: [laneId], references: [id], onDelete: Cascade)
+  creator User? @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+
+  @@unique([cardId, boardId])
+  @@index([boardId, laneId, position, id])
+  @@index([laneId])
+  @@index([createdBy])
+  @@map("card_mirrors")
 }
 
 /// Append-only board history.

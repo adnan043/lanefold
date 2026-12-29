@@ -75,7 +75,11 @@ export async function faceExtras(db: PrismaClient, workspaceId: number, cardIds:
 
 /** Fold the extras into shaped cards (a card with none gets the empty face). */
 export async function withFaces<T extends {id: number}>(db: PrismaClient, workspaceId: number, cards: T[], voterId: number | null = null): Promise<(T & FaceExtras)[]> {
-  const extras = await faceExtras(db, workspaceId, cards.map(c => c.id), voterId);
+  return foldFaces(cards, await faceExtras(db, workspaceId, cards.map(c => c.id), voterId));
+}
+
+/** `withFaces` on extras already read (one face read for a board's cards and its mirrors' sources: card-links.ts). */
+export function foldFaces<T extends {id: number}>(cards: T[], extras: Map<number, FaceExtras>): (T & FaceExtras)[] {
   // A card with no extras gets its own empty arrays, never a shared one a later push would leak across cards.
   return cards.map(c => ({...c, ...(extras.get(c.id) ?? {...EMPTY, labels: [], members: []})}));
 }
