@@ -157,6 +157,9 @@ export const cardMoveBoardRoutes = new Hono()
         await tx.cardFieldValue.deleteMany({where: {cardId: ctx.cardId, workspaceId}});
         await tx.cardFieldOption.deleteMany({where: {cardId: ctx.cardId, workspaceId}});
         await tx.cardRecurrence.deleteMany({where: {cardId: ctx.cardId, workspaceId}});
+        // Its mirror on the target board (card-links.md): the card itself is there now, so the mirror goes.
+        await tx.$executeRaw`
+          DELETE FROM card_mirrors WHERE card_id = ${ctx.cardId}::int AND board_id = ${boardId}::int AND workspace_id = ${workspaceId}::int`;
 
         // Labels follow by name; the old board's labels are then removed from the card.
         await tx.$executeRaw`

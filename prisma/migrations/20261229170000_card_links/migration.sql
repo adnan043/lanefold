@@ -2,7 +2,8 @@
 -- version of the code, which never reads or writes card_links and does not know card_mirrors.
 --   card_links      reused (ROADMAP D10): kinds `relates` and `duplicates` only (the route never writes `blocks`); it had
 --                   no foreign keys, so a deleted card's links now go with it (cascade), added NOT VALID here and
---                   validated in 20261229170300. Rows that already point at a missing card are removed first.
+--                   validated in 20261229170300. Rows that already point at a missing card, and rows of any other
+--                   kind, are removed first.
 --   card_mirrors    new: a card shown on another board of the same workspace, in that board's list, at its own position.
 -- The pair key (one link per pair of cards) and the linked_card_id index are built CONCURRENTLY in their own files.
 BEGIN;
@@ -10,6 +11,9 @@ BEGIN;
 DELETE FROM "card_links" l
  WHERE NOT EXISTS (SELECT 1 FROM "cards" c WHERE c.id = l.card_id)
     OR NOT EXISTS (SELECT 1 FROM "cards" c WHERE c.id = l.linked_card_id);
+-- Only `relates` and `duplicates` stay: legacy `blocks` rows (blocking dependencies were removed, ROADMAP D1) go first,
+-- so a pair linked as `blocks` and `relates` keeps its `relates` row, never the older `blocks` one.
+DELETE FROM "card_links" WHERE "kind" NOT IN ('relates', 'duplicates');
 -- The pair key (20261229170100) allows one link per pair: keep the oldest of any pair linked twice.
 DELETE FROM "card_links" a USING "card_links" b
  WHERE LEAST(a.card_id, a.linked_card_id) = LEAST(b.card_id, b.linked_card_id)

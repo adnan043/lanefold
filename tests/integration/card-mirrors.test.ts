@@ -237,13 +237,56 @@ describe.skipIf(!DATABASE_URL)('mirror cards (integration, real Postgres)', () =
     expect((await db.cardMirror.findUniqueOrThrow({where: {id}, select: {laneId: true}})).laneId).toBe(laneB1);
   });
 
-  it('a source moved onto the mirror\'s board hides the mirror (never a card twice on one board)', async () => {
+  it('a source moved onto the mirror\'s board deletes that mirror (never a card twice on one board)', async () => {
     await mirror(ann);
+    const third = (await ann.post(`/site-api/workspaces/${wsA}/boards`, {name: 'Third', lanes: ['T']})).json.board.id as number;
+    const laneC = (await boardRead(ann, third)).lanes[0].id as number;
+    expect((await mirror(ann, card, third, laneC)).status).toBe(201);
     const res = await ann.post(`/site-api/cards/${card}/move-to-board`, {boardId: boardB, laneId: laneB2});
     expect(res.status).toBe(200);
+    // The row on the target board is gone (in the move's own transaction); the mirror on the third board stays.
+    expect((await db.cardMirror.findMany({where: {cardId: card}, select: {boardId: true}})).map(m => m.boardId)).toEqual([third]);
     const b = await boardRead(ann);
     expect(b.mirrors).toEqual([]);
-    expect((await ann.get(`/site-api/cards/${card}/links`)).json.mirrors).toEqual([]);
+    expect(((await ann.get(`/site-api/cards/${card}/links`)).json.mirrors as J[]).map(m => m.boardId)).toEqual([third]);
+  });
+
+  it('a change to the source card bumps every board mirroring it: the mirror\'s delta carries the new face (live)', async () => {
+    await mirror(ann);
+    const other = await newCard(ann, laneA, 'Not mirrored');
+    const rev = BigInt((await boardRead(cat)).board.rev);
+    // A card without mirrors changes: board B is not bumped.
+    expect((await ann.request('PATCH', `/site-api/cards/${other}`, {title: 'Still not mirrored'})).status).toBe(200);
+    expect(BigInt((await boardRead(cat)).board.rev)).toBe(rev);
+    // The source is renamed on board A: board B's rev goes up after the answer, and its delta has the new title.
+    expect((await ann.request('PATCH', `/site-api/cards/${card}`, {title: 'Launch plan v3'})).status).toBe(200);
+    expect(BigInt((await boardRead(cat)).board.rev)).toBeGreaterThan(rev);
+    const delta = (await cat.get(`/site-api/boards/${boardB}/changes?since=${rev}`)).json as J;
+    expect(delta.mirrors).toHaveLength(1);
+    expect(delta.mirrors[0].source.card.title).toBe('Launch plan v3');
+  });
+
+  it('mirror add and remove stamp the source card: its own board\'s delta carries it ("Mirrored on" refreshes)', async () => {
+    let rev = (await boardRead(ann, boardA)).board.rev;
+    expect((await mirror(ann)).status).toBe(201);
+    let delta = (await ann.get(`/site-api/boards/${boardA}/changes?since=${rev}`)).json as J;
+    expect((delta.cards as J[]).map(c => c.id)).toContain(card);
+    rev = delta.rev;
+    const [id] = await mirrorIds();
+    expect((await cat.delete(`/site-api/mirrors/${id}`)).status).toBe(200);
+    delta = (await ann.get(`/site-api/boards/${boardA}/changes?since=${rev}`)).json as J;
+    expect((delta.cards as J[]).map(c => c.id)).toContain(card);
+  });
+
+  it('caps the boards per card under a lock: two creates at 19 leave exactly 20', async () => {
+    const made = await db.board.createManyAndReturn({data: Array.from({length: 21}, (_, i) => ({workspaceId: wsA, name: `M${i}`})), select: {id: true}});
+    const lanes = await db.lane.createManyAndReturn({data: made.map(b => ({workspaceId: wsA, boardId: b.id, name: 'L', position: 'a0'})), select: {id: true, boardId: true}});
+    await db.cardMirror.createMany({data: lanes.slice(0, 19).map(l => ({workspaceId: wsA, cardId: card, boardId: l.boardId, laneId: l.id, position: 'a0'}))});
+    const [x, y] = [lanes[19]!, lanes[20]!];
+    const res = await Promise.all([mirror(ann, card, x.boardId, x.id), mirror(cat, card, y.boardId, y.id)]);
+    expect(res.map(r => r.status).sort()).toEqual([201, 409]);
+    expect(res.find(r => r.status === 409)!.json.error).toBe('mirror_limit');
+    expect(await db.cardMirror.count({where: {cardId: card}})).toBe(20);
   });
 
   it('an archived list on B hides its mirrors', async () => {

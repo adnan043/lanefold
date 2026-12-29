@@ -1265,7 +1265,7 @@ export const boardRoutes = new Hono()
       if (!head[0]) throw new BoardGone();
       // Full: roll it all back, so the numbers reserved above are not used up.
       if (!head[0].room) throw new LaneFull();
-      noteBoardChanged(ctx.boardId, workspaceId); // PERF-1: published after the answer (live.ts)
+      noteBoardChanged(ctx.boardId, workspaceId, head[0].rev); // PERF-1: published after the answer (live.ts)
       const {rev, first: firstNumber} = head[0];
       // 2. The last key is read AFTER the board lock (its own statement, so it sees every add committed before the
       //    lock was granted): two parallel adds never get the same keys.
@@ -1432,7 +1432,7 @@ export const boardRoutes = new Hono()
       if (!row?.rev) throw new BoardGone();
       if (!row.moved) throw new StaleMove(); // rolls back the rev bump: nothing changed
       if (!row.room) throw row.open ? new LaneFull() : new LaneGone(); // rolls back the bump and the card update
-      noteBoardChanged(ctx.boardId, workspaceId); // PERF-1: published after the answer (live.ts)
+      noteBoardChanged(ctx.boardId, workspaceId, row.rev); // PERF-1: published after the answer (live.ts)
       const rev = row.rev;
       return {rev, key};
     })
