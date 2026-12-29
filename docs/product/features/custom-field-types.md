@@ -33,8 +33,8 @@ This adds three more, like Trello's and Jira's: **multi-select**, **URL** and **
 - No card-face display: Lanefold has no "show on the card front" setting for any custom field yet, so none of the
   types shows on the card face.
 - No board filter by custom field: the board filter and saved filters don't filter custom fields for any type.
-- Copying a list, card templates, the Trello import, the board export, the account export and the public share page
-  don't carry custom field values today, so they don't carry these either.
+- Duplicating a board, copying a list, card templates, the Trello import, the board export, the account export and the public share page
+  don't carry custom fields or their values today, so they don't carry these either.
 - A field's type can't be changed after it's made (as before).
 - No link preview, title fetch or favicon for URL fields.
 
