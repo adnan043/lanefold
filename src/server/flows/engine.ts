@@ -6,6 +6,8 @@ import {getEntitlements, MAX_CARDS_PER_LANE} from '../entitlements';
 import {notify} from '../notifications';
 import {type FlowAction, type FlowConfig, MAX_FLOWS_PER_BOARD, readConfig, type TriggerKind} from './config';
 import {releaseFlowRuns, reserveFlowRuns} from './runs';
+import {queueWebhookInputs} from '../webhooks/deliver';
+import type {WebhookEventInput} from '../webhooks/events';
 
 /**
  * The Flows engine (Phase 7). A small, bounded interpreter that runs AFTER a card write has committed
@@ -108,7 +110,13 @@ type Ctx = {
   run: Run;
   /** Reads that are the same for every card of one applyFlow call (who may be assigned, the flow's label), read once. */
   memo: Map<string, Promise<unknown>>;
+  /** Roadmap item 12: webhook events of this applyFlow call's actions (no actor), queued once at its end. */
+  hooks: WebhookEventInput[];
 };
+
+const hookOf = (ctx: Ctx, event: Omit<WebhookEventInput, 'workspaceId' | 'boardId' | 'cardId' | 'actorId'>): WebhookEventInput => ({
+  ...event, workspaceId: ctx.board.workspaceId, boardId: ctx.board.id, cardId: ctx.cardId, actorId: null,
+});
 
 /** `load()` once per applyFlow call for `key`; every card of the batch shares the answer. */
 function once<T>(ctx: Ctx, key: string, load: () => Promise<T>): Promise<T> {
@@ -165,7 +173,9 @@ async function doAssign(ctx: Ctx, userId: number): Promise<Outcome> {
     await activity(tx, ctx, 'card.member_added', meta(ctx, {userId}));
     return true;
   });
-  if (done) await notify(db, [userId], {workspaceId: board.workspaceId, actorId: null, boardId: board.id, cardId, kind: 'assigned'});
+  if (!done) return;
+  ctx.hooks.push(hookOf(ctx, {type: 'card.updated', changes: ['members']}));
+  await notify(db, [userId], {workspaceId: board.workspaceId, actorId: null, boardId: board.id, cardId, kind: 'assigned'});
 }
 
 async function doLabel(ctx: Ctx, labelId: number): Promise<Outcome> {
@@ -175,23 +185,27 @@ async function doLabel(ctx: Ctx, labelId: number): Promise<Outcome> {
   );
   if (!label) return;
   if (await db.cardLabel.findFirst({where: {cardId, labelId}, select: {cardId: true}})) return;
-  await inTx(ctx, async tx => {
+  const done = await inTx(ctx, async tx => {
     const rev = await bump(tx, board.id, board.workspaceId);
     await touch(tx, ctx, rev);
     const made = await tx.cardLabel.createMany({data: [{cardId, labelId}], skipDuplicates: true});
     if (!made.count) throw new Skip();
     await activity(tx, ctx, 'card.label_added', meta(ctx, {labelId, name: label.name}));
+    return true;
   });
+  if (done) ctx.hooks.push(hookOf(ctx, {type: 'card.updated', changes: ['labels']}));
 }
 
 async function doComment(ctx: Ctx, body: string): Promise<Outcome> {
   const {board, cardId} = ctx;
-  await inTx(ctx, async tx => {
+  const commentId = await inTx(ctx, async tx => {
     const rev = await bump(tx, board.id, board.workspaceId);
     await touch(tx, ctx, rev, {commentCount: {increment: 1}});
     const created = await tx.comment.create({data: {workspaceId: board.workspaceId, cardId, authorId: null, bodyMd: body}, select: {id: true}});
     await activity(tx, ctx, 'comment.created', meta(ctx, {commentId: created.id}));
+    return created.id;
   });
+  if (commentId) ctx.hooks.push(hookOf(ctx, {type: 'comment.created', commentId}));
 }
 
 async function doMove(ctx: Ctx, laneId: number): Promise<Outcome> {
@@ -220,6 +234,7 @@ async function doMove(ctx: Ctx, laneId: number): Promise<Outcome> {
     await activity(tx, ctx, 'card.moved', meta(ctx, {from: card.laneId, to: laneId}));
     return {moved: laneId, from: card.laneId};
   });
+  if (out) ctx.hooks.push(hookOf(ctx, {type: 'card.moved', fromListId: out.from, toListId: out.moved}));
   return out ?? undefined;
 }
 
@@ -293,6 +308,7 @@ export async function applyFlow(
   let left = await reserveFlowRuns(db, board.workspaceId, runnable, runLimit);
   let spent = false;
   const memo = new Map<string, Promise<unknown>>();
+  const hooks: WebhookEventInput[] = [];
   try {
     for (const cardId of fresh) {
       const key = `${flow.id}:${cardId}`;
@@ -310,7 +326,7 @@ export async function applyFlow(
       }
       left--;
       run.seen.add(key);
-      const ctx: Ctx = {db, board, cardId, flow: {id: flow.id, name: flow.name}, kind, run, memo};
+      const ctx: Ctx = {db, board, cardId, flow: {id: flow.id, name: flow.name}, kind, run, memo, hooks};
       for (const action of config.actions) {
         // A chained flow (onMove) may have spent the shared budget part-way through this card.
         if (run.budget.left <= 0) break;
@@ -327,6 +343,8 @@ export async function applyFlow(
     }
   } finally {
     if (left > 0) await releaseUnused(db, board.workspaceId, left);
+    // Already background work (after the answer, or a job): queued now, one call for the batch. Never throws.
+    await queueWebhookInputs(db, hooks);
   }
   if (spent) console.warn(`flows: workspace ${board.workspaceId} has used this month's flow runs`);
   return null;

@@ -64,6 +64,10 @@ export const AUDIT_ACTIONS = new Set([
   'flow.create',
   'flow.update',
   'flow.delete',
+  'webhook.created',
+  'webhook.updated',
+  'webhook.deleted',
+  'webhook.secret_rotated',
 ]);
 
 /** Widths (in tenths) of the faded lines behind the Team plan offer: different, so they read as sentences. */

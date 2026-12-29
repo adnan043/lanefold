@@ -9,6 +9,8 @@ import {boardPeople} from '../field-people';
 import {personIds} from '../field-shapes';
 import {FIELD_VALUE_LIMITS} from '../../lib/field-values';
 import {frozenWorkspaces, MAX_CARDS_PER_LANE} from '../entitlements';
+import {queueWebhookInputs} from '../webhooks/deliver';
+import type {WebhookEventInput} from '../webhooks/events';
 
 /**
  * Recurring cards: the job behind `card_recurrences` (list and hourly schedule `recurring-cards` in background.json).
@@ -59,10 +61,12 @@ export async function runRecurringCards(db: PrismaClient, now: Date = new Date()
       select: {cardId: true, nextRunOn: true, card: {select: {workspaceId: true}}},
     });
     const frozen = rules.length ? await frozenWorkspaces(db, rules.map(rule => rule.card.workspaceId), readOnly) : new Set<number>();
+    // Roadmap item 12: the page's new cards, one `card.created` each (no actor: the job made them), queued after the page.
+    const made: WebhookEventInput[] = [];
     for (const rule of rules) {
       result.scanned++;
       try {
-        const outcome = await runOne(db, rule.cardId, day(rule.nextRunOn), today, frozen.has(rule.card.workspaceId));
+        const outcome = await runOne(db, rule.cardId, day(rule.nextRunOn), today, frozen.has(rule.card.workspaceId), made);
         result[outcome]++;
       } catch (error) {
         result.failed++;
@@ -70,6 +74,7 @@ export async function runRecurringCards(db: PrismaClient, now: Date = new Date()
         console.error(`recurring-cards card ${rule.cardId}: ${(error as Error).message}`);
       }
     }
+    await queueWebhookInputs(db, made);
     if (rules.length < RULES_PER_PAGE) break;
     const last = rules[rules.length - 1]!;
     cursor = {on: last.nextRunOn, id: last.cardId};
@@ -78,8 +83,16 @@ export async function runRecurringCards(db: PrismaClient, now: Date = new Date()
 }
 
 /** `frozen`: the card's workspace makes nothing today (read-only plan, or gone), checked for the whole page up front. */
-async function runOne(db: PrismaClient, cardId: number, due: string, today: string, frozen: boolean): Promise<'created' | 'skipped' | 'disabled'> {
-  return db.$transaction(async tx => {
+async function runOne(
+  db: PrismaClient,
+  cardId: number,
+  due: string,
+  today: string,
+  frozen: boolean,
+  made: WebhookEventInput[],
+): Promise<'created' | 'skipped' | 'disabled'> {
+  let created: WebhookEventInput | null = null;
+  const outcome = await db.$transaction(async tx => {
     // `created_by` is the activity's actor only while that person still exists: a rule whose creator deleted their
     // account keeps running with no actor (the FK is ON DELETE SET NULL; the join also covers an id left from before it).
     const locked = await tx.$queryRaw<
@@ -164,8 +177,12 @@ async function runOne(db: PrismaClient, cardId: number, due: string, today: stri
     await tx.activity.create({
       data: {workspaceId: src.workspaceId, boardId: src.boardId, cardId: copy.id, actorId: row.created_by, kind: 'card.created', meta: {title: src.title, recurring: true, copiedFrom: cardId}},
     });
+    created = {type: 'card.created', workspaceId: src.workspaceId, boardId: src.boardId, cardId: copy.id, actorId: null};
     return settle(true);
   });
+  // Only once the transaction has committed.
+  if (outcome === 'created' && created) made.push(created);
+  return outcome;
 }
 
 

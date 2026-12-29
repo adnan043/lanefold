@@ -14,6 +14,7 @@ import {boardAccess, notFound, boardReachable} from '../workspaces';
 import {hasUnstorableChars, idOf, invalid, textField, UNSTORABLE_MESSAGE, type FieldError} from '../validation';
 import {atomically, body, bumpRev, cardCtx, dateOnly, eligible, errAt, finish, Gone, hexOf, badHex, noStore, refused, send, type Parsed} from './card-detail';
 import {Prisma} from '../../generated/prisma/client';
+import {webhooksAfterResponse} from '../webhooks/deliver';
 
 /**
  * Custom fields (Trello's "Custom Fields"): a board defines them, every card on it can hold a value.
@@ -358,7 +359,10 @@ export const cardFieldRoutes = new Hono()
     });
     if (out === 'full') return c.json(problem('lane_card_limit', `A list holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
     if (out === 'lane_gone') return notFound(c, 'lane');
-    return out ? c.json(out, 201) : notFound(c, 'card');
+    if (!out) return notFound(c, 'card');
+    // Roadmap item 12: the copy is a new card for the workspace's webhooks.
+    await webhooksAfterResponse(c, db, [{type: 'card.created', workspaceId: ctx.workspaceId, boardId: ctx.boardId, cardId: out.cardId, actorId: userId}]);
+    return c.json(out, 201);
   })
 
   /* ---- a card's value ---- */

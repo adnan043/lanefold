@@ -641,6 +641,8 @@ const FAMILY: [prefix: string, key: string][] = [
   ['card.field', 'field'],
   ['field.', 'field'],
   ['card.dependency', 'dependency'],
+  ['card.link', 'link'],
+  ['card.mirror', 'mirror'],
   ['card.', 'updated'],
   ['checklist.', 'checklist'],
   ['comment.', 'comment'],

@@ -57,6 +57,11 @@ Read only through `config` (`src/platform/config.ts`) and `config.ownerSecret('N
 | email set up on the platform | owner, platform dashboard (Plugins → Email: a sending domain; the app's Plugins tab: its sender) | access-approved emails, notification emails, the morning digest email, billing alert emails | nothing is emailed; the `/dashboard` overview tells the owner why (`app_settings.email_problem`) |
 | Storage and a pack | owner, platform Storage tab | file uploads | uploads answer `E_STORAGE_NEEDS_PACK` |
 | sandbox prices `pro-monthly`, `team-monthly` | owner, `npm run platform -- prices add ...` | plan checkout | billing says "Payments are not set up yet" |
+**Changing `JWT_SECRET`** also changes every outgoing webhook's signing secret (they are derived from it,
+`docs/product/features/webhooks.md` "Signing"). Receivers then refuse every request and each endpoint turns itself
+off after 20 failures in a row. After a change, ask each workspace's owners or admins to open Settings › Webhooks,
+rotate each webhook's secret and give the new one to its receiver, then turn the webhook back on.
+
 The server reads no owner secret (`config.ownerSecret`) any more: email is the platform's own (since roadmap item 1, 2026-12-22). Never put a secret's value in `.env`, a doc, a log or git.
 
 ## 3c. Migrations: order, repeat-safety, destructive ones (checked 2026-11-04)
@@ -130,7 +135,7 @@ opts an address out, restores the rows as a backup would, replays the ledger and
 - Owner steps: (1) create sandbox prices `npm run platform -- prices add --key pro-monthly ...` and `--key team-monthly ...` (see `docs/agent/payments.md`); until both exist, billing shows "Payments are not set up yet" and checkout answers 404 `e_price_not_found`. (2) Turn on Storage and a Storage pack (uploads answer `E_STORAGE_NEEDS_PACK` before). (3) The owner opens the admin with "View as admin" in the platform dashboard (nothing to set). (4) Move the owner's own test workspace to Team via the sandbox checkout. Show `TestModeBadge` wherever checkout appears. Going live later = connect a gateway.
 
 ## 8. Background jobs (`background.json`; wired in `src/server/background.ts`, handlers in `src/server/jobs/`)
-15 lists, 10 of them scheduled (checked 2026-12-22 against `background.json`; `npm run platform -- jobs` prints "ok (15 list(s), 10 schedule(s))"; `tests/background-handlers.test.ts` checks this table names every list).
+16 lists, 10 of them scheduled (checked 2026-12-29 against `background.json`; `npm run platform -- jobs` prints "ok (16 list(s), 10 schedule(s))"; `tests/background-handlers.test.ts` checks this table names every list).
 | Job | Schedule (UTC) | What |
 |---|---|---|
 | `notification-emails` | every 5 min | Email mentions and assignments to people who switched it on. |
@@ -148,6 +153,7 @@ opts an address out, restores the rows as a backup would, replays the ledger and
 | `flow-events` | not scheduled; sent after a bulk move of more than 20 cards on a board that has a Flow for it (`src/server/after-response.ts`) | Run those Flows on the job runner (60 s, retried, visible in the Jobs tab) instead of after the answer. |
 | `notify-retry` | not scheduled; sent when a notification a route made after its answer failed (`src/server/after-response.ts`) | Make that one notification again (retried by the platform). |
 | `billing-alert-emails` | not scheduled; sent when a billing alert is recorded (`src/server/billing-alerts.ts`) | Email the alert (ids only) to the address saved on the dashboard's Billing screen; a problem is shown on the alert (`src/server/jobs/billing-alert-email.ts`). |
+| `webhook-deliveries` | not scheduled; armed by card changes (at most one job now and one two minutes ahead per minute, `src/server/webhooks/deliver.ts`), and by retries | Send outgoing webhooks that are due: signed POSTs, 10 s timeout, retries about a day, an endpoint turned off after 20 failed deliveries in a row. The hourly `old-data-cleanup` also deletes delivery rows older than 14 days and arms a job for anything overdue. |
 Handlers are idempotent and bounded (keyset pages and a time budget inside the 60 s run). Check with `npm run platform -- jobs`. Work a route does after its answer (`afterResponse`) logs a failure as `E_AFTER_RESPONSE_FAILED <label>`; search the Worker log for that code.
 
 ## 8b. Email (the platform's own; roadmap item 1, 2026-12-22)

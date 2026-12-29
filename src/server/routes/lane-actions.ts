@@ -8,6 +8,7 @@ import {reserveCardNumbers} from '../card-number';
 import {MAX_CARDS_PER_LANE} from '../entitlements';
 import {softLimited} from '../soft-limit';
 import {idOf, invalid, objectOf, textField} from '../validation';
+import {webhooksAfterResponse} from '../webhooks/deliver';
 import {notFound} from '../workspaces';
 import {bumpRev, keysAtEnd, laneFor, MAX_LANES, noStore, order, refused, writeTx, type Tx} from './boards';
 
@@ -197,7 +198,7 @@ export const laneActionRoutes = new Hono()
           tx.card.findFirst({where: {workspaceId, laneId: toLaneId, archivedAt: null}, orderBy: [...order('desc')], select: {position: true}}),
         ]);
         const moving = ids.slice(0, MAX_CARDS_PER_LANE).map(r => r.id);
-        if (!moving.length) return {moved: 0, rev};
+        if (!moving.length) return {moved: 0, rev, ids: [] as number[]};
         const keys = keysAtEnd(last?.position ?? null, moving.length);
         const meta = JSON.stringify({laneId: ctx.lane.id, toLaneId, cards: moving.length});
         // ONE statement: the target's cap (so two parallel moves cannot both pass it), the cards, the source counter and
@@ -223,16 +224,26 @@ export const laneActionRoutes = new Hono()
             INSERT INTO activity (workspace_id, board_id, actor_id, kind, meta)
             SELECT ${workspaceId}::int, ${ctx.boardId}::int, ${userId}::int, 'lane.moved', ${meta}::jsonb
             WHERE EXISTS (SELECT 1 FROM t)
+          ), m AS (
+            -- One card.moved row per card moved (partOf: the board feed shows only the lane.moved row above; the card's
+            -- history and the flow metrics need where each card went).
+            INSERT INTO activity (workspace_id, board_id, card_id, actor_id, kind, meta)
+            SELECT ${workspaceId}::int, ${ctx.boardId}::int, k.id, ${userId}::int, 'card.moved',
+                   jsonb_build_object('from', ${ctx.lane.id}::int, 'to', ${toLaneId}::int, 'partOf', 'lane.moved')
+            FROM k
           )
           SELECT EXISTS (SELECT 1 FROM t) AS room,
                  EXISTS (SELECT 1 FROM lanes WHERE id = ${toLaneId}::int AND board_id = ${ctx.boardId}::int AND archived_at IS NULL) AS open`;
         if (!row?.room) throw new Refuse(row?.open ? 'lane_full' : 'not_found');
-        return {moved: moving.length, rev};
+        return {moved: moving.length, rev, ids: moving};
       })
       .catch(refusal);
     if (out === 'not_found') return notFound(c, 'lane');
     if (out === 'lane_full') return c.json(problem('lane_full', `A list holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
     if (out === 'limit_reached') return c.json(problem('limit_reached', 'Limit reached.'), 409);
+    // Roadmap item 12: one `card.moved` per card.
+    const from = ctx.lane.id;
+    await webhooksAfterResponse(c, db, out.ids.map(cardId => ({type: 'card.moved' as const, workspaceId, boardId: ctx.boardId, cardId, actorId: userId, fromListId: from, toListId: toLaneId})));
     return c.json({moved: out.moved, rev: String(out.rev)});
   })
 
@@ -245,7 +256,7 @@ export const laneActionRoutes = new Hono()
       const rev = await bumpRev(tx, ctx.boardId, workspaceId);
       // ONE statement under the lock: archive the lane's open cards, lower its counter by that many, and write the
       // activity row, the last two only when a card was archived.
-      const [row] = await tx.$queryRaw<{archived: number}[]>`
+      const [row] = await tx.$queryRaw<{archived: number; ids: number[]}[]>`
         WITH k AS (
           UPDATE cards SET archived_at = now(), updated_rev = ${rev}::bigint, updated_at = now()
           WHERE workspace_id = ${workspaceId}::int AND board_id = ${ctx.boardId}::int AND lane_id = ${ctx.lane.id}::int AND archived_at IS NULL
@@ -259,10 +270,18 @@ export const laneActionRoutes = new Hono()
           INSERT INTO activity (workspace_id, board_id, actor_id, kind, meta)
           SELECT ${workspaceId}::int, ${ctx.boardId}::int, ${userId}::int, 'lane.updated', jsonb_build_object('laneId', ${ctx.lane.id}::int, 'archivedCards', n.c)
           FROM n WHERE n.c > 0
+        ), m AS (
+          -- One card.archived row per card (partOf: the board feed shows only the lane.updated row above).
+          INSERT INTO activity (workspace_id, board_id, card_id, actor_id, kind, meta)
+          SELECT ${workspaceId}::int, ${ctx.boardId}::int, k.id, ${userId}::int, 'card.archived', jsonb_build_object('partOf', 'lane.updated')
+          FROM k
         )
-        SELECT c AS archived FROM n`;
-      return {archived: row?.archived ?? 0, rev};
+        SELECT c AS archived, (SELECT COALESCE(array_agg(id), '{}') FROM k) AS ids FROM n`;
+      return {archived: row?.archived ?? 0, ids: row?.ids ?? [], rev};
     });
+    // Roadmap item 12: one `card.archived` per card, for exactly the cards this statement archived (its own RETURNING),
+    // so a card restored or edited right after can't drop out of the events.
+    await webhooksAfterResponse(c, c.var.db, out.ids.map(cardId => ({type: 'card.archived' as const, workspaceId, boardId: ctx.boardId, cardId, actorId: userId})));
     return c.json({archived: out.archived, rev: String(out.rev)});
   })
 

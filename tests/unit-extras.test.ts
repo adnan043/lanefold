@@ -228,8 +228,8 @@ describe('computeEntitlements edge cases', () => {
     expect(e.inGrace).toBe(false);
   });
   it('flows feature follows maxFlows; FREE_FOR_ALL unlocks all', () => {
-    expect(computeEntitlements({limits: PLAN, workspace: ws(), mode: 'PAID', now: NOW}).features).toEqual({auditLog: false, flows: false});
-    expect(computeEntitlements({limits: PLAN, workspace: ws(), mode: 'FREE_FOR_ALL', now: NOW}).features).toEqual({auditLog: true, flows: true});
+    expect(computeEntitlements({limits: PLAN, workspace: ws(), mode: 'PAID', now: NOW}).features).toEqual({auditLog: false, flows: false, flowMetrics: false, webhooks: false});
+    expect(computeEntitlements({limits: PLAN, workspace: ws(), mode: 'FREE_FOR_ALL', now: NOW}).features).toEqual({auditLog: true, flows: true, flowMetrics: true, webhooks: true});
   });
   it('FREE_FOR_ALL never reports upgradeUi', () => {
     expect(computeEntitlements({limits: PLAN, workspace: ws({memberCount: 9999}), mode: 'FREE_FOR_ALL', now: NOW}).upgradeUi).toBe(false);

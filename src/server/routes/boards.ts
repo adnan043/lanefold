@@ -8,7 +8,8 @@ import {dropNotificationsForPrivateBoard} from '../notification-cleanup';
 
 import {Prisma, type PrismaClient} from '../../generated/prisma/client';
 import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
-import {withFaces} from '../card-faces';
+import {faceExtras, foldFaces, withFaces} from '../card-faces';
+import {mirrorRows, mirrorSourceIds, mirrorsOut} from '../card-links';
 import {boardLimitMessage, boardLimitReached, getEntitlements, MAX_CARDS_PER_LANE} from '../entitlements';
 import {notifyWatchers} from '../card-watch';
 import {runFlows} from '../flows/engine';
@@ -18,7 +19,9 @@ import {noteBoardChanged} from '../live';
 import {boardAccess, membership, notFound, rankOf, resolveBoardRole, type BoardAccess, type BoardRole, boardReachable} from '../workspaces';
 import {bgImageUrl} from '../bg-image';
 import {HEX_RE, idOf, intField, invalid, objectOf, textField, type FieldError} from '../validation';
-import {afterResponse} from '../after-response';
+import {afterResponse, type WithExecutionCtx} from '../after-response';
+import {webhooksAfterResponse} from '../webhooks/deliver';
+import {cardChangeEvents, changedFields} from '../webhooks/events';
 import {isDemoViewer, refuseDemo} from '../demo-guard';
 import {boardAccessGated, cardWithAccess, laneWithAccess, workspaceReadOnly, type Gated} from '../board-access-via';
 
@@ -843,7 +846,7 @@ export const boardRoutes = new Hono()
     // Board and lanes in parallel, then ONE statement for the cards: a UNION ALL of per-lane LIMIT queries
     // that each walk the partial open index (a window function over the whole board sorts every open card).
     // The board's own columns came with the access check; only the star is left to read (same round trip as the lanes).
-    const [star, watch, lanes, prefs] = await Promise.all([
+    const [star, watch, lanes, prefs, mirrorList] = await Promise.all([
       db.boardStar.findFirst({where: {userId, boardId: ctx.boardId}, select: {userId: true}}),
       // Board watch: this person's own flag, on the key (board_id, user_id), in the same round trip.
       db.boardWatcher.findFirst({where: {boardId: ctx.boardId, userId, workspaceId}, select: {userId: true}}),
@@ -855,6 +858,9 @@ export const boardRoutes = new Hono()
       }),
       // This person's own pins and watches on this board: one more read in the same round trip.
       db.lanePref.findMany({where: {userId, workspaceId, boardId: ctx.boardId}, take: MAX_LANES, select: {laneId: true, pinned: true, watching: true}}),
+      // Mirrors of other boards' cards shown here (docs/product/features/card-links.md): one more read in this round trip;
+      // a source the viewer can't open comes back without any of its fields.
+      mirrorRows(db, workspaceId, ctx.boardId, userId),
     ]);
     const prefOf = new Map(prefs.map(p => [p.laneId, p]));
     const cards = lanes.length
@@ -915,7 +921,10 @@ export const boardRoutes = new Hono()
     }
     // Labels, assignees and cover for every card in the answer: three more statements for the WHOLE board (a fourth,
     // in the same round trip, for my own votes while Voting is on).
-    const faced = new Map((await withFaces(c.var.db, workspaceId, [...byLane.values()].flat(), access.voting ? userId : null)).map(card => [card.id, card]));
+    // The mirrors' source cards share this face read (same workspace): still one round trip for the whole board.
+    const shown = [...byLane.values()].flat();
+    const extras = await faceExtras(c.var.db, workspaceId, [...shown.map(card => card.id), ...mirrorSourceIds(mirrorList)], access.voting ? userId : null);
+    const faced = new Map(foldFaces(shown, extras).map(card => [card.id, card]));
     return c.json({
       board: {
         id: ctx.boardId,
@@ -946,6 +955,7 @@ export const boardRoutes = new Hono()
         const pref = prefOf.get(l.id);
         return {...laneShape(l), pinned: pref?.pinned ?? false, watching: pref?.watching ?? false, cards: list, loaded: list.length > 0 || l.cardCount === 0, hasMore: l.cardCount > list.length};
       }),
+      mirrors: mirrorsOut(mirrorList, extras),
     });
   })
 
@@ -1075,24 +1085,31 @@ export const boardRoutes = new Hono()
     // the same way; the client ignores an answer older than what it holds.
     if (since >= board.rev) return c.json({...head, truncated: false, lanes: [], cards: [], removed: []});
     const upto = {gt: since, lte: board.rev};
-    const [lanes, cards, exits] = await Promise.all([
+    const [lanes, cards, exits, mirrorList] = await Promise.all([
       db.lane.findMany({where: {workspaceId, boardId: ctx.boardId, updatedRev: upto}, orderBy: {updatedRev: 'asc'}, take: CHANGES_CAP + 1, select: laneCols}),
       db.card.findMany({where: {workspaceId, boardId: ctx.boardId, updatedRev: upto}, orderBy: {updatedRev: 'asc'}, take: CHANGES_CAP + 1, select: cardCols}),
       // Cards that left this board for another one (their rows now carry the other board's id, so the read above
       // cannot see them): the client drops them. The (board_id, rev) index serves it.
       db.cardBoardExit.findMany({where: {boardId: ctx.boardId, workspaceId, rev: upto}, orderBy: {rev: 'asc'}, take: CHANGES_CAP + 1, select: {cardId: true}}),
+      // Every change on this board also sends its mirrors again, in full (at most MIRRORS_PER_BOARD), so their source
+      // cards' faces are as fresh as the board (docs/product/features/card-links.md).
+      mirrorRows(db, workspaceId, ctx.boardId, c.var.viewer.id!),
     ]);
     // Too many changes for a delta: the client reloads the board instead.
     const truncated = lanes.length > CHANGES_CAP || cards.length > CHANGES_CAP || exits.length > CHANGES_CAP;
     // A card that left and came back within the range is in `cards` (it is here now): never also removed.
     const here = new Set(cards.map(card => card.id));
     const removed = [...new Set(exits.map(e => e.cardId))].filter(id => !here.has(id));
+    if (truncated) return c.json({...head, truncated, lanes: [], cards: [], removed: []});
+    const shaped = cards.map(cardShape);
+    const extras = await faceExtras(db, workspaceId, [...shaped.map(card => card.id), ...mirrorSourceIds(mirrorList)], board.voting ? c.var.viewer.id! : null);
     return c.json({
       ...head,
       truncated,
-      lanes: truncated ? [] : lanes.map(laneShape),
-      cards: truncated ? [] : await withFaces(db, workspaceId, cards.map(cardShape), board.voting ? c.var.viewer.id! : null),
-      removed: truncated ? [] : removed,
+      lanes: lanes.map(laneShape),
+      cards: foldFaces(shaped, extras),
+      removed,
+      mirrors: mirrorsOut(mirrorList, extras),
     });
   })
 
@@ -1250,7 +1267,7 @@ export const boardRoutes = new Hono()
       if (!head[0]) throw new BoardGone();
       // Full: roll it all back, so the numbers reserved above are not used up.
       if (!head[0].room) throw new LaneFull();
-      noteBoardChanged(ctx.boardId, workspaceId); // PERF-1: published after the answer (live.ts)
+      noteBoardChanged(ctx.boardId, workspaceId, head[0].rev); // PERF-1: published after the answer (live.ts)
       const {rev, first: firstNumber} = head[0];
       // 2. The last key is read AFTER the board lock (its own statement, so it sees every add committed before the
       //    lock was granted): two parallel adds never get the same keys.
@@ -1296,6 +1313,8 @@ export const boardRoutes = new Hono()
       if (first) await notifyWatchers(db, {workspaceId, boardId: ctx.boardId, cardId: first.id}, userId, 'card_created');
       await runFlows(db, out.cards.map(card => ({kind: 'card_created' as const, workspaceId, boardId: ctx.boardId, cardId: card.id, laneId: ctx.lane.id})));
     });
+    // Roadmap item 12: one `card.created` per card for the workspace's webhooks (after the answer, webhooks/deliver.ts).
+    await webhooksAfterResponse(c, db, out.cards.map(card => ({type: 'card.created' as const, workspaceId, boardId: ctx.boardId, cardId: card.id, actorId: userId})));
     return c.json({items: out.cards.map(cardShape), rev: String(out.rev)}, 201);
   })
 
@@ -1308,7 +1327,10 @@ export const boardRoutes = new Hono()
     const out = await writeTx(c.var.db, async tx => {
       const rev = await bumpRev(tx, ctx.boardId, workspaceId);
       // What it was, read under the board lock, so followers hear only about a real change.
-      const before = await tx.card.findFirst({where: {id: ctx.card.id, boardId: ctx.boardId, workspaceId}, select: {startDate: true, dueDate: true, completedAt: true}});
+      const before = await tx.card.findFirst({
+        where: {id: ctx.card.id, boardId: ctx.boardId, workspaceId},
+        select: {startDate: true, dueDate: true, completedAt: true, title: true, descriptionMd: true, dueAt: true, priority: true},
+      });
       // The same rule as the card panel (PATCH /cards/:id/details): a due day never before the start day. Checked
       // against the start as it is now, under the lock; throwing rolls the rev bump back.
       if (fields.dueDate && before?.startDate && before.startDate > fields.dueDate) throw new DatesOrder();
@@ -1326,6 +1348,9 @@ export const boardRoutes = new Hono()
         rev,
         dueChanged: fields.dueDate !== undefined && (fields.dueDate?.getTime() ?? null) !== (before?.dueDate?.getTime() ?? null),
         justCompleted: completed === true && before?.completedAt === null,
+        justReopened: completed === false && !!before?.completedAt,
+        // Webhooks (item 12): only the fields whose value really changed, against `before` (no extra read).
+        changed: changedFields(fields, before),
       };
     }).catch(err => {
       if (err instanceof DatesOrder) return 'dates' as const;
@@ -1340,6 +1365,7 @@ export const boardRoutes = new Hono()
       const db = c.var.db;
       await afterResponse(c, 'card watchers', () => notifyWatchers(db, watched, userId, event));
     }
+    await webhooksAfterResponse(c, c.var.db, cardChangeEvents(watched, userId, out.changed, out));
     return c.json({card: cardShape(out.card), rev: String(out.rev)});
   })
 
@@ -1417,7 +1443,7 @@ export const boardRoutes = new Hono()
       if (!row?.rev) throw new BoardGone();
       if (!row.moved) throw new StaleMove(); // rolls back the rev bump: nothing changed
       if (!row.room) throw row.open ? new LaneFull() : new LaneGone(); // rolls back the bump and the card update
-      noteBoardChanged(ctx.boardId, workspaceId); // PERF-1: published after the answer (live.ts)
+      noteBoardChanged(ctx.boardId, workspaceId, row.rev); // PERF-1: published after the answer (live.ts)
       const rev = row.rev;
       return {rev, key};
     })
@@ -1438,6 +1464,7 @@ export const boardRoutes = new Hono()
           runFlows(db, [{kind: 'card_moved', workspaceId, boardId: ctx.boardId, cardId: ctx.card.id, laneId, fromLaneId: from}]),
         ])
       );
+      await webhooksAfterResponse(c, db, [{type: 'card.moved', workspaceId, boardId: ctx.boardId, cardId: ctx.card.id, actorId: userId, fromListId: from, toListId: laneId}]);
     }
     return c.json({ok: true, rev: String(out.rev), position: out.key});
   })
@@ -1447,7 +1474,7 @@ export const boardRoutes = new Hono()
 
 /** Archive (`true`) or restore a card; the lane's counter follows in the same transaction. */
 async function archiveCard(
-  c: {var: {db: PrismaClient; viewer: {id?: number | null}}; req: {param: (name: string) => string}; json: (body: unknown, status?: 404 | 403 | 409) => Response},
+  c: WithExecutionCtx & {var: {db: PrismaClient; viewer: {id?: number | null}}; req: {param: (name: string) => string; url: string}; json: (body: unknown, status?: 404 | 403 | 409) => Response},
   archive: boolean
 ) {
   const userId = c.var.viewer.id!;
@@ -1492,5 +1519,8 @@ async function archiveCard(
     });
   if (rev === 'full') return c.json(problem('lane_card_limit', `A list holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
   if (rev === 'gone') return c.json(problem('not_found', 'No such list.'), 404);
-  return rev === null ? c.json(problem('not_found', 'No such card.'), 404) : c.json({ok: true, rev: String(rev)});
+  if (rev === null) return c.json(problem('not_found', 'No such card.'), 404);
+  if (archive) await webhooksAfterResponse(c, c.var.db, [{type: 'card.archived', workspaceId, boardId: ctx.boardId, cardId: ctx.card.id, actorId: userId}]);
+  return c.json({ok: true, rev: String(rev)});
 }
+

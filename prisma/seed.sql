@@ -70,4 +70,14 @@ JOIN (VALUES
 JOIN label ON label."name" = v.label
 ON CONFLICT DO NOTHING;
 
+-- A card link (docs/product/features/card-links.md): the menu fix relates to the homepage layout. Lower id first, as
+-- the app stores a `relates` link; the pair key makes a second run add nothing.
+INSERT INTO "card_links" ("workspace_id", "card_id", "linked_card_id", "kind")
+SELECT a."workspace_id", LEAST(a."id", b."id"), GREATEST(a."id", b."id"), 'relates'
+FROM "workspaces" w
+JOIN "cards" a ON a."workspace_id" = w."id" AND a."title" = 'Homepage layout'
+JOIN "cards" b ON b."workspace_id" = w."id" AND b."title" = 'Fix the menu on small phones'
+WHERE w."slug" = 'example-co-sample'
+ON CONFLICT DO NOTHING;
+
 COMMIT;

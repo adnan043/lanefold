@@ -50,6 +50,7 @@ type RS = {
   link: string;
   flow: string;
   template: string; // a card template authored by the workspace owner
+  mirror: string; // a mirror on this board (card-links.ts), of the set's second card
 };
 type Fx = {
   pub: RS; // workspace A, board visible to its members
@@ -147,6 +148,13 @@ const TABLE: Row[] = [
   // card-votes.ts: write access to the card (member and up); the board's Voting is off in the fixtures, so the allowed
   // roles answer 409 voting_off, after the access checks (no access 404, a viewer 403).
   row('PUT /cards/:id/vote', 'resource', {path: r => `/cards/${r.card}/vote`, body: () => ({voted: true}), min: 'member', priv: true}),
+  // ---- card-links.ts: links need write on the card (+ read on the other); mirrors read on the card + write on the target board ----
+  row('GET /cards/:id/links', 'resource', {path: r => `/cards/${r.card}/links`, priv: true}),
+  row('POST /cards/:id/links', 'resource', {path: r => `/cards/${r.card}/links`, body: r => ({cardId: Number(r.card2), kind: 'relates'}), min: 'member', priv: true}),
+  row('DELETE /cards/:id/links/:linkId', 'resource', {path: r => `/cards/${r.card}/links/2147483000`, min: 'member', priv: true}),
+  row('POST /cards/:id/mirrors', 'resource', {path: r => `/cards/${r.card}/mirrors`, body: r => ({boardId: Number(r.board), laneId: Number(r.lane1)}), min: 'member', priv: true}),
+  row('DELETE /mirrors/:id', 'resource', {path: r => `/mirrors/${r.mirror}`, min: 'member', priv: true}),
+  row('POST /mirrors/:id/move', 'resource', {path: r => `/mirrors/${r.mirror}/move`, body: r => ({laneId: Number(r.lane1)}), min: 'member', priv: true}),
   // ---- card-move-board.ts: to another board of the same workspace (the target needs write too) ----
   row('POST /cards/:id/move-to-board', 'resource', {path: r => `/cards/${r.card}/move-to-board`, body: r => ({boardId: Number(r.board), laneId: Number(r.lane2)}), min: 'member', priv: true}),
   row('POST /cards/:id/copy-to-board', 'resource', {path: r => `/cards/${r.card}/copy-to-board`, body: r => ({boardId: Number(r.board), laneId: Number(r.lane2)}), min: 'member', priv: true}),
@@ -154,6 +162,7 @@ const TABLE: Row[] = [
   row('GET /boards/:id/labels', 'resource', {path: r => `/boards/${r.board}/labels`, priv: true}),
   // ---- board-workload.ts: who has how much open work on one board (read access) ----
   row('GET /boards/:id/workload', 'resource', {path: r => `/boards/${r.board}/workload`, priv: true}),
+  row('GET /boards/:id/metrics', 'resource', {path: r => `/boards/${r.board}/metrics`, priv: true, noPositive: true, note: 'a plan feature: a Free fixture answers 403 plan_feature to members; flow-metrics.test.ts checks the readers'}),
   // ---- board-activity.ts: the board's activity feed (read access) ----
   row('GET /boards/:id/activity', 'resource', {path: r => `/boards/${r.board}/activity`, priv: true}),
   // ---- board-people.ts: everyone on one board, names and board roles (read access) ----
@@ -306,6 +315,19 @@ const TABLE: Row[] = [
 
   // ---- workspace-audit.ts ------------------------------------------------------------------
   row('GET /workspaces/:id/audit', 'resource', {path: r => `/workspaces/${r.ws}/audit`, min: 'admin'}),
+  // ---- webhooks.ts: workspace webhooks, owners and admins only (the hook id below never exists: refused calls never reach it) ----
+  row('GET /workspaces/:id/webhooks', 'resource', {path: r => `/workspaces/${r.ws}/webhooks`, min: 'admin'}),
+  row('POST /workspaces/:id/webhooks', 'resource', {path: r => `/workspaces/${r.ws}/webhooks`, body: () => ({url: 'https://hooks.example.com/x', events: ['card.created']}), min: 'admin'}),
+  row('PATCH /workspaces/:id/webhooks/:hookId', 'resource', {path: r => `/workspaces/${r.ws}/webhooks/999999`, body: () => ({enabled: false}), min: 'admin'}),
+  row('DELETE /workspaces/:id/webhooks/:hookId', 'resource', {path: r => `/workspaces/${r.ws}/webhooks/999999`, min: 'admin'}),
+  row('POST /workspaces/:id/webhooks/:hookId/rotate', 'resource', {path: r => `/workspaces/${r.ws}/webhooks/999999/rotate`, body: () => ({}), min: 'admin'}),
+  row('POST /workspaces/:id/webhooks/:hookId/test', 'resource', {path: r => `/workspaces/${r.ws}/webhooks/999999/test`, body: () => ({}), min: 'admin'}),
+  row('GET /workspaces/:id/webhooks/:hookId/deliveries', 'resource', {path: r => `/workspaces/${r.ws}/webhooks/999999/deliveries`, min: 'admin', noPositive: true}),
+  row('POST /workspaces/:id/webhooks/:hookId/deliveries/:deliveryId/redeliver', 'resource', {
+    path: r => `/workspaces/${r.ws}/webhooks/999999/deliveries/1/redeliver`,
+    body: () => ({}),
+    min: 'admin',
+  }),
 
   // ---- workspace-settings.ts ---------------------------------------------------------------
   row('PATCH /workspaces/:id', 'resource', {path: r => `/workspaces/${r.ws}`, body: () => ({name: 'x'}), min: 'admin'}),
@@ -568,7 +590,10 @@ describe.skipIf(!DATABASE_URL)('authz matrix (integration, real Postgres)', () =
         data: {workspaceId, kind: 'card', name: `ZQX${visibility === 'private' ? 'ALPHA' : tag} template`, payload: {title: 'template card'}, createdBy: ownerId},
         select: {id: true},
       });
+      // A mirror row of this board (same-board source: hidden from reads, still enough to check who may move or remove it).
+      const mirror = await db.cardMirror.create({data: {workspaceId, cardId: card2, boardId, laneId: lane2, position: 'a0', createdBy: ownerId}, select: {id: true}});
       return {
+        mirror: String(mirror.id),
         flow: String(flow.id),
         template: String(template.id),
         ws: String(workspaceId),

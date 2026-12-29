@@ -25,8 +25,10 @@ import {cardTemplateRoutes} from './routes/card-templates';
 import {cardFieldRoutes} from './routes/card-fields';
 import {cardRecurrenceRoutes} from './routes/card-recurrence';
 import {cardVoteRoutes} from './routes/card-votes';
+import {cardLinkRoutes} from './routes/card-links';
 import {cardMoveBoardRoutes} from './routes/card-move-board';
 import {boardWorkloadRoutes} from './routes/board-workload';
+import {boardMetricsRoutes} from './routes/board-metrics';
 import {boardActivityRoutes} from './routes/board-activity';
 import {cardBulkRoutes} from './routes/card-bulk';
 import {memberRoutes} from './routes/members';
@@ -48,6 +50,7 @@ import {boardAccessRequestRoutes} from './routes/board-access-requests';
 import {flowRoutes} from './routes/flows';
 import {publicBoardRoutes} from './routes/public-board';
 import {calendarFeedRoutes, calendarFileRoutes} from './routes/calendar-feed';
+import {webhookRoutes} from './routes/webhooks';
 import {emailSetupRoutes} from './routes/email-setup';
 import {accountExportRoutes} from './routes/account-export';
 import {userSearchRoutes} from './routes/user-search';
@@ -269,9 +272,11 @@ export const app = new Hono()
   .route('/', cardFieldRoutes)
   .route('/', cardRecurrenceRoutes)
   .route('/', cardVoteRoutes)
+  .route('/', cardLinkRoutes)
   .route('/', cardMoveBoardRoutes)
   .route('/', cardBulkRoutes)
   .route('/', boardWorkloadRoutes)
+  .route('/', boardMetricsRoutes)
   .route('/', boardActivityRoutes)
   .route('/', billingRoutes)
   .route('/', memberRoutes)
@@ -295,6 +300,7 @@ export const app = new Hono()
   .route('/', flowRoutes)
   .route('/', publicBoardRoutes)
   .route('/', calendarFeedRoutes)
+  .route('/', webhookRoutes)
   // The phone app's own routes, one folder per API version (src/server/mobile/). Keep this line.
   .route('/mobile', mobileRoutes)
 

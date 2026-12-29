@@ -26,6 +26,7 @@ export const SETTINGS_SECTIONS: readonly Section[] = [
   {to: '/settings/workspace', label: 'settings.general', short: 'nav.workspaceSettings', icon: 'briefcase', group: 'workspace'},
   {to: '/settings/billing', label: 'nav.billing', icon: 'credit-card', group: 'workspace'},
   {to: '/settings/audit', label: 'audit.title', icon: 'activity', group: 'workspace', admin: true},
+  {to: '/settings/webhooks', label: 'webhooks.title', icon: 'zap', group: 'workspace', admin: true},
   {to: '/settings/import-export', label: 'nav.importExport', icon: 'download', group: 'workspace'},
 ];
 

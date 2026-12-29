@@ -32,6 +32,7 @@ import type {BoardActions, Undoable} from './actions';
 import type {BulkUndoStep} from './bulk-run';
 import {boardPeopleQuery} from './board-people';
 import {CardFace, coverAttrs, SortableCard} from './card';
+import {LaneMirrors} from './mirrors';
 import type {LaneHandlers} from './lane';
 import {
   applyRowChange,
@@ -316,6 +317,7 @@ export function Swimlanes({
                 </section>
               );
             })}
+            {(data.mirrors?.length ?? 0) > 0 && <MirrorRow lanes={data.lanes} match={match} />}
           </div>
           <DragOverlay>
             {heldCard ? (
@@ -331,6 +333,28 @@ export function Swimlanes({
 }
 
 type CardHandlers = Parameters<typeof SortableCard>[0]['handlers'];
+
+/** Mirrors (docs/product/features/card-links.md): one last row under the groups, each list's mirrors in its column. */
+function MirrorRow({lanes, match}: {lanes: LaneT[]; match?: ((card: CardT) => boolean) | null}) {
+  const t = useT();
+  return (
+    <section className="lf-swim-row" aria-labelledby="swim-mirrors-h">
+      <h3 className="lf-swim-row-head" id="swim-mirrors-h">
+        <span className="lf-swim-toggle">
+          <Icon name="layers" size={16} />
+          <span className="lf-swim-name">{t('mirror.listLabel')}</span>
+        </span>
+      </h3>
+      <div className="lf-swim-cells">
+        {lanes.map(lane => (
+          <div key={lane.id} className="lf-swim-cell" role="group" aria-label={`${t('mirror.listLabel')}, ${lane.name}`}>
+            <LaneMirrors laneId={lane.id} match={match} />
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 /** One row × list: a drop target holding that row's cards of the list, sortable inside. */
 const SwimCell = memo(function SwimCell({row, lane, canWrite, handlers, over, label}: {row: RowKey; lane: LaneT; canWrite: boolean; handlers: CardHandlers; over: boolean; label: string}) {

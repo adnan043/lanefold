@@ -13,6 +13,7 @@ import {atomically, body, cardCtx, errAt, Gone, noStore, refused, seatFilter, se
 import {bumpRev, cardFinder, cardKeyAfter, writeTx, type Tx} from './boards';
 import {copyCardParts} from '../card-copy';
 import {afterResponse} from '../after-response';
+import {webhooksAfterResponse} from '../webhooks/deliver';
 
 /**
  * A card to ANOTHER board of the same workspace: move it (it keeps its id, so every link to it still works) or copy it.
@@ -157,6 +158,9 @@ export const cardMoveBoardRoutes = new Hono()
         await tx.cardFieldValue.deleteMany({where: {cardId: ctx.cardId, workspaceId}});
         await tx.cardFieldOption.deleteMany({where: {cardId: ctx.cardId, workspaceId}});
         await tx.cardRecurrence.deleteMany({where: {cardId: ctx.cardId, workspaceId}});
+        // Its mirror on the target board (card-links.md): the card itself is there now, so the mirror goes.
+        await tx.$executeRaw`
+          DELETE FROM card_mirrors WHERE card_id = ${ctx.cardId}::int AND board_id = ${boardId}::int AND workspace_id = ${workspaceId}::int`;
 
         // Labels follow by name; the old board's labels are then removed from the card.
         await tx.$executeRaw`
@@ -212,6 +216,8 @@ export const cardMoveBoardRoutes = new Hono()
     if (out === 'gone') return c.json(problem('not_found', 'No such list.'), 404);
     if (out === 'stale') return stale(c);
     await afterResponse(c, 'card watchers', () => notifyWatchers(db, {workspaceId, boardId, cardId: ctx.cardId}, userId, 'card_moved'));
+    // Roadmap item 12: `card.moved` on the board it is on now.
+    await webhooksAfterResponse(c, db, [{type: 'card.moved', workspaceId, boardId, cardId: ctx.cardId, actorId: userId, fromListId: from, toListId: laneId}]);
     return c.json({ok: true, boardId, laneId, position: out.position, number: out.number, rev: String(out.rev), sourceRev: String(out.sourceRev)});
   })
 
@@ -244,7 +250,10 @@ export const cardMoveBoardRoutes = new Hono()
     const out = await atomically(db, async tx => copyInto(tx, {workspaceId, userId, sourceCardId: ctx.cardId, src, target}))
       .catch(err => { if (err instanceof LaneFull) return 'full' as const; throw err; });
     if (out === 'full') return c.json(problem('lane_card_limit', `A list holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
-    return out && typeof out === 'object' ? c.json(out, 201) : notFound(c, 'card');
+    if (!out || typeof out !== 'object') return notFound(c, 'card');
+    // Roadmap item 12: the copy is a new card on the board it went to.
+    await webhooksAfterResponse(c, db, [{type: 'card.created', workspaceId, boardId: out.boardId, cardId: out.cardId, actorId: userId}]);
+    return c.json(out, 201);
   });
 
 const stale = (c: {json: (b: unknown, s: 409) => Response}) => c.json(problem('stale', 'That changed while you were working. Reloading the board.'), 409);

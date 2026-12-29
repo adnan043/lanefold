@@ -1,5 +1,7 @@
 import {DontRetry} from '../../platform/background';
+import {config} from '../../platform/config';
 import {getDb} from '../../platform/db';
+import {sweepWebhooks} from '../webhooks/deliver';
 import {cleanupDeletedFiles} from './files';
 import {cleanupOld, sweepEndedMemberships, sweepGrace} from './sweeps';
 
@@ -22,6 +24,10 @@ export const scheduledJobs = {
   },
   'old-data-cleanup': async (data: unknown) => {
     if (data !== null && data !== undefined && typeof data !== 'object') throw new DontRetry('The cleanup settings must be an object.');
-    await cleanupOld(database(), data);
+    const db = database();
+    await cleanupOld(db, data);
+    // Roadmap item 12: webhook deliveries older than 14 days, old drain slots, and a job for anything overdue.
+    // Its own failure never fails the cleanup above (logged, tried again next hour).
+    await sweepWebhooks(db, config.siteUrl).catch(err => console.error(`[webhooks] sweep failed: ${err instanceof Error ? err.message : String(err)}`));
   },
 };

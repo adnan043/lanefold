@@ -19,6 +19,7 @@ describe('settings menu (docs/product/features/settings-redesign.md)', () => {
       '/settings/workspace',
       '/settings/billing',
       '/settings/audit',
+      '/settings/webhooks',
       '/settings/import-export',
     ]);
     const routes = read('src/app/routes.tsx');
@@ -61,7 +62,7 @@ describe('one type scale on every settings screen', () => {
   });
 
   it('every settings screen is a SettingsPage (no old tab strip on top of a bare page)', () => {
-    for (const file of ['account', 'appearance', 'language', 'notifications', 'workspace', 'billing', 'audit', 'import-export']) {
+    for (const file of ['account', 'appearance', 'language', 'notifications', 'workspace', 'billing', 'audit', 'webhooks', 'import-export']) {
       const src = read(`src/app/settings/${file}.tsx`);
       expect(src, file).toContain('<SettingsPage');
       expect(src, file).not.toContain('<SettingsNav />');

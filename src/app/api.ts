@@ -193,11 +193,22 @@ export type BoardT = {
   /** Not a member of the board's workspace: sees only the boards they were added to (no search or workspace pages). */
   guest?: boolean;
 };
-export type BoardData = {board: BoardT; lanes: LaneT[]};
+/**
+ * A mirror on this board (docs/product/features/card-links.md): another board's card shown in one of this board's
+ * lists. `source` null: a card the viewer can't open (nothing of it is sent). Not a card of this board: never in a
+ * lane's `cards`, its counts or the views other than the Board view.
+ */
+export type MirrorT = {
+  id: number;
+  laneId: number;
+  position: string;
+  source: {cardId: number; boardId: number; boardName: string; card: CardT} | null;
+};
+export type BoardData = {board: BoardT; lanes: LaneT[]; mirrors?: MirrorT[]};
 /** The board fields a delta carries (name, visibility, background, and the caller's own role). */
 export type BoardDelta = Pick<BoardT, 'name' | 'visibility' | 'bgKind' | 'bgColor1' | 'bgColor2' | 'bgAngle' | 'bgPattern' | 'bgImage' | 'cardNumbers' | 'cardAging' | 'voting' | 'role' | 'canWrite' | 'canAdmin'>;
 /** `removed`: ids of cards that left this board for another one in the range (they are not in `cards`). */
-export type Delta = {rev: string; archived: boolean; truncated: boolean; board?: BoardDelta; lanes: Omit<LaneT, 'cards' | 'loaded' | 'hasMore'>[]; cards: CardT[]; removed?: number[]};
+export type Delta = {rev: string; archived: boolean; truncated: boolean; board?: BoardDelta; lanes: Omit<LaneT, 'cards' | 'loaded' | 'hasMore'>[]; cards: CardT[]; removed?: number[]; /** Every change sends the board's mirrors again, in full. */ mirrors?: MirrorT[]};
 
 /** `GET /site-api/memberships` rows (`src/server/routes/checkout.ts`). `workspaceId` scopes a row to a workspace's plan. */
 export type MembershipT = {
