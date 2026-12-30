@@ -1,5 +1,5 @@
--- Flows expansion (roadmap item 11, docs/product/features/flows-expansion.md). Expand only: one nullable column on
--- the small `flows` table (at most 30 rows per board) and three new tables; nothing existing changes meaning, safe for
+-- Flows expansion (roadmap item 11, docs/product/features/flows-expansion.md). Expand only: one nullable column and a
+-- wider trigger-kind check on the small `flows` table (at most 30 rows per board), and three new tables; nothing existing changes meaning, safe for
 -- the previous version of the code.
 --   flows.sweep_at      heartbeat of a running board-button or schedule sweep (resume_after is its cursor)
 --   flow_runs           the run log: ids and codes only, the last 50 per flow, 30 days
@@ -8,6 +8,13 @@
 BEGIN;
 
 ALTER TABLE "flows" ADD COLUMN "sweep_at" TIMESTAMPTZ(3);
+
+-- The new trigger kinds (src/server/flows/config.ts TRIGGER_KINDS). `flows` is small (at most 30 rows per board), so the
+-- check is replaced in place; the old code only ever writes the first three kinds, which stay allowed.
+ALTER TABLE "flows" DROP CONSTRAINT IF EXISTS "flows_trigger_kind_check";
+ALTER TABLE "flows" ADD CONSTRAINT "flows_trigger_kind_check" CHECK ("trigger_kind" IN (
+    'card_created', 'card_moved', 'daily_due', 'card_completed', 'label_added', 'member_added', 'comment_posted', 'due_set',
+    'checklist_done', 'card_archived', 'card_button', 'board_button', 'schedule'));
 
 CREATE TABLE "flow_runs" (
     "id" BIGSERIAL NOT NULL,
