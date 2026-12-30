@@ -8,6 +8,7 @@ import {notFound} from '../workspaces';
 import {body, dateOnly, errAt, noStore, type Parsed, seatFilter} from './card-detail';
 import {boardFor, bumpRev, cardFinder, DUE_BEFORE_START, keysAtEnd, refused} from './boards';
 import {flowsAfterResponse, notifyAfterResponse} from '../after-response';
+import type {FlowEvent} from '../flows/engine';
 import {webhooksAfterResponse} from '../webhooks/deliver';
 import type {CardChange, WebhookEventInput} from '../webhooks/events';
 
@@ -507,9 +508,12 @@ export const cardBulkRoutes = new Hono()
     await notifyAfterResponse(c, db, 'bulk assign', () => [{userIds: [assignee], input: {workspaceId, actorId: userId, boardId, cardId, kind: 'assigned'}}]);
   }
   if (out.moved.length && input.action === 'move') {
-    const events = out.moved.map(m => ({kind: 'card_moved' as const, workspaceId, boardId, cardId: m.id, laneId: input.laneId, fromLaneId: m.from}));
+    const events = out.moved.map(m => ({kind: 'card_moved' as const, workspaceId, boardId, cardId: m.id, laneId: input.laneId, fromLaneId: m.from, actorId: userId}));
     await flowsAfterResponse(c, db, events);
   }
+  // Roadmap item 11: the other triggers a bulk action fires, on the cards it really changed.
+  const triggered = bulkFlowEvents(input, out.touched, {workspaceId, boardId, actorId: userId});
+  if (triggered.length) await flowsAfterResponse(c, db, triggered);
   // Roadmap item 12: one webhook event per card the action changed (a bulk move of 3 cards is 3 `card.moved`).
   await webhooksAfterResponse(c, db, bulkWebhookEvents(input, {workspaceId, boardId, actorId: userId}, out.moved, out.touched));
   return c.json({
@@ -539,6 +543,16 @@ function touchedBy(
   const live = new Set(ids);
   if (input.action === 'set_due') return cards.filter(c => live.has(c.id) && dayOf(c.dueDate) !== dayOf(input.dueDate)).map(c => c.id);
   if (input.action === 'set_priority') return cards.filter(c => live.has(c.id) && c.priority !== input.priority).map(c => c.id);
+  return [];
+}
+
+/** Flow events (flows-expansion.md "Triggers") of a bulk action, for the cards it changed (`touchedBy`). */
+export function bulkFlowEvents(input: BulkInput, touched: readonly number[], base: {workspaceId: number; boardId: number; actorId: number}): FlowEvent[] {
+  const of = (cardId: number) => ({...base, cardId, laneId: 0});
+  if (input.action === 'label_add') return touched.map(id => ({...of(id), kind: 'label_added' as const, labelId: input.labelId}));
+  if (input.action === 'assign') return touched.map(id => ({...of(id), kind: 'member_added' as const, userId: input.userId}));
+  if (input.action === 'archive') return touched.map(id => ({...of(id), kind: 'card_archived' as const}));
+  if (input.action === 'set_due' && input.dueDate) return touched.map(id => ({...of(id), kind: 'due_set' as const}));
   return [];
 }
 

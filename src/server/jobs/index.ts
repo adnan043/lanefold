@@ -1,3 +1,4 @@
+import {sweepFlowData} from '../flows/cleanup';
 import {DontRetry} from '../../platform/background';
 import {config} from '../../platform/config';
 import {getDb} from '../../platform/db';
@@ -29,5 +30,7 @@ export const scheduledJobs = {
     // Roadmap item 12: webhook deliveries older than 14 days, old drain slots, and a job for anything overdue.
     // Its own failure never fails the cleanup above (logged, tried again next hour).
     await sweepWebhooks(db, config.siteUrl).catch(err => console.error(`[webhooks] sweep failed: ${err instanceof Error ? err.message : String(err)}`));
+    // Roadmap item 11: the Flows run log (30 days) and the email caps' old rows. Never throws.
+    await sweepFlowData(db);
   },
 };

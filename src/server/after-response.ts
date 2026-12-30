@@ -1,6 +1,9 @@
 import type {PrismaClient} from '../generated/prisma/client';
 import {JobRejected, runsJobsLocally, sendJob} from '../platform/background';
+import {EVENT_KINDS} from './flows/config';
 import {type FlowEvent, runFlows} from './flows/engine';
+import {runFlowEmail} from './flows/mailer';
+import {readSweep, runSweepPage} from './jobs/flows';
 import {withLiveEvents} from './live';
 import {NOTIFY_RETRY_LIST, notifyOrThrow, type NotifyCall} from './notifications';
 
@@ -97,7 +100,7 @@ export const INLINE_FLOW_EVENTS = 20;
 /** The most events one job carries (a bulk action touches at most 50 cards). */
 export const MAX_FLOW_EVENTS = 50;
 
-const FLOW_EVENT_KINDS = new Set<FlowEvent['kind']>(['card_created', 'card_moved']);
+const FLOW_EVENT_KINDS = new Set<FlowEvent['kind']>(EVENT_KINDS);
 const isId = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
 
 /**
@@ -106,6 +109,8 @@ const isId = (v: unknown): v is number => typeof v === 'number' && Number.isSafe
  * `waitUntil`: the platform gives it a full 60 s run, retries it if the run is cut, and the owner sees it in the Jobs
  * tab. It is sent only when the board has an enabled flow for this trigger, so ordinary bulk moves spend none of the
  * site's job sends. A refused send runs the flows here, as before. In the Preview and locally it always runs here.
+ * Every route that fires a trigger (flows-expansion.md "Triggers") calls this; with no enabled flow of that kind on
+ * the board, `runFlows` stops after one indexed read.
  */
 export async function flowsAfterResponse(
   c: WithExecutionCtx & {readonly req: {readonly url: string}},
@@ -144,18 +149,41 @@ export function readFlowEvents(data: unknown): FlowEvent[] | null {
   const out: FlowEvent[] = [];
   for (const e of raw as Record<string, unknown>[]) {
     if (!e || typeof e !== 'object') return null;
-    const {kind, workspaceId, boardId, cardId, laneId, fromLaneId} = e;
-    if (!FLOW_EVENT_KINDS.has(kind as FlowEvent['kind']) || !isId(workspaceId) || !isId(boardId) || !isId(cardId) || !isId(laneId)) return null;
+    const {kind, workspaceId, boardId, cardId, laneId, fromLaneId, labelId, userId, actorId} = e;
+    if (!FLOW_EVENT_KINDS.has(kind as FlowEvent['kind']) || !isId(workspaceId) || !isId(boardId) || !isId(cardId)) return null;
+    if (!(laneId === 0 || isId(laneId))) return null;
     if (fromLaneId !== undefined && !isId(fromLaneId)) return null;
-    out.push({kind: kind as FlowEvent['kind'], workspaceId, boardId, cardId, laneId, ...(fromLaneId !== undefined ? {fromLaneId} : {})});
+    if (labelId !== undefined && !isId(labelId)) return null;
+    if (userId !== undefined && !isId(userId)) return null;
+    if (actorId !== undefined && actorId !== null && !isId(actorId)) return null;
+    out.push({
+      kind: kind as FlowEvent['kind'], workspaceId, boardId, cardId, laneId: laneId as number,
+      ...(fromLaneId !== undefined ? {fromLaneId} : {}),
+      ...(labelId !== undefined ? {labelId} : {}),
+      ...(userId !== undefined ? {userId} : {}),
+      ...(actorId !== undefined ? {actorId: actorId as number | null} : {}),
+    });
   }
   const first = out[0]!;
   if (out.some(e => e.boardId !== first.boardId || e.workspaceId !== first.workspaceId || e.kind !== first.kind)) return null;
   return out;
 }
 
-/** The `flow-events` handler: the same engine, bounded the same way (its budget is sized to the events). */
+/**
+ * The `flow-events` handler. Three kinds of data (flows-expansion.md "Jobs"): card events (the same engine, bounded
+ * the same way: its budget is sized to the events), a board-button or schedule sweep page, and one email action.
+ */
 export async function runFlowEventsJob(db: PrismaClient, data: unknown): Promise<void> {
+  if (data && typeof data === 'object' && 'sweep' in data) {
+    const sweep = readSweep(data);
+    if (!sweep) return void console.warn('flow-events: sweep data is not valid; skipped');
+    await runSweepPage(db, sweep);
+    return;
+  }
+  if (data && typeof data === 'object' && 'email' in data) {
+    await runFlowEmail(db, data);
+    return;
+  }
   const events = readFlowEvents(data);
   if (!events) {
     console.warn('flow-events: job data is not a list of card events; skipped');
