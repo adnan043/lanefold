@@ -3,6 +3,7 @@ import {describe, expect, it} from 'vitest';
 import {linkRefusal, parseSubCardBody, SUB_CARDS_PER_PARENT, subCardTitle} from '../src/server/sub-cards';
 import {hasSubCardMeta, subCardProgress} from '../src/app/boards/sub-card-logic';
 import type {CardT} from '../src/app/api';
+import {sortRows} from '../src/app/boards/views/view-logic';
 
 /** Sub-cards (docs/product/features/sub-cards.md): the pure rules. */
 describe('parseSubCardBody', () => {
@@ -76,5 +77,19 @@ describe('card face', () => {
     expect(hasSubCardMeta(card({parentId: null}))).toBe(false);
     expect(hasSubCardMeta(card({parentId: 4}))).toBe(true);
     expect(hasSubCardMeta(card({subTotal: 1, subDone: 0}))).toBe(true);
+  });
+});
+
+describe('table view', () => {
+  it('sorts the Sub-cards column by share done, cards with none last in both directions', () => {
+    const row = (id: number, subTotal?: number, subDone?: number) => ({
+      card: {id, laneId: 1, title: `c${id}`, position: `a${id}`, priority: 'none', dueDate: null, completed: false, checklistTotal: 0, checklistDone: 0, commentCount: 0, attachmentCount: 0, archived: false, subTotal, subDone} as CardT,
+      laneId: 1,
+      laneName: 'L',
+      laneIndex: 0,
+    });
+    const rows = [row(1, 4, 1), row(2), row(3, 2, 2), row(4, 3, 0)];
+    expect(sortRows(rows, {key: 'subcards', dir: 'asc'}).map(r => r.card.id)).toEqual([4, 1, 3, 2]);
+    expect(sortRows(rows, {key: 'subcards', dir: 'desc'}).map(r => r.card.id)).toEqual([3, 1, 4, 2]);
   });
 });

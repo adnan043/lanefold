@@ -41,6 +41,7 @@ const CARD_PARTS: [prefix: string, key: string][] = [
   ['card.template', 'ba.card.template'],
   ['card.link', 'ba.card.links'],
   ['card.mirror', 'ba.card.mirrors'],
+  ['card.subcard', 'ba.card.subcards'],
 ];
 
 const LIST_KEYS: Record<string, string> = {
