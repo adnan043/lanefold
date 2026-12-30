@@ -49,8 +49,8 @@ import {writeTx} from './boards';
  * their query (not a member: 404). Export asks `canAdmin` (board admins and workspace owners/admins); a seat below: 403.
  */
 
-const IMPORT_START = 'board.import_started';
-const BOARDS_PER_HOUR = 20;
+export const IMPORT_START = 'board.import_started';
+export const BOARDS_PER_HOUR = 20;
 const EXPORTS_PER_HOUR = 20;
 /**
  * Largest export in ONE answer without a cursor: more cards stop the stream and say `truncated` (the browser then pages
@@ -77,7 +77,7 @@ const readOnly = (c: {json: (b: unknown, s: 409) => Response}) =>
 type Tx = Parameters<Parameters<PrismaClient['$transaction']>[0]>[0];
 
 
-function keysAtEnd(last: string | null, n: number): string[] {
+export function keysAtEnd(last: string | null, n: number): string[] {
   const keys: string[] = [];
   let prev = last;
   for (let i = 0; i < n; i++) {
@@ -88,7 +88,7 @@ function keysAtEnd(last: string | null, n: number): string[] {
 }
 
 /** Boards this person created in this workspace in the last hour (bounded read). */
-async function recentBoards(db: PrismaClient, workspaceId: number, userId: number): Promise<number> {
+export async function recentBoards(db: PrismaClient, workspaceId: number, userId: number): Promise<number> {
   const rows = await db.board.findMany({
     where: {workspaceId, createdBy: userId, createdAt: {gt: new Date(Date.now() - 3_600_000)}},
     select: {id: true},
@@ -160,15 +160,15 @@ const chunkBody = validator('json', (value, c) => {
 
 /* ---------------------------------------------------------- import record */
 
-type StartMeta = {workspaceId: number; boardId: number; totalCards: number; lanes: Record<string, number>; labels: Record<string, number>};
+export type StartMeta = {source?: string; workspaceId: number; boardId: number; totalCards: number; lanes: Record<string, number>; labels: Record<string, number>};
 
 /** A map lookup that only sees the map's OWN keys: an export can name a lane `constructor` or `__proto__`. */
-const own = (map: Record<string, number>, key: string): number | undefined => (Object.hasOwn(map, key) ? map[key] : undefined);
+export const own = (map: Record<string, number>, key: string): number | undefined => (Object.hasOwn(map, key) ? map[key] : undefined);
 
 const isIdMap = (v: unknown): v is Record<string, number> =>
   typeof v === 'object' && v !== null && !Array.isArray(v) && Object.values(v).every(n => Number.isSafeInteger(n));
 
-function readMeta(meta: unknown): StartMeta | null {
+export function readMeta(meta: unknown): StartMeta | null {
   const m = objectOf(meta);
   if (!m || !Number.isSafeInteger(m.workspaceId) || !Number.isSafeInteger(m.boardId) || !Number.isSafeInteger(m.totalCards)) return null;
   if (!isIdMap(m.lanes) || !isIdMap(m.labels)) return null;
@@ -176,7 +176,7 @@ function readMeta(meta: unknown): StartMeta | null {
 }
 
 /** The start record of ONE import of THIS user (the actor is IN the where: nobody reads another person's import). */
-const startRecord = (db: PrismaClient | Tx, userId: number, importId: string) =>
+export const startRecord = (db: PrismaClient | Tx, userId: number, importId: string) =>
   db.auditEvent.findFirst({
     where: {actorUserId: userId, action: IMPORT_START, targetType: 'import', targetId: importId},
     orderBy: {id: 'asc'},
@@ -651,7 +651,7 @@ export const importExportRoutes = new Hono()
     const earlier = await startRecord(db, userId, body.importId);
     const resumed = earlier ? readMeta(earlier.meta) : null;
     if (earlier) {
-      if (!resumed || resumed.workspaceId !== workspaceId) return c.json(problem('import_id_used', 'That import key belongs to another import.'), 409);
+      if (!resumed || resumed.workspaceId !== workspaceId || resumed.source !== undefined) return c.json(problem('import_id_used', 'That import key belongs to another import.'), 409);
       const access = await boardAccess(db, resumed.boardId, userId);
       if (!access || access.workspaceId !== workspaceId) return notFound(c, 'board');
       return c.json({board: {id: resumed.boardId}, lanes: resumed.lanes, labels: resumed.labels, resumed: true});
@@ -731,7 +731,8 @@ export const importExportRoutes = new Hono()
     // The import must be this person's, for THIS board (a key of another board or person is "not found").
     const record = await startRecord(db, userId, body.importId);
     const meta = record ? readMeta(record.meta) : null;
-    if (!meta || meta.boardId !== boardId || meta.workspaceId !== workspaceId) return notFound(c, 'import');
+    // A CSV or Jira import (card-import.ts) has its own chunk route and card shape.
+    if (!meta || meta.boardId !== boardId || meta.workspaceId !== workspaceId || meta.source !== undefined) return notFound(c, 'import');
 
     let result: {created: number; skipped: number; rev: bigint};
     try {

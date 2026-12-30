@@ -119,6 +119,7 @@ model User {
   templatesCreated       CardTemplate[]
   timeEntries            TimeEntry[]
   webhooksCreated        WebhookEndpoint[]
+  workspaceExports       WorkspaceExport[]
   timer                  TimeTimer?
   calendarFeed           CalendarFeed?
 
@@ -574,6 +575,7 @@ model Workspace {
   flowEmailDays FlowEmailDay[]
   templates     CardTemplate[]
   webhooks      WebhookEndpoint[]
+  exports       WorkspaceExport[]
   creator       User?               @relation("WorkspaceCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
   archiver      User?               @relation("WorkspaceArchivedBy", fields: [archivedBy], references: [id], onDelete: SetNull)
 
@@ -1898,4 +1900,42 @@ model WebhookDrainSlot {
 
   @@index([createdAt])
   @@map("webhook_drain_slots")
+}
+
+/// Workspace export (roadmap item 18, docs/product/features/import-export.md): one JSON file of the whole workspace,
+/// made by the `workspace-export` job and kept in platform storage (private) for 7 days. One `queued`/`running` row per
+/// workspace (the partial unique index `workspace_exports_one_active_idx`, SQL only). Deleting a row queues its file in
+/// `file_deletions` (trigger `lanefold_workspace_export_file`, SQL only).
+model WorkspaceExport {
+  id           Int       @id @default(autoincrement())
+  workspaceId  Int       @map("workspace_id")
+  /// Who asked; only they may download it. Null once their account is gone.
+  requestedBy  Int?      @map("requested_by")
+  /// `queued`, `running`, `ready` or `failed` (CHECK in SQL).
+  status       String    @default("queued") @db.VarChar(10)
+  /// The platform file id once uploaded; never a link.
+  fileId       String?   @map("file_id") @db.VarChar(32)
+  sizeBytes    Int       @default(0) @map("size_bytes")
+  boards       Int       @default(0)
+  cards        Int       @default(0)
+  /// The file stopped at the size or time budget (it still ends cleanly, with the counts).
+  truncated    Boolean   @default(false)
+  /// Why it failed (a short code shown in Settings), else null.
+  error        String?   @db.VarChar(32)
+  /// Why the email did not go (`not_set_up`, `no_address`…), else null. The link is in Settings either way.
+  emailProblem String?   @map("email_problem") @db.VarChar(32)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  startedAt    DateTime? @map("started_at") @db.Timestamptz(3)
+  finishedAt   DateTime? @map("finished_at") @db.Timestamptz(3)
+  /// The download stops and the hourly cleanup deletes the row (and so the file) after this time.
+  expiresAt    DateTime? @map("expires_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  requester User?     @relation(fields: [requestedBy], references: [id], onDelete: SetNull)
+
+  /// The daily count and the status read of one workspace.
+  @@index([workspaceId, createdAt])
+  @@index([requestedBy])
+  @@index([expiresAt])
+  @@map("workspace_exports")
 }

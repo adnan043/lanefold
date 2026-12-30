@@ -389,6 +389,27 @@ const TABLE: Row[] = [
     min: 'member',
     priv: true,
   }),
+  // ---- card-import.ts (roadmap item 18): CSV / Jira import, as the Trello import (member and up; chunk: write on the board) ---
+  row('POST /workspaces/:id/import/cards/dry-run', 'resource', {
+    path: r => `/workspaces/${r.ws}/import/cards/dry-run`,
+    body: () => ({source: 'csv', counts: {cards: 1, lanes: 1, labels: 0, maxLaneCards: 1, comments: 0, subCards: 0}, laneCards: [{name: 'Todo', cards: 1}], people: []}),
+    min: 'member',
+  }),
+  row('POST /workspaces/:id/import/cards/start', 'resource', {
+    path: r => `/workspaces/${r.ws}/import/cards/start`,
+    body: () => ({importId: 'authz-matrix-csv', source: 'csv', name: 'ZQX csv', lanes: [{ext: 'l1', name: 'Todo'}], labels: [], people: [], totalCards: 1}),
+    min: 'member',
+  }),
+  row('POST /boards/:id/import/cards', 'resource', {
+    path: r => `/boards/${r.board}/import/cards`,
+    body: () => ({importId: 'authz-matrix-csv', cards: [{ext: 'c1', lane: 'l1', title: 'x', desc: '', due: null, done: false, priority: 'none', labels: [], people: [], parent: null, comments: []}]}),
+    min: 'member',
+    priv: true,
+  }),
+  // ---- workspace-export.ts (roadmap item 18): owners and admins; a Team feature (the Free fixture answers 403 plan_feature) ---
+  row('GET /workspaces/:id/export', 'resource', {path: r => `/workspaces/${r.ws}/export`, min: 'admin'}),
+  row('POST /workspaces/:id/export', 'resource', {path: r => `/workspaces/${r.ws}/export`, min: 'admin', note: 'Team plan: workspace-export.test.ts checks the allowed start'}),
+  row('GET /workspaces/:id/export/:exportId/download', 'resource', {path: r => `/workspaces/${r.ws}/export/999999/download`, min: 'admin', noPositive: true}),
   row('GET /boards/:id/export.json', 'resource', {path: r => `/boards/${r.board}/export.json`, min: 'admin', priv: true, noPositive: true}),
   row('GET /boards/:id/export.csv', 'resource', {path: r => `/boards/${r.board}/export.csv`, min: 'admin', priv: true, noPositive: true}),
 

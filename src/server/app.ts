@@ -40,6 +40,8 @@ import {notificationEmailRoutes} from './routes/notification-email';
 import {notificationRoutes} from './routes/notifications';
 import {savedFilterRoutes} from './routes/saved-filters';
 import {importExportRoutes} from './routes/import-export';
+import {cardImportRoutes} from './routes/card-import';
+import {workspaceExportRoutes} from './routes/workspace-export';
 import {searchRoutes} from './routes/search';
 import {mobileRoutes} from './mobile';
 import {siteRoutes} from './routes/site';
@@ -292,6 +294,8 @@ export const app = new Hono()
   .route('/', userSearchRoutes)
   .route('/', restoreLedgerRoutes)
   .route('/', importExportRoutes)
+  .route('/', cardImportRoutes)
+  .route('/', workspaceExportRoutes)
   .route('/', accountPreflightRoutes)
   .route('/', accountExportRoutes)
   .route('/', boardShareRoutes)
