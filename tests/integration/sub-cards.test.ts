@@ -198,7 +198,11 @@ describe.skipIf(!DATABASE_URL)('sub-cards (integration, real Postgres)', () => {
     expect(await db.checklistItem.count({where: {id: inner.id}})).toBe(1);
     // A viewer, another workspace.
     expect((await vic.post(`/site-api/checklist-items/${items[1].id}/to-sub-card`, {})).status).toBe(403);
-    expect((await bob.post(`/site-api/checklist-items/${items[1].id}/to-sub-card`, {})).status).toBe(404);
+    // Another workspace: the same 404 as an item that does not exist (no oracle on item ids).
+    const outsider = await bob.post(`/site-api/checklist-items/${items[1].id}/to-sub-card`, {});
+    const missing = await bob.post(`/site-api/checklist-items/2147483000/to-sub-card`, {});
+    expect([outsider.status, outsider.json]).toEqual([missing.status, missing.json]);
+    expect(outsider.status).toBe(404);
   });
 
   it('a move to another board unlinks the card from its parent and frees its own sub-cards, with the parent stamped', async () => {

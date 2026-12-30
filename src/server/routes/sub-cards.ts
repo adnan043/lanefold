@@ -252,7 +252,8 @@ export const subCardRoutes = new Hono()
     if (!item || item.checklist.workspaceId !== item.workspaceId) return notFound(c, 'item');
     const [demo, ctx] = await Promise.all([isDemoViewer(c), cardCtx(db, userId, item.checklist.cardId, 'write')]);
     if (demo) return refuseDemo(c);
-    if (refused(ctx)) return send(c, ctx);
+    // A card the person can't reach answers exactly like a missing item (never "No such card": no oracle on item ids).
+    if (refused(ctx)) return ctx.status === 404 ? notFound(c, 'item') : send(c, ctx);
     if (ctx.workspaceId !== item.workspaceId) return notFound(c, 'item');
     const {workspaceId, boardId, cardId: parentId} = ctx;
     const checklistId = item.checklist.id;

@@ -101,7 +101,15 @@ model says so).
 - Board read `GET /boards/:id`, lane pages and the delta: every card face carries `parentId` (only when the parent is on
   the same board), `subTotal` and `subDone`, from ONE more statement inside the card face read (`faceExtras`, in its
   existing parallel round trip). Round trips: board read 4 (access; star, watch, lanes, prefs, mirrors; cards; faces),
-  delta 3 (access; lanes, cards, parents of changed cards, exits, mirrors; faces), both unchanged.
+  delta 3 (access; lanes, cards, parents of changed cards, exits, mirrors; faces), both unchanged. The parents read takes
+  the changed cards off the `(board_id, updated_rev)` index (bounded), then their parents by primary key
+  (`sub-cards.ts` `parentsOfChanged`; Prisma's relation filter planned it as a correlated EXISTS ordered by id, which
+  can walk the table, so it is raw SQL).
+- Writes: the access read (with the demo check beside it) and one transaction. A new sub-card is BEGIN, the board lock,
+  the parent's state, the list's room with the number and last key (one statement), the card, then the parent's stamp
+  with the activity and the follower (one statement), COMMIT; linking, removing and converting are shorter or the same.
+- Converting an item of a card the person can't reach answers exactly like an item that does not exist (404, the same
+  body): no oracle on item ids.
 
 ## UI
 
@@ -115,9 +123,8 @@ model says so).
 
 ## Edge cases
 
-- **Parent archived**: its sub-cards keep the link; their panel shows "Sub-card of …" with Archived; no new sub-cards
-  until it is restored (404 as for any write to an archived card). Removing a sub-card still works from the sub-card's
-  own panel (the write is on the parent: 404 while it is archived, so restore it first; said in the error).
+- **Parent archived**: its sub-cards keep the link; their panel shows "Sub-card of …" with Archived and no Remove; no
+  new sub-cards and no removing until it is restored (404, as for any write to an archived card).
 - **Sub-card archived**: not counted, still listed in the panel with Archived; restored, it counts again.
 - **A card in an archived list**: counted like any card that is not archived (lists don't archive their cards' rows).
 - **Moved to another board**: unlinked both ways (decision 7). A move back doesn't re-link.
