@@ -151,6 +151,7 @@ describe('server guard: queries', () => {
     'src/server/jobs/notification-email.ts': 'the opt-in recipient\'s OWN address, read at send time and handed to the mail sender only; never stored, logged or returned',
     'src/server/routes/members.ts': 'member directory: selected only to build maskEmail(), shown to admins+ (never the full address)',
     'src/server/routes/account-export.ts': 'PRIV-4 data export: the signed-in person\'s OWN row (where id = viewer), returned only to them',
+    'src/server/workspace-export.ts': 'roadmap item 18: the export requester\'s OWN sign-in address, read in the job and handed to sendEmail() only; never written into the file, stored, logged or returned',
     'src/server/routes/user-search.ts': 'admin Users list (site:user:read): full address only to the site owner or the user themselves, maskEmail() for every other admin, as the template\'s /admin/users does',
   };
   it('no email selected in a Prisma select (another person\'s address never leaves the server)', () => {

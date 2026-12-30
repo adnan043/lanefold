@@ -17,6 +17,8 @@ import {dryRunMatches} from './import-binding';
 import {useWriteCooldown} from '../write-cooldown';
 import {useWorkspace} from '../workspace';
 import {SettingsPage, SettingsRow, SettingsSection} from './parts';
+import {ImportCards} from './import-cards';
+import {WorkspaceExport} from './workspace-export';
 
 type DryRun = {canImport: boolean; problems: {code: string; limit?: number; value?: number}[]};
 type Loaded = {workspaceId: number; fileName: string; plan: ImportPlan; summary: ImportSummary; warnings: ImportWarning[]; dry: DryRun; importId: string};
@@ -328,6 +330,8 @@ export function ImportExport() {
           </div>
         </SettingsSection>
       )}
+      {current && canImport && <ImportCards workspaceId={current.id} />}
+      {current && (current.role === 'owner' || current.role === 'admin') && <WorkspaceExport workspaceId={current.id} />}
       {current && (
         <SettingsSection title={t('importExport.export.title')}>
           <SettingsRow label={t('importExport.export.rowTitle')} description={t('importExport.export.body')}>

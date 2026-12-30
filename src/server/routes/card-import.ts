@@ -260,7 +260,8 @@ export const cardImportRoutes = new Hono()
     if (lanes.length + newLanes > CARD_IMPORT_LIMITS.lanes) problems.push({code: 'too_many_lanes', limit: CARD_IMPORT_LIMITS.lanes, value: lanes.length + newLanes});
     // An existing board's labels are matched by name at start (which decides exactly); here only a board already full.
     if (access ? n.labels > 0 && labels.length >= LABELS_PER_BOARD : n.labels > LABELS_PER_BOARD) problems.push({code: 'too_many_labels', limit: LABELS_PER_BOARD, value: labels.length + n.labels});
-    const fullest = access ? Math.max(0, ...body.laneCards.map(l => (laneByName.get(nameKey(l.name)) ?? 0) + l.cards)) : n.maxLaneCards;
+    const laneList = body.laneCards;
+    const fullest = access ? Math.max(0, ...laneList.map(l => (laneByName.get(nameKey(l.name)) ?? 0) + l.cards)) : n.maxLaneCards;
     if (fullest > MAX_CARDS_PER_LANE) problems.push({code: 'lane_full', limit: MAX_CARDS_PER_LANE, value: fullest});
     return c.json({
       canImport: problems.length === 0,
@@ -369,7 +370,9 @@ export const cardImportRoutes = new Hono()
         if (!fresh.length) return {created: 0, skipped: body.cards.length, unlinked: 0, rev: access.rev};
         if (limit.limited) throw new ChunkLimited();
         const rev = await bumpRev(tx, boardId, workspaceId);
-        const already = await tx.card.count({where: {boardId, importId: body.importId}});
+        // Cards this import made so far: a bounded count (at most the announced total + 1 rows, unique index (board_id, import_id, external_id)).
+        const [{n: already}] = await tx.$queryRaw<{n: number}[]>`
+          SELECT count(*)::int AS n FROM (SELECT 1 FROM cards WHERE board_id = ${boardId} AND import_id = ${body.importId} LIMIT ${meta.totalCards + 1}) t`;
         if (already + fresh.length > meta.totalCards) throw new TooManyCards();
         if (fresh.some(card => own(meta.lanes, card.lane) === undefined)) throw new UnknownLane();
 
