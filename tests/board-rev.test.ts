@@ -15,10 +15,10 @@ function files(dir: string): string[] {
 /**
  * CODE-4: the board's rev is bumped in ONE place (src/server/board-rev.ts). The only other statements allowed to write
  * `rev = rev + 1` are the two single-statement CTEs in boards.ts that bump it together with their own write in one
- * round trip (adding cards with their numbers; moving a card).
+ * round trip (adding cards with their numbers; moving a card), in services/boards.ts since roadmap item 21.
  */
 // live.ts: the boards showing a mirror of a card that changed (card-links.md), bumped after the answer in one statement.
-const ALLOWED: Record<string, number> = {'src/server/board-rev.ts': 1, 'src/server/routes/boards.ts': 2, 'src/server/live.ts': 1};
+const ALLOWED: Record<string, number> = {'src/server/board-rev.ts': 1, 'src/server/services/boards.ts': 2, 'src/server/live.ts': 1};
 
 describe('CODE-4: one board rev bump', () => {
   it('`rev = rev + 1` on boards appears only in board-rev.ts (and the two fused CTEs of boards.ts)', () => {

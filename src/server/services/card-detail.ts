@@ -486,7 +486,9 @@ export async function namesOf(db: PrismaClient, ids: Iterable<number | null>): P
  */
 /** Who can see a board, as SQL on `workspace_members m` (one copy in card-board-move.ts, re-exported for the routes). */
 export {seatFilter};
-export const seats = (ctx: Ctx) => seatFilter({visibility: ctx.access.visibility, boardId: ctx.boardId, inboxOf: ctx.inboxOf, guest: ctx.access.guest});
+/** What `seatFilter` and `nameable` read: a card's context (`Ctx`), or a board's for a card about to be made. */
+export type Seatable = {workspaceId: number; boardId: number; inboxOf: number | null; access: {visibility: string; guest: boolean}};
+export const seats = (ctx: Seatable) => seatFilter({visibility: ctx.access.visibility, boardId: ctx.boardId, inboxOf: ctx.inboxOf, guest: ctx.access.guest});
 
 /**
  * The people a card may name (assign, @mention, notify): active workspace members who can see the board
@@ -495,7 +497,7 @@ export const seats = (ctx: Ctx) => seatFilter({visibility: ctx.access.visibility
  * workspace; a personal Inbox board has no guests. Both sets are read by index (workspace members of this workspace,
  * seats of this board), never a scan of all users.
  */
-export const nameable = (ctx: Ctx) => Prisma.sql`
+export const nameable = (ctx: Seatable) => Prisma.sql`
   SELECT m.user_id FROM workspace_members m WHERE m.workspace_id = ${ctx.workspaceId} ${seats(ctx)}
   ${ctx.inboxOf === null ? Prisma.sql`UNION SELECT g.user_id FROM board_members g WHERE g.board_id = ${ctx.boardId}` : Prisma.empty}`;
 

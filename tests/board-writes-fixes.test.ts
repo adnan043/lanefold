@@ -34,8 +34,9 @@ describe('board-writes fixes (unit)', () => {
     const manifest = JSON.parse(readFileSync('background.json', 'utf8')) as {schedules: Record<string, {cron?: string; every?: string}>};
     expect(manifest.schedules['due-reminders']?.cron).toBe(`*/${SWEEP_MINUTES} * * * *`);
     expect(SWEEP_MINUTES).toBeLessThanOrEqual(5);
-    const routes = readFileSync('src/server/routes/card-detail.ts', 'utf8');
-    expect(routes).not.toMatch(/sendJob|scheduleTimedReminder|scheduleItemReminder/);
+    for (const path of ['src/server/routes/card-detail.ts', 'src/server/services/card-detail.ts']) {
+      expect(readFileSync(path, 'utf8'), path).not.toMatch(/sendJob|scheduleTimedReminder|scheduleItemReminder/);
+    }
   });
 
   it('DATA-6: export cursors round-trip and anything else is refused', () => {
