@@ -15,6 +15,8 @@ import {type QuickTarget, setQuickAction} from './quick-action';
 import {MAX_SELECTED, useIsSelected, useSelection, useSelectMode} from './selection';
 import {useCardAge} from './aging-context';
 import {useVotingOn} from './voting-context';
+import {SubCardMeta} from './sub-card-meta';
+import {hasSubCardMeta} from './sub-card-logic';
 
 /**
  * A colour cover's attributes for the element that wraps a card face (the list item, a drag overlay): the colour's
@@ -86,7 +88,7 @@ export const CardFace = memo(function CardFace({card, canWrite, handlers}: {card
   const moreMembers = (card.memberCount ?? members.length) - members.length;
   // Voting: the count, only while the board's Voting is on and the card has a vote (docs/product/features/card-voting.md).
   const votes = useVotingOn() ? (card.voteCount ?? 0) : 0;
-  const hasCounts = card.checklistTotal > 0 || card.commentCount > 0 || card.attachmentCount > 0 || votes > 0;
+  const hasCounts = card.checklistTotal > 0 || card.commentCount > 0 || card.attachmentCount > 0 || votes > 0 || hasSubCardMeta(card);
   const hasMeta = !full && (PRIORITY_CLASS[card.priority] !== undefined || Boolean(card.dueDate) || hasCounts || members.length > 0 || ageBadge !== null);
   const counts = (
     <>
@@ -96,6 +98,7 @@ export const CardFace = memo(function CardFace({card, canWrite, handlers}: {card
           {card.checklistDone}/{card.checklistTotal}
         </span>
       )}
+      <SubCardMeta card={card} />
       {card.commentCount > 0 && (
         <span className="lf-meta" title={t('card.comments', {count: card.commentCount})}>
           <Icon name="message" size={14} />

@@ -415,6 +415,13 @@ export function TableView({
       hideOnMobile: true,
       cell: ({card}) => (card.checklistTotal > 0 ? <span aria-label={t('views.table.checklistValue', {done: card.checklistDone, total: card.checklistTotal})}>{`${card.checklistDone}/${card.checklistTotal}`}</span> : null),
     },
+    {
+      key: 'subcards',
+      header: head('subcards', t('subcards.column')),
+      width: 'shrink',
+      hideOnMobile: true,
+      cell: ({card}) => (card.subTotal ? <span aria-label={t('subcards.progressLabel', {done: card.subDone ?? 0, total: card.subTotal})}>{`${card.subDone ?? 0}/${card.subTotal}`}</span> : null),
+    },
     {key: 'comments', header: head('comments', t('views.table.comments')), width: 'shrink', align: 'end', hideOnMobile: true, cell: ({card}) => (card.commentCount > 0 ? card.commentCount : null)},
     // Voting (docs/product/features/card-voting.md): only while the board's setting is on.
     ...(voting

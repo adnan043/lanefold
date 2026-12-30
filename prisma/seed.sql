@@ -80,4 +80,12 @@ JOIN "cards" b ON b."workspace_id" = w."id" AND b."title" = 'Fix the menu on sma
 WHERE w."slug" = 'example-co-sample'
 ON CONFLICT DO NOTHING;
 
+-- Sub-cards (docs/product/features/sub-cards.md): "Homepage layout" holds three cards of the same board, one of them done
+-- ("Choose the brand colours" is in Done), so its face shows 1/3. A second run sets the same parent again.
+UPDATE "cards" c SET "parent_card_id" = p."id"
+FROM "workspaces" w
+JOIN "cards" p ON p."workspace_id" = w."id" AND p."title" = 'Homepage layout'
+WHERE w."slug" = 'example-co-sample' AND c."workspace_id" = w."id" AND c."board_id" = p."board_id"
+  AND c."title" IN ('Pick the hero photo', 'Fix the menu on small phones', 'Choose the brand colours');
+
 COMMIT;

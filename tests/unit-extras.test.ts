@@ -239,7 +239,8 @@ describe('computeEntitlements edge cases', () => {
 describe('card-faces shaping', () => {
   const mkDb = (labels: unknown[], members: unknown[], covers: unknown[]) => {
     const q = vi.fn();
-    q.mockResolvedValueOnce(labels).mockResolvedValueOnce(members).mockResolvedValueOnce(covers);
+    // Any later statement (my votes, the sub-cards part: docs/product/features/sub-cards.md) answers no rows unless queued.
+    q.mockResolvedValue([]).mockResolvedValueOnce(labels).mockResolvedValueOnce(members).mockResolvedValueOnce(covers);
     return {db: {$queryRaw: q} as never, q};
   };
   it('no ids: no query at all', async () => {
@@ -248,15 +249,15 @@ describe('card-faces shaping', () => {
     expect((await faceExtras(db, 1, [0, -4])).size).toBe(0);
     expect(q).not.toHaveBeenCalled();
   });
-  it('runs three queries and folds bigint totals', async () => {
+  it('runs four queries (labels, members, covers, sub-cards) and folds bigint totals', async () => {
     const {db, q} = mkDb(
       [{card_id: 1, id: 10, name: 'Bug', color_hex: '#ff0000', total: 6n}],
       [{card_id: 1, user_id: 7, name: 'Ada', total: 1n}],
       [{card_id: 2, id: 55}]
     );
     const m = await faceExtras(db, 3, [1, 1, 2]);
-    expect(q).toHaveBeenCalledTimes(3);
-    expect(m.get(1)).toEqual({labels: [{id: 10, name: 'Bug', colorHex: '#ff0000'}], labelCount: 6, members: [{id: 7, name: 'Ada'}], memberCount: 1, coverAttachmentId: null, votedByMe: false});
+    expect(q).toHaveBeenCalledTimes(4);
+    expect(m.get(1)).toEqual({labels: [{id: 10, name: 'Bug', colorHex: '#ff0000'}], labelCount: 6, members: [{id: 7, name: 'Ada'}], memberCount: 1, coverAttachmentId: null, votedByMe: false, parentId: null, subTotal: 0, subDone: 0});
     expect(m.get(2)?.coverAttachmentId).toBe(55);
     expect(FACE_LABELS).toBeGreaterThan(0);
   });
@@ -265,7 +266,7 @@ describe('card-faces shaping', () => {
     const {db, q} = mkDb([], [], []);
     q.mockResolvedValueOnce([{card_id: 2}]);
     const m = await faceExtras(db, 3, [1, 2], 7);
-    expect(q).toHaveBeenCalledTimes(4);
+    expect(q).toHaveBeenCalledTimes(5);
     expect(m.get(2)?.votedByMe).toBe(true);
     expect(m.get(1)?.votedByMe).toBeUndefined(); // no extras at all: withFaces gives it the empty face (false)
     const cards = await withFaces(mkDb([], [], []).db, 3, [{id: 1}]);
@@ -278,6 +279,14 @@ describe('card-faces shaping', () => {
     expect(cards[0]).toMatchObject({labels: [], members: [], labelCount: 0, coverAttachmentId: null});
     cards[0]!.labels.push({id: 1, name: 'x', colorHex: '#000000'});
     expect(cards[1]!.labels).toEqual([]);
+  });
+  // Sub-cards (docs/product/features/sub-cards.md): the fifth statement's parent and progress land on their cards.
+  it('folds the sub-cards part: parent on the same board, done / total', async () => {
+    const {db, q} = mkDb([], [], []);
+    q.mockResolvedValueOnce([{card_id: 1, parent_id: null, total: 3, done: 1}, {card_id: 2, parent_id: 1, total: 0, done: 0}]);
+    const m = await faceExtras(db, 3, [1, 2]);
+    expect(m.get(1)).toMatchObject({parentId: null, subTotal: 3, subDone: 1});
+    expect(m.get(2)).toMatchObject({parentId: 1, subTotal: 0, subDone: 0});
   });
 });
 

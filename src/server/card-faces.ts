@@ -1,4 +1,5 @@
 import {Prisma, type PrismaClient} from '../generated/prisma/client';
+import {subCardFaceRows, type SubCardFace} from './sub-cards';
 
 /** What a card's face on the board shows beyond its own columns. Caps keep the board answer small. */
 export const FACE_LABELS = 4;
@@ -12,22 +13,23 @@ export type FaceExtras = {
   coverAttachmentId: number | null;
   /** The viewer voted on this card (docs/product/features/card-voting.md); false while the board's Voting is off. */
   votedByMe: boolean;
-};
+} & SubCardFace;
 
-const EMPTY: FaceExtras = {labels: [], labelCount: 0, members: [], memberCount: 0, coverAttachmentId: null, votedByMe: false};
+const EMPTY: FaceExtras = {labels: [], labelCount: 0, members: [], memberCount: 0, coverAttachmentId: null, votedByMe: false, parentId: null, subTotal: 0, subDone: 0};
 
 /**
  * Labels, assignees and cover for a page of cards: THREE prepared statements in parallel for the whole page
  * (never one per card), each scoped by the workspace. Names only: an email is never selected. With `voterId` (the
  * viewer, while the board's Voting is on) a fourth in the same round trip: which of these cards they voted on, on the
- * card_votes key (card_id, user_id).
+ * card_votes key (card_id, user_id). Sub-cards (docs/product/features/sub-cards.md): one more in the same round trip, each
+ * card's parent on its board and done / total over its open sub-cards (sub-cards.ts `subCardFaceRows`).
  */
 export async function faceExtras(db: PrismaClient, workspaceId: number, cardIds: number[], voterId: number | null = null): Promise<Map<number, FaceExtras>> {
   const out = new Map<number, FaceExtras>();
   const ids = [...new Set(cardIds.filter(id => id > 0))];
   if (ids.length === 0) return out;
   const list = Prisma.join(ids);
-  const [labels, members, covers, votes] = await Promise.all([
+  const [labels, members, covers, votes, subs] = await Promise.all([
     db.$queryRaw<{card_id: number; id: number; name: string; color_hex: string; total: bigint}[]>`
       SELECT card_id, id, name, color_hex, total FROM (
         SELECT cl.card_id, l.id, l.name, l.color_hex,
@@ -52,6 +54,7 @@ export async function faceExtras(db: PrismaClient, workspaceId: number, cardIds:
       ? Promise.resolve([] as {card_id: number}[])
       : db.$queryRaw<{card_id: number}[]>`
           SELECT card_id FROM card_votes WHERE card_id IN (${list}) AND user_id = ${voterId} AND workspace_id = ${workspaceId}`,
+    subCardFaceRows(db, workspaceId, list),
   ]);
   const get = (id: number) => {
     let e = out.get(id);
@@ -70,6 +73,7 @@ export async function faceExtras(db: PrismaClient, workspaceId: number, cardIds:
   }
   for (const r of covers) get(r.card_id).coverAttachmentId = r.id;
   for (const r of votes) get(r.card_id).votedByMe = true;
+  for (const r of subs) Object.assign(get(r.card_id), {parentId: r.parent_id, subTotal: r.total, subDone: r.done});
   return out;
 }
 

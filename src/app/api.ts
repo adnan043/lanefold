@@ -145,6 +145,10 @@ export type CardT = {
   voteCount?: number;
   /** A face extra (board answer, lane pages, deltas): the viewer voted on this card. */
   votedByMe?: boolean;
+  /** Face extras for sub-cards (docs/product/features/sub-cards.md): the parent on this board, and done / total open sub-cards. */
+  parentId?: number | null;
+  subTotal?: number;
+  subDone?: number;
 };
 export type LaneT = {
   id: number;

@@ -17,6 +17,7 @@ import {Checklists} from './checklists';
 import {CustomFields} from './fields';
 import {Votes} from './votes';
 import {CardLinks} from './card-links';
+import {SubCards} from './sub-cards';
 import {lazyWithRetry} from '../lazy';
 import {ActivityLog, Comments} from './comments';
 import {MdView} from './description';
@@ -532,6 +533,7 @@ function CardPanelFor() {
                   <Description detail={data} actions={actions} />
                   <CustomFields detail={data} actions={actions} />
                   <Attachments detail={data} actions={actions} intake={intake} />
+                  <SubCards detail={data} />
                   <Checklists detail={data} actions={actions} />
                   <CardLinks detail={data} />
                   {/* Set from the Dates popover; shown here only once a card repeats (its details, edit and stop). */}
