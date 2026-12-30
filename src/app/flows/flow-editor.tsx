@@ -71,6 +71,24 @@ function withCurrent(options: Option[], value: string, missing: string): Option[
 }
 
 const fieldId = (name: string) => `flow-${name.replace(/\./g, '-')}`;
+
+/**
+ * A UTC slot in the viewer's own zone ("Monday 19:00"), for the hints next to the UTC hour pickers; null when the viewer
+ * is on UTC or the hour is not a number. `day`: 1..7 (ISO week day) for a weekly slot, 1..28 for a monthly one.
+ */
+export function localSlot(locale: string, timeZone: string, hour: number, day?: {every: 'week' | 'month'; day: number}): string | null {
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23 || !timeZone || timeZone === 'UTC') return null;
+  try {
+    // January 2024 began on a Monday: day N of it is ISO week day N for N = 1..7.
+    const date = new Date(Date.UTC(2024, 0, day?.day ?? 1, hour));
+    const time: Intl.DateTimeFormatOptions = {hour: '2-digit', minute: '2-digit', timeZone};
+    if (day?.every === 'week') return new Intl.DateTimeFormat(locale, {...time, weekday: 'long'}).format(date);
+    const sameDay = new Intl.DateTimeFormat('en-CA', {day: 'numeric', timeZone}).format(date) === String(date.getUTCDate());
+    return new Intl.DateTimeFormat(locale, day && !sameDay ? {...time, day: 'numeric'} : time).format(date);
+  } catch {
+    return null;
+  }
+}
 const HOURS = Array.from({length: 24}, (_, hour) => ({value: String(hour), label: utcHour(hour)}));
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7];
 
@@ -94,7 +112,7 @@ export function FlowEditor({
   onSave: (input: FlowInput) => Promise<void>;
 }) {
   const t = useT();
-  const {errorMessage, locale} = useI18n();
+  const {errorMessage, locale, timezone} = useI18n();
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [errors, setErrors] = useState<Errors>({});
   const [shown, setShown] = useState(false); // errors are shown after the first submit, then live
@@ -160,6 +178,7 @@ export function FlowEditor({
 
   const kind = draft.kind;
   const archivedOnly = kind === 'card_archived';
+  const withLocal = (hint: string, local: string | null) => (local ? `${hint} ${t('flows.localTime', {time: local})}` : hint);
 
   const body = (
     <Drawer
@@ -239,7 +258,7 @@ export function FlowEditor({
                   <input value={draft.day} onChange={e => update({day: e.target.value})} inputMode="numeric" autoComplete="off" maxLength={2} />
                 </Field>
               )}
-              <Field id={fieldId('trigger.hour')} label={t('flows.hour')} hint={t('flows.hourHint')} error={message('trigger.hour')}>
+              <Field id={fieldId('trigger.hour')} label={t('flows.hour')} hint={withLocal(t('flows.hourHint'), localSlot(locale, timezone, Number(draft.hour), {every: draft.every, day: Number(draft.day)}))} error={message('trigger.hour')}>
                 <Select value={draft.hour} onChange={e => update({hour: e.target.value})} options={HOURS} />
               </Field>
             </>
@@ -365,7 +384,7 @@ function ConditionFields({
     case 'member':
       return (
         <>
-          <Field id={fieldId(at('userId'))} label={t('flows.person')} hint={context.peopleLoading ? t('common.loading') : undefined}>
+          <Field id={fieldId(at('userId'))} label={t('flows.person')} hint={context.peopleLoading ? t('common.loading') : undefined} error={message(at('userId'))}>
             <Select value={c.userId} onChange={e => onChange({userId: e.target.value})} options={[{value: '', label: t('flows.anyone')}, ...pick.people(c.userId)]} />
           </Field>
           {yesNo('flows.cond.assigned', 'flows.cond.notAssigned')}
@@ -433,6 +452,11 @@ function ActionFields({
   pick: Picks;
 }) {
   const t = useT();
+  const {locale, timezone} = useI18n();
+  const dueLocal = (hour: string) => {
+    const local = hour.trim() ? localSlot(locale, timezone, Number(hour)) : null;
+    return local ? t('flows.localTime', {time: local}) : undefined;
+  };
   const at = (field: string) => `actions.${index}.${field}`;
   const person = (extra: Option[] = []) => (
     <Field id={fieldId(at('userId'))} label={t('flows.person')} hint={context.peopleLoading ? t('common.loading') : undefined} error={message(at('userId'))}>
@@ -517,7 +541,7 @@ function ActionFields({
               <Field id={fieldId(at('days'))} label={t('flows.setDueDays')} hint={t('flows.setDueDaysHint')} error={message(at('days'))}>
                 <input value={action.days} onChange={e => onChange({days: e.target.value})} inputMode="numeric" autoComplete="off" maxLength={3} />
               </Field>
-              <Field id={fieldId(at('hour'))} label={t('flows.dueHour')} error={message(at('hour'))}>
+              <Field id={fieldId(at('hour'))} label={t('flows.dueHour')} hint={dueLocal(action.hour)} error={message(at('hour'))}>
                 <Select value={action.hour} onChange={e => onChange({hour: e.target.value})} options={[{value: '', label: t('flows.noTime')}, ...HOURS]} />
               </Field>
             </>
