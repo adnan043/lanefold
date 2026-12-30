@@ -36,7 +36,8 @@ export type RawEntry = {
   external: number;
 };
 export type ZipFile = {path: string; name: string; size: number; compressedSize: number; method: number; offset: number};
-export type SkipReason = 'unsafe_path' | 'symlink' | 'encrypted' | 'unsupported' | 'too_large' | 'type' | 'unmatched' | 'ambiguous' | 'damaged' | 'failed';
+/** Why a file was left out: of a ZIP being imported, or of a "Download with files" (`gone`, `failed`, `expired`). */
+export type SkipReason = 'unsafe_path' | 'symlink' | 'encrypted' | 'unsupported' | 'too_large' | 'type' | 'unmatched' | 'ambiguous' | 'damaged' | 'failed' | 'gone' | 'expired' | 'card_full';
 export type Skipped = {path: string; reason: SkipReason};
 export type ZipRefusal = 'not_zip' | 'too_many_entries' | 'too_many_files' | 'too_big' | 'bomb' | 'zip64_unreadable';
 

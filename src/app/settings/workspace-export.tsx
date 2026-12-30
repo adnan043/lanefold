@@ -6,6 +6,7 @@ import {Button, buttonClass, Field, Icon, LoadingBlock, Modal, Notice, useToast}
 import {call} from '../api';
 import {bytesLabel} from '../cards/parts';
 import {Link} from '../nav';
+import {FilesDownload} from './files-download';
 import {SettingsRow, SettingsSection} from './parts';
 
 /** `GET /site-api/workspaces/:id/export` (src/server/routes/workspace-export.ts). */
@@ -114,6 +115,7 @@ export function WorkspaceExport({workspaceId, workspaceName}: {workspaceId: numb
                   <Icon name="download" size={16} />
                   {t('workspaceExport.download')}
                 </a>
+                <FilesDownload workspaceId={workspaceId} exportId={latest.id} workspaceName={workspaceName} />
               </Notice>
             )}
             {latest?.status === 'expired' && <p className="muted">{t('workspaceExport.expired')}</p>}
