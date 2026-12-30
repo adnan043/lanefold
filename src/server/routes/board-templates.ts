@@ -5,7 +5,7 @@ import {Prisma, type PrismaClient} from '../../generated/prisma/client';
 import {can, problem, requireAuth, withDb, withViewer} from '../../platform/guards';
 import {IdempotencyConflict, IDEMPOTENCY_KEY, idempotent} from '../../platform/idempotency';
 import {STARTERS, starterById} from '../../content/templates';
-import {BOARD_TEMPLATE_LIMITS as L, buildBoardPayload, MAX_BOARD_TEMPLATES, parseBoardPayload, previewOf, starterPayload, type BoardPayload} from '../board-template';
+import {BOARD_TEMPLATE_LIMITS as L, buildBoardPayload, MAX_BOARD_TEMPLATES, parseBoardPayload, previewOf, starterPayload, TOO_BIG, type BoardPayload} from '../board-template';
 import {createBoardFromPayload} from '../board-template-create';
 import {isDemoViewer, refuseDemo} from '../demo-guard';
 import {boardLimitMessage, boardLimitReached, getEntitlements} from '../entitlements';
@@ -113,9 +113,10 @@ async function loadTemplate(db: PrismaClient, id: number, userId: number) {
   return parsed.ok ? {...row, payload: parsed.value} : null;
 }
 
+/** Thrown inside the transaction so it rolls back and the key is freed (a later retry may then succeed). */
 class Refusal extends Error {
-  constructor(readonly code: 'board_limit' | 'rate_limited') {
-    super(code);
+  constructor(readonly reason: 'limit' | 'rate') {
+    super(reason);
   }
 }
 
@@ -219,7 +220,7 @@ export const boardTemplateRoutes = new Hono()
     if (cards.length > L.cards) return tooBig(`A board with more than ${L.cards} open cards cannot be saved with its cards. Save it without cards.`);
     const built = buildBoardPayload({lanes: source.lanes, labels: source.labels, fields: source.customFields, cards, flows: source.flows}, {description: body.description, cards: body.cards, today: new Date()});
     const parsed = parseBoardPayload(built.payload);
-    if (!parsed.ok) return parsed.error.code === 'too_big' ? tooBig(parsed.error.message) : invalid(c, {payload: parsed.error});
+    if (!parsed.ok) return parsed.error.code === TOO_BIG ? tooBig(parsed.error.message) : invalid(c, {payload: parsed.error});
     const created = await db.$transaction(async tx => {
       // Saves in one workspace take turns, so the cap holds under double clicks.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${workspaceId}::int, 7103)`;
@@ -290,16 +291,16 @@ export const boardTemplateRoutes = new Hono()
     const request = {workspaceId, name: body.name, templateId: body.templateId, builtin: body.builtin, listNames: body.listNames, cards: body.cards, visibility: body.visibility};
     try {
       const {value} = await idempotent(db, {scope: `board-template:${userId}`, key: body.key, request}, async tx => {
-        if (await boardCapReached(tx, workspaceId, userId)) throw new Refusal('rate_limited');
+        if (await boardCapReached(tx, workspaceId, userId)) throw new Refusal('rate');
         // The plan's open-board limit (Free: 10), decided under the workspace row lock, as for any new board.
-        if (ent && (await boardLimitReached(tx, workspaceId, ent.limits.maxBoards))) throw new Refusal('board_limit');
+        if (ent && (await boardLimitReached(tx, workspaceId, ent.limits.maxBoards))) throw new Refusal('limit');
         const board = await createBoardFromPayload(tx, {workspaceId, userId, name: body.name, visibility: body.visibility, payload: payload!, keepCards: body.cards, withFlows, templateName});
         return {board, skipped: {flows: withFlows ? 0 : payload!.flows.length}};
       });
       return c.json(value, 201);
     } catch (error) {
       if (error instanceof Refusal) {
-        return error.code === 'rate_limited' ? rateLimited(c) : c.json(problem('board_limit_reached', boardLimitMessage(ent?.limits.maxBoards ?? 0)), 409);
+        return error.reason === 'rate' ? rateLimited(c) : c.json(problem('board_limit_reached', boardLimitMessage(ent?.limits.maxBoards ?? 0)), 409);
       }
       if (error instanceof IdempotencyConflict) return c.json(problem(error.code, error.message), 409);
       throw error;

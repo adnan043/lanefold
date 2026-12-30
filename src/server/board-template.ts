@@ -43,6 +43,8 @@ export const BOARD_TEMPLATE_LIMITS = {
   minDays: -365,
   maxDays: 3650,
 } as const;
+/** The parser's error code for a payload over `bytes` (a constant: routes compare with it). */
+export const TOO_BIG = 'too_big';
 /** Board templates a workspace keeps. */
 export const MAX_BOARD_TEMPLATES = 30;
 
@@ -111,7 +113,7 @@ export const payloadBytes = (value: unknown): number => new TextEncoder().encode
 export function parseBoardPayload(value: unknown): Result<BoardPayload> {
   const v = obj(value);
   if (!v) return fail('invalid', 'Send the template as an object.');
-  if (payloadBytes(v) > L.bytes) return fail('too_big', `A board template is at most ${L.bytes / 1024} KB.`);
+  if (payloadBytes(v) > L.bytes) return fail(TOO_BIG, `A board template is at most ${L.bytes / 1024} KB.`);
   if (v.version === undefined || v.version === 1) return parseV1(v);
   if (v.kind !== 'board' || v.version !== 2) return fail('invalid', 'This template is from a version Lanefold does not know.');
   if (!onlyKeys(v, ['kind', 'version', 'description', 'lists', 'labels', 'fields', 'cards', 'flows'])) return fail('invalid', 'That template has fields Lanefold does not know.');
