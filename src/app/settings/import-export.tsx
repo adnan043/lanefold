@@ -7,9 +7,11 @@ import {
   chunkCards,
   IMPORT_LIMITS,
   parseTrelloExport,
+  slimTrelloExport,
   type ImportPlan,
   type ImportSummary,
   type ImportWarning,
+  type SplitList,
 } from '../../lib/trello-import';
 import {Button, buttonClass, DataTable, EmptyState, Icon, LoadingBlock, Notice, ProgressBar, useToast} from '../../portal/ui';
 import {ApiError, call} from '../api';
@@ -18,16 +20,32 @@ import {useWriteCooldown} from '../write-cooldown';
 import {useWorkspace} from '../workspace';
 import {SettingsPage, SettingsRow, SettingsSection} from './parts';
 import {ImportCards} from './import-cards';
-import {AttachmentZipField, FilesProgress, useFileUploads, type FilesPlan} from './import-files';
-import {dropReplacedLinks, trelloFileRefs, type FileRef} from '../../lib/import-files';
+import {AttachmentZipField, FilesProgress, openZip, planFiles, useFileUploads, ZipRefused, type FilesPlan} from './import-files';
+import {readEntry, type ZipIndex} from './zip-browser';
+import {boardJsonEntry, dropReplacedLinks, trelloFileRefs, type FileRef} from '../../lib/import-files';
 import {WorkspaceExport} from './workspace-export';
 
 type DryRun = {canImport: boolean; problems: {code: string; limit?: number; value?: number}[]};
-type Loaded = {workspaceId: number; fileName: string; plan: ImportPlan; summary: ImportSummary; warnings: ImportWarning[]; dry: DryRun; importId: string; fileRefs: FileRef[]};
+type Loaded = {workspaceId: number; fileName: string; plan: ImportPlan; summary: ImportSummary; warnings: ImportWarning[]; splits: SplitList[]; dry: DryRun; importId: string; fileRefs: FileRef[]};
 type Stage = 'idle' | 'checking' | 'ready' | 'importing' | 'failed' | 'done';
 type Row = {key: string; label: string; count: number};
 
 const newImportId = () => crypto.randomUUID();
+const isZip = (file: File) => /\.zip$/i.test(file.name) || /zip/i.test(file.type);
+
+/**
+ * Item 22: a Trello Premium export ZIP holds the board's JSON next to its attachment files. The one `*.json` in it is
+ * the board; the rest of the ZIP is the attachment files (matched to the cards like a ZIP picked under "Attachment files").
+ */
+async function boardFromZip(file: File): Promise<{text: string; files: ZipIndex}> {
+  const zip = await openZip(file);
+  const found = boardJsonEntry(zip.files, IMPORT_LIMITS.fileBytes);
+  if ('error' in found) throw new ZipRefused(found.error === 'none' ? 'importExport.zip.noJson' : found.error === 'many' ? 'importExport.zip.manyJson' : 'importExport.file.tooBig');
+  const entry = found.entry;
+  const text = await (await readEntry(file, entry, 'application/json', undefined, IMPORT_LIMITS.fileBytes)).text();
+  return {text, files: {...zip, files: zip.files.filter(f => f !== entry)}};
+}
+
 /** A failed chunk is tried again this many times (same payload: the server skips what it already has). */
 const RETRIES = 2;
 
@@ -101,17 +119,26 @@ export function ImportExport() {
     uploads.reset();
     boardOf.current = null;
     confirmed.current = 0;
-    if (file.size > IMPORT_LIMITS.fileBytes) {
+    // A Premium ZIP may be far bigger (its files); its JSON is held to the same cap in `boardFromZip`.
+    if (!isZip(file) && file.size > IMPORT_LIMITS.fileBytes) {
       setFileError(t('importExport.file.tooBig'));
       setStage('idle');
       return;
     }
     setStage('checking');
     let json: unknown;
+    let zipFiles: ZipIndex | null = null;
     try {
-      json = JSON.parse(await file.text());
+      let text: string;
+      if (isZip(file)) {
+        const found = await boardFromZip(file);
+        text = found.text;
+        zipFiles = found.files;
+      } else text = await file.text();
+      // Only what the import reads is kept: a big export's actions, plugin data and the like go at once.
+      json = slimTrelloExport(JSON.parse(text));
     } catch (error) {
-      setFileError(t(error instanceof SyntaxError ? 'importExport.file.notJson' : 'importExport.file.unreadable'));
+      setFileError(error instanceof ZipRefused ? t(error.key) : t(error instanceof SyntaxError ? 'importExport.file.notJson' : 'importExport.file.unreadable'));
       setStage('idle');
       return;
     }
@@ -132,7 +159,10 @@ export function ImportExport() {
         comments: s.comments,
       });
       const fileRefs = trelloFileRefs(json, new Set(parsed.plan.cards.map(c => c.ext)));
-      setLoaded({workspaceId: current.id, fileName: file.name, plan: parsed.plan, summary: s, warnings: parsed.warnings, dry, importId: newImportId(), fileRefs});
+      json = null;
+      // The Premium ZIP's own files are matched at once, as if picked under "Attachment files".
+      if (zipFiles && fileRefs.length) setFiles(await planFiles(current.id, zipFiles, fileRefs));
+      setLoaded({workspaceId: current.id, fileName: file.name, plan: parsed.plan, summary: s, warnings: parsed.warnings, splits: parsed.splits, dry, importId: newImportId(), fileRefs});
       setStage('ready');
     } catch (error) {
       setFileError(errorMessage(error));
@@ -227,7 +257,7 @@ export function ImportExport() {
             id="f-trello-file"
             className="visually-hidden"
             type="file"
-            accept="application/json,.json"
+            accept="application/json,.json,application/zip,.zip"
             disabled={busy}
             aria-label={t('importExport.file.label')}
             aria-invalid={fileError ? true : undefined}
@@ -254,7 +284,7 @@ export function ImportExport() {
                   {t('importExport.drop.choose')}
                 </label>
                 <p id="f-trello-file-hint" className="lf-io-drop-hint">
-                  {t('importExport.file.hint')}
+                  {t('importExport.file.hint')} {t('importExport.file.zipHint')}
                 </p>
                 {fileError && (
                   <p id="f-trello-file-error" className="field-error" role="alert">
@@ -283,6 +313,16 @@ export function ImportExport() {
                     {t(`importExport.problem.${p.code}` as MessageKey, {limit: p.limit ?? 0, value: p.value ?? 0})}
                   </Notice>
                 ))}
+                {loaded.splits.length > 0 && (
+                  <Notice tone="info" title={t('importExport.split.title')}>
+                    <p>{t('importExport.split.body')}</p>
+                    <ul className="lf-io-splits">
+                      {loaded.splits.map((sp, i) => (
+                        <li key={`${sp.name}-${i}`}>{t('importExport.split.item', {name: sp.name, cards: sp.cards, parts: sp.parts})}</li>
+                      ))}
+                    </ul>
+                  </Notice>
+                )}
                 {loaded.warnings.length > 0 && (
                   <Notice tone="warning" title={t('importExport.warnings.title')}>
                     <ul>
