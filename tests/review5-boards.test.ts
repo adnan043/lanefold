@@ -27,7 +27,7 @@ describe('seatFilter', () => {
   });
   it('the card assign/mention check and bulk assign pass the caller’s guest flag', async () => {
     const {readFileSync} = await import('node:fs');
-    expect(readFileSync('src/server/routes/card-detail.ts', 'utf8')).toMatch(/const seats = \(ctx: Ctx\) => seatFilter\(\{[^}]*guest: ctx\.access\.guest\}\)/);
+    expect(readFileSync('src/server/services/card-detail.ts', 'utf8')).toMatch(/const seats = \(ctx: Seatable\) => seatFilter\(\{[^}]*guest: ctx\.access\.guest\}\)/);
     expect(readFileSync('src/server/routes/card-bulk.ts', 'utf8')).toMatch(/seatFilter\(\{[^}]*guest: access\.guest\}\)/);
   });
 });

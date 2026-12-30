@@ -29,6 +29,21 @@ describe('phone app API v1', () => {
     expect(await res.json()).toMatchObject({error: 'signed_out'});
   });
 
+  it('the card routes (roadmap item 21, the MCP server) need a sign-in, and answer privately', async () => {
+    for (const path of ['/v1/workspaces', '/v1/boards/1', '/v1/cards/1', '/v1/workspaces/1/search?q=x']) {
+      const res = await call(path);
+      expect(res.status, path).toBe(401);
+      expect(await res.json()).toMatchObject({error: 'signed_out'});
+    }
+    const write = await mobileRoutes.request('/v1/boards/1/cards', {
+      method: 'POST',
+      headers: {'x-device-id': 'device-aaaaaaaaaaaaaaaa', 'content-type': 'application/json'},
+      body: JSON.stringify({list: 'To do', title: 'x'}),
+    });
+    expect(write.status).toBe(401);
+    expect(write.headers.get('cache-control')).toBe('private, no-store');
+  });
+
   it('an unknown version is not served', async () => {
     expect((await call('/v0/status')).status).toBe(404);
     expect((await call('/v9/status')).status).toBe(404);

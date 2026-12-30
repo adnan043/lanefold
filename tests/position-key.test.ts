@@ -33,7 +33,7 @@ describe('position-key', () => {
     }
   });
   it('rebalance statements stay scoped to workspace, board and list', () => {
-    const src = readFileSync('src/server/routes/boards.ts', 'utf8');
+    const src = readFileSync('src/server/services/boards.ts', 'utf8');
     expect(src).toMatch(/cards\.workspace_id = \$\{workspaceId\}::int AND cards\.board_id = \$\{boardId\}::int AND cards\.lane_id/);
     expect(src).toMatch(/lanes\.workspace_id = \$\{workspaceId\}::int AND lanes\.board_id = \$\{boardId\}::int/);
     expect(src).not.toMatch(/\$(queryRaw|executeRaw)Unsafe/);

@@ -1,19 +1,17 @@
 import {Hono} from 'hono';
 import {generateKeyBetween} from 'fractional-indexing';
 
-import {Prisma, type PrismaClient} from '../../generated/prisma/client';
-import {LaneFull, LaneGone, moveCardToBoard, type MoveTarget, StaleMove} from '../card-board-move';
+import {Prisma} from '../../generated/prisma/client';
+import {LaneFull, moveCardToBoard} from '../card-board-move';
 import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
 import {reserveCardNumbers} from '../card-number';
-import {notifyWatchers} from '../card-watch';
 import {MAX_CARDS_PER_LANE} from '../entitlements';
-import {boardAccessGated, workspaceReadOnly} from '../board-access-via';
 import {notFound} from '../workspaces';
 import {idOf} from '../validation';
 import {atomically, body, cardCtx, errAt, Gone, noStore, refused, seatFilter, send} from './card-detail';
-import {bumpRev, cardFinder, cardKeyAfter, writeTx, type Tx} from './boards';
+import {bumpRev, type Tx} from './boards';
 import {copyCardParts} from '../card-copy';
-import {afterResponse} from '../after-response';
+import {isRefuse, moveCardToOtherBoard, targetFor, type Target} from '../services/card-move-board';
 import {webhooksAfterResponse} from '../webhooks/deliver';
 
 /**
@@ -41,7 +39,6 @@ import {webhooksAfterResponse} from '../webhooks/deliver';
  *  - The move itself is `moveCardToBoard` (card-board-move.ts), shared with the Flow action `move_board`.
  */
 
-
 const targetBody = (withAfter: boolean) =>
   body(v => {
     const boardId = v.boardId;
@@ -62,73 +59,8 @@ const targetBody = (withAfter: boolean) =>
     return {ok: true as const, value: {boardId, laneId, afterId}};
   });
 
-/** Right after sibling `afterId`, or LAST in the lane when it is missing (the move route's null means first; here it means end). */
-async function keyFor(db: PrismaClient | Tx, workspaceId: number, laneId: number, afterId: number | null) {
-  if (afterId !== null) return cardKeyAfter(db, workspaceId, laneId, afterId, null);
-  const last = await cardFinder(db, workspaceId, laneId)({}, 'desc');
-  return generateKeyBetween(last?.position ?? null, null);
-}
-
-type Target = MoveTarget;
-type Refuse = {status: 403 | 404 | 409; body: ReturnType<typeof problem>};
-const refuseWith = (status: Refuse['status'], error: string, message: string): Refuse => ({status, body: problem(error, message)});
-
-/** The target board and lane, proven writable for this person and in the SAME workspace as the card. */
-async function targetFor(db: PrismaClient, userId: number, workspaceId: number, boardId: number, laneId: number): Promise<Target | Refuse> {
-  // boardAccess() and the grace clock in one query (board-access-via.ts); its `inbox` replaces a second board read.
-  const gated = await boardAccessGated(db, boardId, userId);
-  const access = gated?.access;
-  if (!gated || !access || access.workspaceId !== workspaceId) return refuseWith(404, 'not_found', 'No such board.');
-  if (!access.canWrite) return refuseWith(403, 'forbidden', 'You do not have access to this.');
-  if (access.archived) return refuseWith(409, 'board_archived', 'This board is archived.');
-  const [readOnly, lane] = await Promise.all([
-    workspaceReadOnly(db, workspaceId, gated.graceUntil),
-    db.lane.findFirst({where: {id: laneId, boardId, workspaceId, archivedAt: null}, select: {id: true}}),
-  ]);
-  if (readOnly) return refuseWith(409, 'workspace_read_only', 'This workspace is read-only until its plan limits are fixed.');
-  if (!lane) return refuseWith(404, 'not_found', 'No such list.');
-  // A personal Inbox is never a target (its own cap and rules live in the Inbox routes): it does not exist for this call.
-  if (access.inbox) return refuseWith(404, 'not_found', 'No such board.');
-  return {boardId, laneId, visibility: access.visibility, inboxOf: null};
-}
-const isRefuse = (r: Target | Refuse): r is Refuse => 'status' in r;
-
 export const cardMoveBoardRoutes = new Hono()
-  .post('/cards/:id/move-to-board', targetBody(true), withViewer, requireAuth, withDb, noStore, async c => {
-    const db = c.var.db;
-    const userId = c.var.viewer.id!;
-    const ctx = await cardCtx(db, userId, idOf(c.req.param('id')), 'write');
-    if (refused(ctx)) return send(c, ctx);
-    const {boardId, laneId, afterId} = c.req.valid('json');
-    if (boardId === ctx.boardId) return c.json(problem('same_board', 'The card is already on this board. Move it to a list instead.'), 422);
-    const target = await targetFor(db, userId, ctx.workspaceId, boardId, laneId);
-    if (isRefuse(target)) return c.json(target.body, target.status);
-    const {workspaceId} = ctx;
-    const from = ctx.card.laneId;
-    const srcBoard = ctx.boardId;
-    // No early key check: a stale `afterId` is answered from inside the transaction (Stale: 409, everything rolled back).
-
-    // The move itself is the shared core (card-board-move.ts), also used by the Flow action `move_board`.
-    const out = await writeTx(db, tx =>
-        moveCardToBoard(tx, {
-          workspaceId, cardId: ctx.cardId, srcBoard, fromLane: from, target, actorId: userId,
-          position: t => keyFor(t, workspaceId, laneId, afterId),
-        }),
-      )
-      .catch(err => {
-        if (err instanceof LaneFull) return 'full' as const;
-        if (err instanceof LaneGone) return 'gone' as const;
-        if (err instanceof StaleMove) return 'stale' as const;
-        throw err;
-      });
-    if (out === 'full') return c.json(problem('lane_card_limit', `A list holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);
-    if (out === 'gone') return c.json(problem('not_found', 'No such list.'), 404);
-    if (out === 'stale') return stale(c);
-    await afterResponse(c, 'card watchers', () => notifyWatchers(db, {workspaceId, boardId, cardId: ctx.cardId}, userId, 'card_moved'));
-    // Roadmap item 12: `card.moved` on the board it is on now.
-    await webhooksAfterResponse(c, db, [{type: 'card.moved', workspaceId, boardId, cardId: ctx.cardId, actorId: userId, fromListId: from, toListId: laneId}]);
-    return c.json({ok: true, boardId, laneId, position: out.position, number: out.number, rev: String(out.rev), sourceRev: String(out.sourceRev)});
-  })
+  .post('/cards/:id/move-to-board', targetBody(true), withViewer, requireAuth, withDb, noStore, async c => moveCardToOtherBoard(c, idOf(c.req.param('id')), c.req.valid('json')))
 
   .post('/cards/:id/copy-to-board', targetBody(false), withViewer, requireAuth, withDb, noStore, async c => {
     const db = c.var.db;
@@ -164,8 +96,6 @@ export const cardMoveBoardRoutes = new Hono()
     await webhooksAfterResponse(c, db, [{type: 'card.created', workspaceId, boardId: out.boardId, cardId: out.cardId, actorId: userId}]);
     return c.json(out, 201);
   });
-
-const stale = (c: {json: (b: unknown, s: 409) => Response}) => c.json(problem('stale', 'That changed while you were working. Reloading the board.'), 409);
 
 type CopySource = {
   title: string; descriptionMd: string; priority: string; estimateMinutes: number | null; startDate: Date | null; dueDate: Date | null; coverColor: string | null; coverFull: boolean;
