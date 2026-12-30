@@ -985,8 +985,14 @@ model Card {
   createdBy        Int?      @map("created_by")
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// Sub-cards (docs/product/features/sub-cards.md): the parent card, on the same board; one level only (the routes
+  /// check it under the board lock; CHECK parent_card_id <> id in SQL). NOTE: the partial index
+  /// `cards_parent_card_id_idx` (WHERE parent_card_id IS NOT NULL, migration 20261230120100) exists ONLY in SQL.
+  parentCardId     Int?      @map("parent_card_id")
 
   board          Board            @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  parent         Card?            @relation("subCards", fields: [parentCardId], references: [id], onDelete: SetNull)
+  subCards       Card[]           @relation("subCards")
   lane           Lane             @relation(fields: [laneId], references: [id], onDelete: Cascade)
   members        CardMember[]
   watchers       CardWatcher[]
