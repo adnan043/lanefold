@@ -50,6 +50,7 @@ type RS = {
   link: string;
   flow: string;
   template: string; // a card template authored by the workspace owner
+  boardTemplate: string; // a board template (card_templates kind board) authored by the workspace owner
   mirror: string; // a mirror on this board (card-links.ts), of the set's second card
 };
 type Fx = {
@@ -261,6 +262,12 @@ const TABLE: Row[] = [
   row('POST /cards/:id/save-template', 'resource', {path: r => `/cards/${r.card}/save-template`, body: () => ({name: 'ZQXT', sharePrivate: true}), min: 'member', priv: true}), // a private board's card needs the confirmation (409 without it, card-templates.test.ts)
   row('POST /cards/:id/apply-template', 'resource', {path: r => `/cards/${r.card}/apply-template`, body: r => ({templateId: Number(r.template)}), min: 'member', priv: true}),
   row('DELETE /card-templates/:id', 'resource', {path: r => `/card-templates/${r.template}`, min: 'admin'}),
+  // ---- board-templates.ts: reading is any member; saving needs a board admin (workspace admin and up here); creating a member; deleting the author or an admin ----
+  row('GET /workspaces/:id/board-templates', 'resource', {path: r => `/workspaces/${r.ws}/board-templates`}),
+  row('GET /board-templates/:id', 'resource', {path: r => `/board-templates/${r.boardTemplate}`}),
+  row('POST /boards/:id/save-template', 'resource', {path: r => `/boards/${r.board}/save-template`, body: () => ({name: 'ZQXT', sharePrivate: true}), min: 'admin', priv: true}),
+  row('DELETE /board-templates/:id', 'resource', {path: r => `/board-templates/${r.boardTemplate}`, min: 'admin'}),
+  row('POST /workspaces/:id/boards/from-template', 'resource', {path: r => `/workspaces/${r.ws}/boards/from-template`, body: () => ({name: 'x', key: 'zqx-matrix-key-0001', builtin: 'blank'}), min: 'member'}),
   // ---- flows.ts: board:flows (every default member holds it) + board admin (workspace admin and up here); a non-seat on a private board gets 404 ----
   row('GET /boards/:id/flows', 'resource', {path: r => `/boards/${r.board}/flows`, min: 'admin', priv: true, privAdminOnly: true}),
   row('POST /boards/:id/flows', 'resource', {
@@ -620,12 +627,17 @@ describe.skipIf(!DATABASE_URL)('authz matrix (integration, real Postgres)', () =
         data: {workspaceId, kind: 'card', name: `ZQX${visibility === 'private' ? 'ALPHA' : tag} template`, payload: {title: 'template card'}, createdBy: ownerId},
         select: {id: true},
       });
+      const boardTemplate = await db.cardTemplate.create({
+        data: {workspaceId, kind: 'board', name: `ZQX${visibility === 'private' ? 'ALPHA' : tag} board template`, payload: {lanes: ['template lane']}, createdBy: ownerId},
+        select: {id: true},
+      });
       // A mirror row of this board (same-board source: hidden from reads, still enough to check who may move or remove it).
       const mirror = await db.cardMirror.create({data: {workspaceId, cardId: card2, boardId, laneId: lane2, position: 'a0', createdBy: ownerId}, select: {id: true}});
       return {
         mirror: String(mirror.id),
         flow: String(flow.id),
         template: String(template.id),
+        boardTemplate: String(boardTemplate.id),
         ws: String(workspaceId),
         board: String(boardId),
         lane1: String(lane1),

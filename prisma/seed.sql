@@ -112,4 +112,13 @@ CROSS JOIN (VALUES ('Start work', 'card_button'), ('Mark the Done list done', 'b
 WHERE w."slug" = 'example-co-sample'
   AND NOT EXISTS (SELECT 1 FROM "flows" f WHERE f."board_id" = b."id" AND f."name" = v.name);
 
+-- A board template with content (docs/product/features/board-templates.md): lists, labels, cards (one sub-card, one
+-- checklist, due dates as days after the board is made) and a flow, named by position. No people. One per name, so a
+-- second run adds nothing.
+INSERT INTO "card_templates" ("workspace_id", "kind", "name", "payload")
+SELECT w."id", 'board', 'Website launch', '{"kind":"board","version":2,"description":"How we launch a website: lists, labels, a launch checklist and a flow that completes finished cards.","lists":[{"name":"To do","color":null,"wipLimit":null},{"name":"In progress","color":"#0090FF","wipLimit":4},{"name":"Review","color":"#8E4EC6","wipLimit":null},{"name":"Done","color":"#30A46C","wipLimit":null}],"labels":[{"name":"Design","color":"#7C3AED"},{"name":"Content","color":"#2563EB"},{"name":"Bug","color":"#DC2626"}],"fields":[],"cards":[{"list":0,"title":"Write the pricing page copy","description":"Three plans, one flat price per workspace.","labels":[1],"priority":"medium","done":false,"cover":null,"parent":null,"dueInDays":7,"startInDays":null,"checklists":[],"fields":[]},{"list":1,"title":"Homepage layout","description":"Mobile first. Check it at 360px wide.","labels":[0],"priority":"high","done":false,"cover":"purple","parent":null,"dueInDays":5,"startInDays":null,"checklists":[{"title":"Launch checklist","items":[{"text":"Pick the hero photo","done":false},{"text":"Check the page on a small phone","done":false},{"text":"Ask for a review","done":false}]}],"fields":[]},{"list":0,"title":"Pick the hero photo","description":"","labels":[0],"priority":"low","done":false,"cover":null,"parent":1,"dueInDays":null,"startInDays":null,"checklists":[],"fields":[]},{"list":2,"title":"About page draft","description":"","labels":[1],"priority":"medium","done":false,"cover":null,"parent":null,"dueInDays":3,"startInDays":null,"checklists":[],"fields":[]},{"list":3,"title":"Choose the brand colours","description":"","labels":[0],"priority":"none","done":true,"cover":null,"parent":null,"dueInDays":null,"startInDays":null,"checklists":[],"fields":[]}],"flows":[{"name":"Done means complete","enabled":true,"config":{"trigger":{"kind":"card_moved","laneId":4},"conditions":[],"actions":[{"type":"complete","done":true}]}}]}'::jsonb
+FROM "workspaces" w
+WHERE w."slug" = 'example-co-sample'
+  AND NOT EXISTS (SELECT 1 FROM "card_templates" t WHERE t."workspace_id" = w."id" AND t."kind" = 'board' AND t."name" = 'Website launch');
+
 COMMIT;

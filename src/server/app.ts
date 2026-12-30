@@ -22,6 +22,7 @@ import {laneActionRoutes} from './routes/lane-actions';
 import {boardExtraRoutes} from './routes/board-extras';
 import {cardDetailRoutes} from './routes/card-detail';
 import {cardTemplateRoutes} from './routes/card-templates';
+import {boardTemplateRoutes} from './routes/board-templates';
 import {cardFieldRoutes} from './routes/card-fields';
 import {cardRecurrenceRoutes} from './routes/card-recurrence';
 import {cardVoteRoutes} from './routes/card-votes';
@@ -272,6 +273,7 @@ export const app = new Hono()
   .route('/', boardBackgroundRoutes)
   .route('/', cardDetailRoutes)
   .route('/', cardTemplateRoutes)
+  .route('/', boardTemplateRoutes)
   .route('/', cardFieldRoutes)
   .route('/', cardRecurrenceRoutes)
   .route('/', cardVoteRoutes)

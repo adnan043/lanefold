@@ -37,6 +37,7 @@ export interface NavItem {
 /** Top navigation. Every href is a page of THIS site: plain links. */
 export const NAV: NavItem[] = [
   {label: 'Features', href: '/features/'},
+  {label: 'Templates', href: '/templates/'},
   {label: 'Pricing', href: '/pricing/'},
 ];
 
@@ -44,6 +45,7 @@ export const NAV: NavItem[] = [
 export const FOOTER_NAV: NavItem[] = [
   {label: 'Home', href: '/'},
   {label: 'Features', href: '/features/'},
+  {label: 'Templates', href: '/templates/'},
   {label: 'Pricing', href: '/pricing/'},
   {label: 'Blog', href: '/blog/'},
   {label: 'About', href: '/about/'},

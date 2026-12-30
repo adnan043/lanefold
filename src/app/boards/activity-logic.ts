@@ -22,6 +22,8 @@ export type BoardActivityItem = {
   action: string | null;
   away: boolean;
   here: boolean;
+  /** `board.from_template` rows only. */
+  template?: string | null;
 };
 
 export type ActivityPage = {items: BoardActivityItem[]; next: string | null};
@@ -29,7 +31,7 @@ export type ActivityPage = {items: BoardActivityItem[]; next: string | null};
 /** The parts of a sentence that are names: each is filled by the panel (a missing one becomes "a card", "a list"…). */
 export type Slot = 'card' | 'list' | 'label' | 'field' | 'person';
 
-export type Sentence = {key: string; slots: Slot[]; vars: {from?: string; to?: string; count?: number}};
+export type Sentence = {key: string; slots: Slot[]; vars: {from?: string; to?: string; count?: number; template?: string}};
 
 /** Card kinds whose sentence is "… the <part> of/on <card>": the family is the prefix after `card.`. */
 const CARD_PARTS: [prefix: string, key: string][] = [
@@ -100,6 +102,7 @@ export function activitySentence(item: BoardActivityItem): Sentence {
   if (k === 'field.reordered') return {key: 'ba.field.reordered', slots: [], vars: {}};
   if (k === 'board.member_added') return {key: 'ba.board.added', slots: ['person'], vars: {}};
   if (k === 'board.member_removed') return {key: 'ba.board.removed', slots: ['person'], vars: {}};
+  if (k === 'board.from_template') return item.template ? {key: 'ba.board.fromTemplate', slots: [], vars: {template: item.template}} : {key: 'ba.board.created', slots: [], vars: {}};
   if (BOARD_KEYS[k]) return {key: BOARD_KEYS[k]!, slots: [], vars: {}};
   return {key: 'ba.other', slots: [], vars: {}};
 }

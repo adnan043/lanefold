@@ -1,0 +1,61 @@
+---
+/**
+ * The public template gallery (docs/product/features/board-templates.md, T3). PRERENDERED: the built-in starters only
+ * (never a workspace's templates), words in `src/content/templates.ts`. Each card links to its own page.
+ */
+import '../../styles/home.css';
+import '../../styles/templates.css';
+
+import BoardPreview from '../../components/templates/BoardPreview.astro';
+import Icon from '../../components/home/Icon.astro';
+import {withName} from '../../content/site';
+import {GALLERY, TEMPLATES_PAGE as W} from '../../content/templates';
+import Base from '../../layouts/Base.astro';
+import {staticContext} from '../../server/page';
+
+export const prerender = true;
+
+const {site, viewer} = await staticContext(Astro.request);
+const name = site?.name ?? 'Lanefold';
+---
+
+<Base site={site} viewer={viewer} isStatic title={W.title} description={withName(W.description, name)}>
+  <main id="main" tabindex="-1" class="home templates-page">
+    <section class="home-hero tpl-hero">
+      <div class="home-hero-glow" aria-hidden="true"></div>
+      <div class="wrap home-hero-copy">
+        <p class="home-eyebrow">
+          <Icon name="sparkles" size={14} />
+          <span>{W.eyebrow}</span>
+        </p>
+        <h1>{W.heading}</h1>
+        <p class="home-lede">{W.lede}</p>
+      </div>
+    </section>
+
+    <section class="home-section home-section-last" aria-label={W.title}>
+      <div class="wrap">
+        <ul class="tpl-gallery">
+          {
+            GALLERY.map(s => (
+              <li class="tpl-gallery-item">
+                <BoardPreview starter={s} compact />
+                <div class="tpl-gallery-copy">
+                  <h2>
+                    <a href={`/templates/${s.slug}/`} data-astro-prefetch>
+                      {s.name}
+                    </a>
+                  </h2>
+                  <p>{s.summary}</p>
+                  <p class="tpl-meta">
+                    {s.lists.length} {W.listsLabel} · {s.cards.length} {W.cardsLabel}
+                  </p>
+                </div>
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+    </section>
+  </main>
+</Base>

@@ -129,6 +129,7 @@ describe('server guard: queries', () => {
     'src/server/routes/card-detail.ts': 'per-card/per-board limit checks (labels, checklist items, attachments) and a per-user comment rate limit on an index',
     'src/server/routes/card-recurrence.ts': 'per-workspace enabled-rule cap inside the save transaction, scoped by workspace',
     'src/server/routes/card-templates.ts': 'per-card checklist cap and per-workspace template cap inside transactions (advisory lock), scoped by workspace',
+    'src/server/routes/board-templates.ts': 'the per-workspace board template cap (30) inside the save transaction (advisory lock), scoped by workspace + kind, index-backed',
     'src/server/routes/flows.ts': 'the per-board flow cap inside the create transaction (board row lock): board-scoped, tiny, indexed, bounded by MAX_FLOWS_PER_BOARD',
     'src/server/routes/import-export.ts': 'idempotency check by importId inside the import transaction',
     'src/server/routes/lane-actions.ts': 'lane limit check inside the copy transaction, after the board row lock, scoped by workspace + board',

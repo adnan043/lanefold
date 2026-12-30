@@ -8,6 +8,7 @@ import {Button, Card, Field, Notice, PageHeader, RadioCards, useForm, useToast} 
 import {type ApiError, call, type WorkspaceT} from './api';
 import {Kbd} from './shortcuts';
 import {type Intent, INTENT_TEMPLATE, createBoardFromTemplate} from './templates';
+import {forgetStarter, peekStarter} from './templates/pending-starter';
 import {useWorkspace} from './workspace';
 import {useWriteCooldown} from './write-cooldown';
 import phase3Css from './phase3.css?url';
@@ -76,7 +77,9 @@ export function Onboarding() {
       lostFirst.current = false;
       let boardId: number | null = null;
       try {
-        boardId = await createBoardFromTemplate(workspace.id, INTENT_TEMPLATE[intent], t(`onboarding.board.${intent}` as 'onboarding.board.team'), t);
+        // A starter picked on the public gallery (`?template=`) wins over the intent's.
+        boardId = await createBoardFromTemplate(workspace.id, peekStarter() ?? INTENT_TEMPLATE[intent], t(`onboarding.board.${intent}` as 'onboarding.board.team'), t);
+        forgetStarter();
       } catch {
         // The workspace exists; the board is one click away on the Boards screen.
       }

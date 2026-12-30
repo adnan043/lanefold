@@ -11,6 +11,7 @@ import {AppErrorBoundary} from './error-boundary';
 import {applyStoredPrefs} from './settings/prefs';
 import {applyLabelMode, storedLabelMode} from './boards/label-mode';
 import {RouteError, RoutePending, routeTree} from './routes';
+import {rememberStarterFromUrl} from './templates/pending-starter';
 
 /**
  * Lanefold, rendered ONLY in the browser (`client:only="react"`) by `src/pages/app/[...path].astro`, which
@@ -19,6 +20,7 @@ import {RouteError, RoutePending, routeTree} from './routes';
  */
 applyStoredPrefs();
 applyLabelMode(storedLabelMode());
+rememberStarterFromUrl();
 
 /** A 401 that survived the shared fetch's one refresh: re-check who is signed in, so the shell sends them to sign in (with the way back). */
 let sessionCheck = 0;
