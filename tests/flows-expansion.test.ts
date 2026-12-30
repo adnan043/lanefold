@@ -1,14 +1,15 @@
 import {describe, expect, it} from 'vitest';
 
 import {readFlowEvents} from '../src/server/after-response';
-import {matches, type CardFacts} from '../src/server/flows/conditions';
+import {dayInZone, matches, type CardFacts} from '../src/server/flows/conditions';
 import {crossRules, type Errors, MAX_ACTIONS, parseActions, parseConditions, parseTrigger, readConfig, references} from '../src/server/flows/config';
 import {emailJobKey, emailKey, epochHour, renderFlowEmail} from '../src/server/flows/email';
 import {eventMatches, type FlowEvent} from '../src/server/flows/engine';
 import {readEmailJob} from '../src/server/flows/mailer';
-import {duePeriod, latestSlot, startPeriod} from '../src/server/flows/schedule';
+import {duePeriod, latestSlot, nextSlot, slotAfter, startPeriod} from '../src/server/flows/schedule';
 import {readSweep} from '../src/server/jobs/flows';
 import {bulkFlowEvents} from '../src/server/routes/card-bulk';
+import {localSlot} from '../src/app/flows/flow-editor';
 
 /** Roadmap item 11 (docs/product/features/flows-expansion.md): the pure parts. */
 
@@ -240,6 +241,13 @@ describe('the email action', () => {
     expect(mail.text).toContain('https://site.test/app/settings/notifications');
   });
 
+  it('defangs once, at the end, the subject too: a placeholder is never split by a space', () => {
+    const mail = renderFlowEmail({subject: 'See example.com about {card}', body: '{card} at {board}', flowName: 'F', card: 'Visit site.example', list: 'l', board: 'a@b.example', link: 'https://x.test/app/b/1/c/1', appLink: 'https://x.test/app/'});
+    expect(mail.subject).toBe('See example.\u2060com about Visit site.\u2060example');
+    expect(mail.text).toContain('Visit site.\u2060example at a@\u2060b.\u2060example');
+    expect(mail.text).not.toContain('site. example');
+  });
+
   it('speaks the recipient\'s language around the author\'s text', () => {
     const mail = renderFlowEmail({subject: 's', body: 'b', flowName: 'F', card: 'c', list: 'l', board: 'B', link: 'https://x.test/app/b/1/c/1', appLink: 'https://x.test/app/', locale: 'de'});
     expect(mail.text).toContain('Die Automatisierung');
@@ -252,7 +260,9 @@ describe('job data', () => {
     expect(readEmailJob({email: {flowId: 1, workspaceId: 2, boardId: 3, cardId: 4, index: 0, hour: 5, by: null}})).toEqual({flowId: 1, workspaceId: 2, boardId: 3, cardId: 4, index: 0, hour: 5, by: null});
     expect(readEmailJob({email: {flowId: 1, workspaceId: 2, boardId: 3, cardId: 4, index: 10, hour: 5}})).toBeNull();
     expect(readEmailJob({email: {flowId: 'x'}})).toBeNull();
-    expect(readSweep({sweep: {flowId: 1, workspaceId: 2, after: 0, left: 200, scanned: 0, by: 7, token: 'b1'}})).toEqual({flowId: 1, workspaceId: 2, after: 0, left: 200, scanned: 0, by: 7, token: 'b1'});
+    expect(readSweep({sweep: {flowId: 1, workspaceId: 2, after: 0, left: 200, scanned: 0, by: 7, token: 'b1'}})).toEqual({flowId: 1, workspaceId: 2, after: 0, left: 200, scanned: 0, page: 0, by: 7, token: 'b1'});
+    expect(readSweep({sweep: {flowId: 1, workspaceId: 2, after: 9, left: 20, scanned: 50, page: 3, by: null, token: 's1'}})?.page).toBe(3);
+    expect(readSweep({sweep: {flowId: 1, workspaceId: 2, after: 9, left: 20, scanned: 50, page: -1, by: null, token: 's1'}})).toBeNull();
     expect(readSweep({sweep: {flowId: 1, workspaceId: 2, after: 0, left: 201, scanned: 0, by: null, token: 'b1'}})).toBeNull();
     expect(readSweep({sweep: {flowId: 1, workspaceId: 2, after: 0, left: 1, scanned: 0, by: null, token: 'no spaces'}})).toBeNull();
   });
@@ -274,5 +284,31 @@ describe('job data', () => {
     expect(bulkFlowEvents({cardIds: [5], action: 'set_due', dueDate: day('2027-01-01')}, [5], base).map(e => e.kind)).toEqual(['due_set']);
     expect(bulkFlowEvents({cardIds: [5], action: 'set_due', dueDate: null}, [5], base)).toEqual([]);
     expect(bulkFlowEvents({cardIds: [5], action: 'label_remove', labelId: 9}, [5], base)).toEqual([]);
+  });
+});
+
+describe('review fixes', () => {
+  it('knows the slot after a slot and the next slot after now (UTC)', () => {
+    const week = {every: 'week' as const, day: 3, hour: 8};
+    const month = {every: 'month' as const, day: 28, hour: 23};
+    expect(slotAfter(week, new Date('2027-01-06T08:00:00Z')).toISOString()).toBe('2027-01-13T08:00:00.000Z');
+    expect(slotAfter(month, new Date('2027-01-28T23:00:00Z')).toISOString()).toBe('2027-02-28T23:00:00.000Z');
+    expect(nextSlot(week, new Date('2027-01-06T08:00:00Z')).toISOString()).toBe('2027-01-13T08:00:00.000Z');
+    expect(nextSlot(week, new Date('2027-01-06T07:59:00Z')).toISOString()).toBe('2027-01-06T08:00:00.000Z');
+    expect(nextSlot(month, new Date('2027-12-29T00:00:00Z')).toISOString()).toBe('2028-01-28T23:00:00.000Z');
+  });
+
+  it('reads a day in a time zone, UTC when the zone is unknown', () => {
+    const at = new Date('2027-01-06T20:00:00Z');
+    expect(dayInZone(at, 'Australia/Sydney')).toBe('2027-01-07');
+    expect(dayInZone(at, 'America/Los_Angeles')).toBe('2027-01-06');
+    expect(dayInZone(at, 'Not/AZone')).toBe('2027-01-06');
+    expect(dayInZone(at, null)).toBe('2027-01-06');
+  });
+
+  it('shows a UTC slot in the viewer\'s zone for the editor\'s hints', () => {
+    expect(localSlot('en-GB', 'UTC', 9)).toBeNull();
+    expect(localSlot('en-GB', 'Asia/Kolkata', 9)).toBe('14:30');
+    expect(localSlot('en-GB', 'Australia/Sydney', 20, {every: 'week', day: 1})).toBe('Tuesday 07:00');
   });
 });
