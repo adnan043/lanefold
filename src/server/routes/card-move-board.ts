@@ -12,6 +12,7 @@ import {idOf} from '../validation';
 import {atomically, body, cardCtx, errAt, Gone, noStore, refused, seatFilter, send} from './card-detail';
 import {bumpRev, cardFinder, cardKeyAfter, writeTx, type Tx} from './boards';
 import {copyCardParts} from '../card-copy';
+import {unlinkSubCardsOnBoardChange} from '../sub-cards';
 import {afterResponse} from '../after-response';
 import {webhooksAfterResponse} from '../webhooks/deliver';
 
@@ -32,7 +33,7 @@ import {webhooksAfterResponse} from '../webhooks/deliver';
  *    followers and checklist-item people stay only while they have a seat on the target (private board seat, Inbox owner); notifications of this card
  *    for people with no seat there are deleted and the rest point at the new board; custom field values and the repeat rule
  *    belong to the old board and are removed; checklists,
- *    comments and attachments stay. Both boards get a rev bump in ONE transaction, locked in id order (no deadlock).
+ *    comments and attachments stay; it leaves its parent card and its own sub-cards stay behind (sub-cards.md). Both boards get a rev bump in ONE transaction, locked in id order (no deadlock).
  *    The source board records the exit (`card_board_exits`, its rev of the move): its delta lists the card in `removed`.
  *  - A COPY: title, description, priority, estimate, dates, checklists (unticked), labels by name and assignees with a
  *    seat. No comments, attachments, field values, dependencies or repeat rule.
@@ -155,6 +156,9 @@ export const cardMoveBoardRoutes = new Hono()
           UPDATE lanes SET card_count = GREATEST(card_count - 1, 0), updated_rev = ${srcRev}::bigint
           WHERE id = ${from}::int AND board_id = ${srcBoard}::int AND workspace_id = ${workspaceId}::int`;
 
+        // Sub-cards (docs/product/features/sub-cards.md) stay on one board: the card leaves its parent and its own
+        // sub-cards (they stay here), the parent and the freed sub-cards stamped with the source board's rev.
+        await unlinkSubCardsOnBoardChange(tx, {workspaceId, cardId: ctx.cardId, fromBoardId: srcBoard, rev: srcRev, actorId: userId});
         await tx.cardFieldValue.deleteMany({where: {cardId: ctx.cardId, workspaceId}});
         await tx.cardFieldOption.deleteMany({where: {cardId: ctx.cardId, workspaceId}});
         await tx.cardRecurrence.deleteMany({where: {cardId: ctx.cardId, workspaceId}});

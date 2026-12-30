@@ -155,6 +155,11 @@ const TABLE: Row[] = [
   row('POST /cards/:id/mirrors', 'resource', {path: r => `/cards/${r.card}/mirrors`, body: r => ({boardId: Number(r.board), laneId: Number(r.lane1)}), min: 'member', priv: true}),
   row('DELETE /mirrors/:id', 'resource', {path: r => `/mirrors/${r.mirror}`, min: 'member', priv: true}),
   row('POST /mirrors/:id/move', 'resource', {path: r => `/mirrors/${r.mirror}/move`, body: r => ({laneId: Number(r.lane1)}), min: 'member', priv: true}),
+  // ---- sub-cards.ts: the panel reads with read on the card; every write needs write on the card's board ----
+  row('GET /cards/:id/sub-cards', 'resource', {path: r => `/cards/${r.card}/sub-cards`, priv: true}),
+  row('POST /cards/:id/sub-cards', 'resource', {path: r => `/cards/${r.card}/sub-cards`, body: () => ({title: 'ZQXSUB sub-card'}), min: 'member', priv: true}),
+  row('DELETE /cards/:id/sub-cards/:subCardId', 'resource', {path: r => `/cards/${r.card}/sub-cards/${r.card2}`, min: 'member', priv: true}),
+  row('POST /checklist-items/:id/to-sub-card', 'resource', {path: r => `/checklist-items/${r.item}/to-sub-card`, min: 'member', priv: true}),
   // ---- card-move-board.ts: to another board of the same workspace (the target needs write too) ----
   row('POST /cards/:id/move-to-board', 'resource', {path: r => `/cards/${r.card}/move-to-board`, body: r => ({boardId: Number(r.board), laneId: Number(r.lane2)}), min: 'member', priv: true}),
   row('POST /cards/:id/copy-to-board', 'resource', {path: r => `/cards/${r.card}/copy-to-board`, body: r => ({boardId: Number(r.board), laneId: Number(r.lane2)}), min: 'member', priv: true}),

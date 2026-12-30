@@ -10,6 +10,7 @@ import {Prisma, type PrismaClient} from '../../generated/prisma/client';
 import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
 import {faceExtras, foldFaces, withFaces} from '../card-faces';
 import {mirrorRows, mirrorSourceIds, mirrorsOut} from '../card-links';
+import {parentsOfChanged} from '../sub-cards';
 import {boardLimitMessage, boardLimitReached, getEntitlements, MAX_CARDS_PER_LANE} from '../entitlements';
 import {notifyWatchers} from '../card-watch';
 import {runFlows} from '../flows/engine';
@@ -1085,9 +1086,12 @@ export const boardRoutes = new Hono()
     // the same way; the client ignores an answer older than what it holds.
     if (since >= board.rev) return c.json({...head, truncated: false, lanes: [], cards: [], removed: []});
     const upto = {gt: since, lte: board.rev};
-    const [lanes, cards, exits, mirrorList] = await Promise.all([
+    const [lanes, changed, parents, exits, mirrorList] = await Promise.all([
       db.lane.findMany({where: {workspaceId, boardId: ctx.boardId, updatedRev: upto}, orderBy: {updatedRev: 'asc'}, take: CHANGES_CAP + 1, select: laneCols}),
       db.card.findMany({where: {workspaceId, boardId: ctx.boardId, updatedRev: upto}, orderBy: {updatedRev: 'asc'}, take: CHANGES_CAP + 1, select: cardCols}),
+      // Sub-cards (docs/product/features/sub-cards.md): the parents, on this board, of the cards changed here, so their
+      // progress (read with the faces below) follows a sub-card changed by any write path. Same round trip.
+      parentsOfChanged(db, workspaceId, ctx.boardId, since, board.rev, CHANGES_CAP + 1),
       // Cards that left this board for another one (their rows now carry the other board's id, so the read above
       // cannot see them): the client drops them. The (board_id, rev) index serves it.
       db.cardBoardExit.findMany({where: {boardId: ctx.boardId, workspaceId, rev: upto}, orderBy: {rev: 'asc'}, take: CHANGES_CAP + 1, select: {cardId: true}}),
@@ -1095,6 +1099,8 @@ export const boardRoutes = new Hono()
       // cards' faces are as fresh as the board (docs/product/features/card-links.md).
       mirrorRows(db, workspaceId, ctx.boardId, c.var.viewer.id!),
     ]);
+    const seen = new Set(changed.map(card => card.id));
+    const cards = [...changed, ...parents.filter(card => !seen.has(card.id))];
     // Too many changes for a delta: the client reloads the board instead.
     const truncated = lanes.length > CHANGES_CAP || cards.length > CHANGES_CAP || exits.length > CHANGES_CAP;
     // A card that left and came back within the range is in `cards` (it is here now): never also removed.
