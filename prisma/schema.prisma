@@ -987,7 +987,7 @@ model Card {
   updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   /// Sub-cards (docs/product/features/sub-cards.md): the parent card, on the same board; one level only (the routes
   /// check it under the board lock; CHECK parent_card_id <> id in SQL). NOTE: the partial index
-  /// `cards_parent_card_id_idx` (WHERE parent_card_id IS NOT NULL, migration 20261230120100) exists ONLY in SQL.
+  /// `cards_parent_card_id_idx` (WHERE parent_card_id IS NOT NULL, migration 20261230120100, built before the foreign key) exists ONLY in SQL.
   parentCardId     Int?      @map("parent_card_id")
 
   board          Board            @relation(fields: [boardId], references: [id], onDelete: Cascade)
