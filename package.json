@@ -43,6 +43,7 @@
     "@videojs/vimeo-video": "10.3.0",
     "@videojs/youtube-video": "10.3.0",
     "astro": "^7.4.12",
+    "fflate": "0.8.2",
     "fractional-indexing": "4.0.0",
     "hono": "^4.13.18",
     "pg-types": "4.0.2",
