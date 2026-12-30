@@ -27,6 +27,7 @@ import {cardRecurrenceRoutes} from './routes/card-recurrence';
 import {cardVoteRoutes} from './routes/card-votes';
 import {cardLinkRoutes} from './routes/card-links';
 import {cardMoveBoardRoutes} from './routes/card-move-board';
+import {subCardRoutes} from './routes/sub-cards';
 import {boardWorkloadRoutes} from './routes/board-workload';
 import {boardMetricsRoutes} from './routes/board-metrics';
 import {boardActivityRoutes} from './routes/board-activity';
@@ -274,6 +275,7 @@ export const app = new Hono()
   .route('/', cardVoteRoutes)
   .route('/', cardLinkRoutes)
   .route('/', cardMoveBoardRoutes)
+  .route('/', subCardRoutes)
   .route('/', cardBulkRoutes)
   .route('/', boardWorkloadRoutes)
   .route('/', boardMetricsRoutes)

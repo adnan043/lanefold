@@ -215,7 +215,7 @@ export async function mirrorRows(db: PrismaClient, workspaceId: number, boardId:
 /** The readable source card ids of `rows`, for the card face read. */
 export const mirrorSourceIds = (rows: MirrorRow[]) => rows.flatMap(r => (r.card_id !== null && r.board_id !== null ? [r.card_id] : []));
 
-const EMPTY_FACE: FaceExtras = {labels: [], labelCount: 0, members: [], memberCount: 0, coverAttachmentId: null, votedByMe: false};
+const EMPTY_FACE: FaceExtras = {labels: [], labelCount: 0, members: [], memberCount: 0, coverAttachmentId: null, votedByMe: false, parentId: null, subTotal: 0, subDone: 0};
 
 /** The mirrors' wire shape, with the faces read for their source cards (a missing face is the empty one). */
 export function mirrorsOut(rows: MirrorRow[], faces: Map<number, FaceExtras>): MirrorOut[] {
@@ -254,6 +254,8 @@ export function mirrorsOut(rows: MirrorRow[], faces: Map<number, FaceExtras>): M
           labels: [...extras.labels],
           members: [...extras.members],
           votedByMe: false,
+          // Its parent (sub-cards.md) is a card of the source's board: no "Sub-card" mark on the mirror (its progress shows).
+          parentId: null,
         },
       },
     };

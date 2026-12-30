@@ -18,7 +18,7 @@ export const TABLE_MAX_CARDS = 1000;
 
 export type Row = {card: CardT; laneId: number; laneName: string; laneIndex: number};
 export type SortDir = 'asc' | 'desc';
-export const SORT_KEYS = ['number', 'title', 'lane', 'due', 'start', 'labels', 'members', 'priority', 'checklist', 'comments', 'votes'] as const;
+export const SORT_KEYS = ['number', 'title', 'lane', 'due', 'start', 'labels', 'members', 'priority', 'checklist', 'subcards', 'comments', 'votes'] as const;
 /** A column of the card, or a custom field's column (`field:<id>`). */
 export type SortKey = (typeof SORT_KEYS)[number] | `field:${number}`;
 export type Sort = {key: SortKey; dir: SortDir};
@@ -136,6 +136,9 @@ export function sortRows(rows: Row[], sort: Sort, locale = 'en', fieldValue?: (c
         return PRIORITY_RANK[c.priority] || undefined;
       case 'checklist':
         return c.checklistTotal > 0 ? c.checklistDone / c.checklistTotal : undefined;
+      case 'subcards':
+        // Sub-cards (docs/product/features/sub-cards.md): share done, like the checklist; a card with none sorts last.
+        return c.subTotal ? (c.subDone ?? 0) / c.subTotal : undefined;
       case 'comments':
         return c.commentCount;
       case 'votes':

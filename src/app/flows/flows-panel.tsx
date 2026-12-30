@@ -8,7 +8,8 @@ import {type ApiError, type BoardT, type LaneT} from '../api';
 import {useFlowContext} from './context';
 import {FlowEditor} from './flow-editor';
 import {type FlowInput, type FlowsAnswer, type FlowT} from './logic';
-import {flowsApi, flowsQuery} from './queries';
+import {flowButtonsQuery, flowsApi, flowsQuery} from './queries';
+import {RunLog} from './run-log';
 import {describeFlow} from './summary';
 import flowsCss from './flows.css?url';
 import {loadStyles} from '../styles';
@@ -31,8 +32,9 @@ export function FlowsSection({board, lanes, open}: {board: BoardT; lanes: LaneT[
   // Board admin alone is not enough: the routes also require the site-wide `board:flows` permission.
   const allowed = board.canAdmin && !board.archived && !!me.data?.abilities.manageFlows;
   const query = useQuery({...flowsQuery(board.id), enabled: open && allowed});
-  const context = useFlowContext(board.workspaceId, lanes, open && allowed);
+  const context = useFlowContext(board.workspaceId, board.id, lanes, query.data, open && allowed);
   const [editing, setEditing] = useState<FlowT | 'new' | null>(null);
+  const [logOf, setLogOf] = useState<FlowT | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState('');
 
@@ -40,7 +42,11 @@ export function FlowsSection({board, lanes, open}: {board: BoardT; lanes: LaneT[
 
   const key = flowsQuery(board.id).queryKey;
   const patchCache = (fn: (data: FlowsAnswer) => FlowsAnswer) => queryClient.setQueryData<FlowsAnswer>(key, old => (old ? fn(old) : old));
-  const refresh = () => void queryClient.invalidateQueries({queryKey: key});
+  const refresh = () => {
+    void queryClient.invalidateQueries({queryKey: key});
+    // Buttons on cards and in the board header follow their flows (a new, renamed, turned off or deleted button).
+    void queryClient.invalidateQueries({queryKey: flowButtonsQuery(board.id).queryKey});
+  };
 
   const toggle = async (flow: FlowT, enabled: boolean) => {
     setBusyId(flow.id);
@@ -135,6 +141,7 @@ export function FlowsSection({board, lanes, open}: {board: BoardT; lanes: LaneT[
                   disabled={busyId !== null}
                   items={[
                     {label: t('flows.edit'), icon: 'pencil', onSelect: () => setEditing(flow)},
+                    {label: t('flows.log.open'), icon: 'clock', onSelect: () => setLogOf(flow)},
                     'separator',
                     {
                       label: t('flows.delete'),
@@ -164,6 +171,7 @@ export function FlowsSection({board, lanes, open}: {board: BoardT; lanes: LaneT[
         </p>
       )}
 
+      <RunLog flow={logOf} onClose={() => setLogOf(null)} />
       <FlowEditor open={editing !== null} flow={editing && editing !== 'new' ? editing : null} context={context} onClose={() => setEditing(null)} onSave={save} />
     </fieldset>
   );

@@ -10,6 +10,7 @@ import {Prisma, type PrismaClient} from '../../generated/prisma/client';
 import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
 import {faceExtras, foldFaces, withFaces} from '../card-faces';
 import {mirrorRows, mirrorSourceIds, mirrorsOut} from '../card-links';
+import {parentsOfChanged} from '../sub-cards';
 import {boardLimitMessage, boardLimitReached, getEntitlements, MAX_CARDS_PER_LANE} from '../entitlements';
 import {notifyWatchers} from '../card-watch';
 import {runFlows} from '../flows/engine';
@@ -19,7 +20,7 @@ import {noteBoardChanged} from '../live';
 import {boardAccess, membership, notFound, rankOf, resolveBoardRole, type BoardAccess, type BoardRole, boardReachable} from '../workspaces';
 import {bgImageUrl} from '../bg-image';
 import {HEX_RE, idOf, intField, invalid, objectOf, textField, type FieldError} from '../validation';
-import {afterResponse, type WithExecutionCtx} from '../after-response';
+import {afterResponse, flowsAfterResponse, type WithExecutionCtx} from '../after-response';
 import {webhooksAfterResponse} from '../webhooks/deliver';
 import {cardChangeEvents, changedFields} from '../webhooks/events';
 import {isDemoViewer, refuseDemo} from '../demo-guard';
@@ -1085,9 +1086,12 @@ export const boardRoutes = new Hono()
     // the same way; the client ignores an answer older than what it holds.
     if (since >= board.rev) return c.json({...head, truncated: false, lanes: [], cards: [], removed: []});
     const upto = {gt: since, lte: board.rev};
-    const [lanes, cards, exits, mirrorList] = await Promise.all([
+    const [lanes, changed, parents, exits, mirrorList] = await Promise.all([
       db.lane.findMany({where: {workspaceId, boardId: ctx.boardId, updatedRev: upto}, orderBy: {updatedRev: 'asc'}, take: CHANGES_CAP + 1, select: laneCols}),
       db.card.findMany({where: {workspaceId, boardId: ctx.boardId, updatedRev: upto}, orderBy: {updatedRev: 'asc'}, take: CHANGES_CAP + 1, select: cardCols}),
+      // Sub-cards (docs/product/features/sub-cards.md): the parents, on this board, of the cards changed here, so their
+      // progress (read with the faces below) follows a sub-card changed by any write path. Same round trip.
+      parentsOfChanged(db, workspaceId, ctx.boardId, since, board.rev, CHANGES_CAP + 1),
       // Cards that left this board for another one (their rows now carry the other board's id, so the read above
       // cannot see them): the client drops them. The (board_id, rev) index serves it.
       db.cardBoardExit.findMany({where: {boardId: ctx.boardId, workspaceId, rev: upto}, orderBy: {rev: 'asc'}, take: CHANGES_CAP + 1, select: {cardId: true}}),
@@ -1095,8 +1099,11 @@ export const boardRoutes = new Hono()
       // cards' faces are as fresh as the board (docs/product/features/card-links.md).
       mirrorRows(db, workspaceId, ctx.boardId, c.var.viewer.id!),
     ]);
-    // Too many changes for a delta: the client reloads the board instead.
-    const truncated = lanes.length > CHANGES_CAP || cards.length > CHANGES_CAP || exits.length > CHANGES_CAP;
+    const seen = new Set(changed.map(card => card.id));
+    const cards = [...changed, ...parents.filter(card => !seen.has(card.id))];
+    // Too many changes for a delta: the client reloads the board instead. Only the changed cards count toward the cap
+    // (the parents ride along, bounded by the same cap in their own read).
+    const truncated = lanes.length > CHANGES_CAP || changed.length > CHANGES_CAP || exits.length > CHANGES_CAP;
     // A card that left and came back within the range is in `cards` (it is here now): never also removed.
     const here = new Set(cards.map(card => card.id));
     const removed = [...new Set(exits.map(e => e.cardId))].filter(id => !here.has(id));
@@ -1311,7 +1318,7 @@ export const boardRoutes = new Hono()
     const first = out.cards[0];
     await afterResponse(c, 'card created', async () => {
       if (first) await notifyWatchers(db, {workspaceId, boardId: ctx.boardId, cardId: first.id}, userId, 'card_created');
-      await runFlows(db, out.cards.map(card => ({kind: 'card_created' as const, workspaceId, boardId: ctx.boardId, cardId: card.id, laneId: ctx.lane.id})));
+      await runFlows(db, out.cards.map(card => ({kind: 'card_created' as const, workspaceId, boardId: ctx.boardId, cardId: card.id, laneId: ctx.lane.id, actorId: userId})));
     });
     // Roadmap item 12: one `card.created` per card for the workspace's webhooks (after the answer, webhooks/deliver.ts).
     await webhooksAfterResponse(c, db, out.cards.map(card => ({type: 'card.created' as const, workspaceId, boardId: ctx.boardId, cardId: card.id, actorId: userId})));
@@ -1461,7 +1468,7 @@ export const boardRoutes = new Hono()
       await afterResponse(c, 'card moved', () =>
         Promise.all([
           notifyWatchers(db, {workspaceId, boardId: ctx.boardId, cardId: ctx.card.id}, userId, 'card_moved'),
-          runFlows(db, [{kind: 'card_moved', workspaceId, boardId: ctx.boardId, cardId: ctx.card.id, laneId, fromLaneId: from}]),
+          runFlows(db, [{kind: 'card_moved', workspaceId, boardId: ctx.boardId, cardId: ctx.card.id, laneId, fromLaneId: from, actorId: userId}]),
         ])
       );
       await webhooksAfterResponse(c, db, [{type: 'card.moved', workspaceId, boardId: ctx.boardId, cardId: ctx.card.id, actorId: userId, fromListId: from, toListId: laneId}]);
@@ -1521,6 +1528,8 @@ async function archiveCard(
   if (rev === 'gone') return c.json(problem('not_found', 'No such list.'), 404);
   if (rev === null) return c.json(problem('not_found', 'No such card.'), 404);
   if (archive) await webhooksAfterResponse(c, c.var.db, [{type: 'card.archived', workspaceId, boardId: ctx.boardId, cardId: ctx.card.id, actorId: userId}]);
+  // Roadmap item 11: "card archived" Flows.
+  if (archive) await flowsAfterResponse(c, c.var.db, [{kind: 'card_archived', workspaceId, boardId: ctx.boardId, cardId: ctx.card.id, laneId: 0, actorId: userId}]);
   return c.json({ok: true, rev: String(rev)});
 }
 

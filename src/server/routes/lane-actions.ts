@@ -8,6 +8,7 @@ import {reserveCardNumbers} from '../card-number';
 import {MAX_CARDS_PER_LANE} from '../entitlements';
 import {softLimited} from '../soft-limit';
 import {idOf, invalid, objectOf, textField} from '../validation';
+import {flowsAfterResponse} from '../after-response';
 import {webhooksAfterResponse} from '../webhooks/deliver';
 import {notFound} from '../workspaces';
 import {bumpRev, keysAtEnd, laneFor, MAX_LANES, noStore, order, refused, writeTx, type Tx} from './boards';
@@ -282,6 +283,8 @@ export const laneActionRoutes = new Hono()
     // Roadmap item 12: one `card.archived` per card, for exactly the cards this statement archived (its own RETURNING),
     // so a card restored or edited right after can't drop out of the events.
     await webhooksAfterResponse(c, c.var.db, out.ids.map(cardId => ({type: 'card.archived' as const, workspaceId, boardId: ctx.boardId, cardId, actorId: userId})));
+    // Roadmap item 11: "card archived" Flows, per card (a long list goes to the flow-events job in parts).
+    await flowsAfterResponse(c, c.var.db, out.ids.map(cardId => ({kind: 'card_archived' as const, workspaceId, boardId: ctx.boardId, cardId, laneId: 0, actorId: userId})));
     return c.json({archived: out.archived, rev: String(out.rev)});
   })
 

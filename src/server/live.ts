@@ -55,7 +55,8 @@ export function noteBoardChanged(boardId: number, workspaceId: number, rev?: big
  * after the answer, never inside the write's own transaction (locking board B while holding board A could deadlock):
  * the cards of the changed boards stamped since this request's first rev on that board, their mirrors' boards (not
  * the changed boards themselves), locked in id order with SKIP LOCKED (a board being written right now sends its own
- * delta, with fresh mirrors). One index probe per changed board; nothing comes back when no card has a mirror.
+ * delta, with fresh mirrors). Also the boards mirroring the PARENT of a changed sub-card (its progress moved:
+ * docs/product/features/sub-cards.md). One index probe per changed board; nothing comes back when no card has a mirror.
  * Runs whether or not Realtime is on (polling browsers need the rev too). Never throws.
  */
 async function bumpMirrorBoards(db: PrismaClient | null, scope: Scope): Promise<void> {
@@ -81,7 +82,13 @@ async function bumpMirrorBoards(db: PrismaClient | null, scope: Scope): Promise<
         WHERE b.id IN (
             SELECT m.board_id FROM changed ch
             JOIN cards c ON c.board_id = ch.board_id AND c.workspace_id = ch.workspace_id AND c.updated_rev >= ch.since
-            JOIN card_mirrors m ON m.card_id = c.id AND m.workspace_id = c.workspace_id)
+            JOIN card_mirrors m ON m.card_id = c.id AND m.workspace_id = c.workspace_id
+            UNION
+            -- A changed sub-card moves its parent's progress (docs/product/features/sub-cards.md): the parent's mirrors too.
+            SELECT m.board_id FROM changed ch
+            JOIN cards c ON c.board_id = ch.board_id AND c.workspace_id = ch.workspace_id AND c.updated_rev >= ch.since AND c.parent_card_id IS NOT NULL
+            JOIN cards p ON p.id = c.parent_card_id AND p.board_id = c.board_id AND p.workspace_id = c.workspace_id
+            JOIN card_mirrors m ON m.card_id = p.id AND m.workspace_id = p.workspace_id)
           AND b.id <> ALL(${ids}::int[])
         ORDER BY b.id
         FOR UPDATE SKIP LOCKED

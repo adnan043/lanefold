@@ -114,6 +114,7 @@ model User {
   digests                Digest[]
   savedFilters           SavedFilter[]
   flowsCreated           Flow[]
+  flowEmailSends         FlowEmailSend[]
   recurrencesCreated     CardRecurrence[]
   templatesCreated       CardTemplate[]
   timeEntries            TimeEntry[]
@@ -569,6 +570,8 @@ model Workspace {
   joinLinks     WorkspaceJoinLink[]
   boards        Board[]
   flowRunCounts FlowRunCount[]
+  flowRuns      FlowRun[]
+  flowEmailDays FlowEmailDay[]
   templates     CardTemplate[]
   webhooks      WebhookEndpoint[]
   creator       User?               @relation("WorkspaceCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
@@ -985,8 +988,14 @@ model Card {
   createdBy        Int?      @map("created_by")
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// Sub-cards (docs/product/features/sub-cards.md): the parent card, on the same board; one level only (the routes
+  /// check it under the board lock; CHECK parent_card_id <> id in SQL). NOTE: the partial index
+  /// `cards_parent_card_id_idx` (WHERE parent_card_id IS NOT NULL, migration 20261230120100, built before the foreign key) exists ONLY in SQL.
+  parentCardId     Int?      @map("parent_card_id")
 
   board          Board            @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  parent         Card?            @relation("subCards", fields: [parentCardId], references: [id], onDelete: SetNull)
+  subCards       Card[]           @relation("subCards")
   lane           Lane             @relation(fields: [laneId], references: [id], onDelete: Cascade)
   members        CardMember[]
   watchers       CardWatcher[]
@@ -1598,7 +1607,7 @@ model Flow {
   boardId     Int       @map("board_id")
   workspaceId Int       @map("workspace_id")
   name        String    @db.VarChar(80)
-  /// `card_created`, `card_moved` or `daily_due`.
+  /// One of the trigger kinds of src/server/flows/config.ts (TRIGGER_KINDS; the `flows_trigger_kind_check` constraint).
   triggerKind String    @map("trigger_kind") @db.VarChar(16)
   enabled     Boolean   @default(true)
   config      Json      @db.JsonB
@@ -1607,18 +1616,79 @@ model Flow {
   /// Scheduled flows only: the day's run stopped at its time budget after this card id; the next run that day
   /// resumes from the card after it (null = nothing to resume: the day's run finished, or is running now).
   resumeAfter Int?      @map("resume_after")
+  /// Board buttons and schedules (flows-expansion.md): the running sweep's heartbeat; `resume_after` is its cursor.
+  /// Null = no sweep running. A sweep silent for 10 minutes is treated as dead.
+  sweepAt     DateTime? @map("sweep_at") @db.Timestamptz(3)
   createdBy   Int?      @map("created_by")
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  board   Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
-  creator User? @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+  board      Board           @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  creator    User?           @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+  runs       FlowRun[]
+  emailSends FlowEmailSend[]
 
   @@index([boardId, triggerKind, enabled])
   @@index([workspaceId, id])
   @@index([triggerKind, enabled, id])
   @@index([createdBy])
   @@map("flows")
+}
+
+/// The run log of a flow (flows-expansion.md): one row per card a run looked at, or one per stopped sweep. Ids and
+/// codes only (no titles, no text). The last 50 per flow (trimmed when a batch is written) and 30 days (old-data-cleanup).
+/// `status`: ok | skipped | failed | limit (CHECK). `card_id` has no FK: a deleted card reads as one you can't open.
+model FlowRun {
+  id          BigInt   @id @default(autoincrement())
+  workspaceId Int      @map("workspace_id")
+  boardId     Int      @map("board_id")
+  flowId      Int      @map("flow_id")
+  cardId      Int?     @map("card_id")
+  status      String   @db.VarChar(8)
+  /// conditions | card_gone | runs_spent | budget | error | board_gone | cap
+  reason      String?  @db.VarChar(16)
+  actionsDone Int      @default(0) @map("actions_done") @db.SmallInt
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  flow      Flow      @relation(fields: [flowId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, flowId, id])
+  @@index([flowId])
+  @@index([createdAt])
+  @@map("flow_runs")
+}
+
+/// The email action's hourly cap: one email per person per flow per card per hour (`hour` = epoch hours). Claimed
+/// before the send; purged after 2 days by old-data-cleanup.
+model FlowEmailSend {
+  flowId      Int      @map("flow_id")
+  cardId      Int      @map("card_id")
+  userId      Int      @map("user_id")
+  hour        Int
+  workspaceId Int      @map("workspace_id")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  flow Flow @relation(fields: [flowId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([flowId, cardId, userId, hour])
+  @@index([createdAt])
+  @@index([userId])
+  @@map("flow_email_sends")
+}
+
+/// The email action's daily cap per workspace (UTC day), reserved in one conditional statement. Purged after 7 days.
+model FlowEmailDay {
+  workspaceId Int      @map("workspace_id")
+  day         DateTime @db.Date
+  sent        Int      @default(0)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@id([workspaceId, day])
+  @@index([day])
+  @@map("flow_email_days")
 }
 
 /// A repeat rule on a card: a scheduled job makes a fresh copy on each due day (`next_run_on`), then moves it on.

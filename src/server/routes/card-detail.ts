@@ -5,6 +5,7 @@ import {generateKeyBetween} from 'fractional-indexing';
 
 import {Prisma, type PrismaClient} from '../../generated/prisma/client';
 import {BoardGone, bumpRev} from '../board-rev';
+import {seatFilter} from '../card-board-move';
 import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
 import {ALLOWED_FILE_TYPES} from '../../platform/files';
 import {completeUpload, createUpload, deleteFile, fileUrl} from '../files';
@@ -16,7 +17,7 @@ import {FIELD_VALUE_LIMITS} from '../../lib/field-values';
 import {boardAccess, notFound, boardReachable} from '../workspaces';
 import {isEmoji} from '../emoji';
 import {HEX_RE, idOf, intField, invalid, likeEscape, objectOf, queryText, storedDiffers, textField, type FieldError} from '../validation';
-import {afterResponse, notifyAfterResponse, type WithExecutionCtx} from '../after-response';
+import {afterResponse, flowsAfterResponse, notifyAfterResponse, type WithExecutionCtx} from '../after-response';
 import {cardWithAccess, workspaceReadOnly} from '../board-access-via';
 import {CARD_ESTIMATE} from '../../lib/rules';
 import {type CoverColor, isCoverColor} from '../../lib/card-cover';
@@ -586,12 +587,8 @@ async function namesOf(db: PrismaClient, ids: Iterable<number | null>): Promise<
  * CALLER is a guest (a board seat, no workspace membership), who may only reach people seated on this board and the
  * workspace's owners/admins (as board-people), so an assign or a mention can't be used to list the whole workspace.
  */
-export const seatFilter = (board: {visibility: string; boardId: number; inboxOf: number | null; guest?: boolean}) => {
-  const seatedOrAdmin = Prisma.sql`(m.role IN ('owner', 'admin') OR EXISTS (SELECT 1 FROM board_members b WHERE b.board_id = ${board.boardId} AND b.user_id = m.user_id))`;
-  // A personal Inbox is visible to its owner only (boardAccess), whatever the others' workspace role.
-  if (board.inboxOf !== null) return Prisma.sql`AND m.user_id = ${board.inboxOf}`;
-  return board.visibility === 'private' || board.guest ? Prisma.sql`AND ${seatedOrAdmin}` : Prisma.empty;
-};
+/** Who can see a board, as SQL on `workspace_members m` (one copy in card-board-move.ts, re-exported for the routes). */
+export {seatFilter};
 const seats = (ctx: Ctx) => seatFilter({visibility: ctx.access.visibility, boardId: ctx.boardId, inboxOf: ctx.inboxOf, guest: ctx.access.guest});
 
 /**
@@ -857,6 +854,9 @@ export const cardDetailRoutes = new Hono()
       await afterResponse(c, 'card watchers', () => notifyWatchers(db, base, userId, event));
     }
     await webhooksAfterResponse(c, c.var.db, cardChangeEvents(base, userId, out.changed, out));
+    // Roadmap item 11: "card completed" and "due date set" Flows (a due date cleared fires nothing).
+    if (out.justCompleted) await flowsAfterResponse(c, c.var.db, [{...base, kind: 'card_completed', laneId: 0, actorId: userId}]);
+    if (out.dueChanged && fields.dueDate) await flowsAfterResponse(c, c.var.db, [{...base, kind: 'due_set', laneId: 0, actorId: userId}]);
     return c.json({card: out.card, rev: out.rev});
   })
 
@@ -1071,6 +1071,7 @@ export const cardDetailRoutes = new Hono()
       const rev = await bumpRev(tx, ctx.boardId, ctx.workspaceId);
       const where = {id: row.id, workspaceId: ctx.workspaceId};
       let delta = 0;
+      let checklistDone = false;
       let newAssignee: number | null = null;
       if (assigneeId !== undefined || timed) {
         const before = await tx.checklistItem.findFirst({where, select: {assigneeId: true, dueDate: true, dueAt: true, dueRemindMinutes: true}});
@@ -1101,6 +1102,8 @@ export const cardDetailRoutes = new Hono()
         // The conditional update tells how many rows really flipped, so a double click never double-counts.
         const flipped = await tx.checklistItem.updateMany({where: {...where, doneAt: done ? null : {not: null}}, data: {doneAt: done ? new Date() : null}});
         delta = flipped.count === 0 ? 0 : done ? 1 : -1;
+        // Roadmap item 11: this tick finished its checklist (no open item left) -> "checklist completed" Flows.
+        if (delta === 1) checklistDone = (await tx.checklistItem.count({where: {checklistId: row.checklistId, workspaceId: ctx.workspaceId, doneAt: null}})) === 0;
       }
       const meta = {
         itemId: row.id,
@@ -1110,12 +1113,13 @@ export const cardDetailRoutes = new Hono()
         ...(dueAt === undefined ? {} : {dueAt: dueAt ? dueAt.toISOString() : null}),
       };
       const result = await finish(tx, ctx, userId, rev, 'checklist.item_updated', meta, delta === 0 ? {} : {checklistDone: {increment: delta}});
-      return {...result, newAssignee};
+      return {...result, newAssignee, checklistDone};
     });
     if ((out as unknown) === 'time') return invalid(c, {dueAt: {code: 'invalid', message: 'Pick a time on the due date.'}});
     if (!out) return notFound(c, 'item');
-    const {newAssignee, ...answer} = out;
+    const {newAssignee, checklistDone, ...answer} = out;
     if (newAssignee !== null) await tellItemAssignee(c, c.var.db, ctx, userId, newAssignee);
+    if (checklistDone) await flowsAfterResponse(c, c.var.db, [{kind: 'checklist_done', workspaceId: ctx.workspaceId, boardId: ctx.boardId, cardId: ctx.cardId, laneId: 0, actorId: userId}]);
     // A new time or reminder sends no job: the `due-reminders` schedule (every 5 minutes) finds it (item keys are per due moment).
     return c.json(answer);
   })
@@ -1249,6 +1253,8 @@ export const cardDetailRoutes = new Hono()
     });
     // Roadmap item 12: the comment's id only, never its text.
     await webhooksAfterResponse(c, db, [{type: 'comment.created', workspaceId: ctx.workspaceId, boardId: ctx.boardId, cardId: ctx.cardId, actorId: userId, commentId: out.created.id}]);
+    // Roadmap item 11: "comment posted" Flows.
+    await flowsAfterResponse(c, db, [{kind: 'comment_posted', workspaceId: ctx.workspaceId, boardId: ctx.boardId, cardId: ctx.cardId, laneId: 0, actorId: userId}]);
     return c.json({card: out.card, rev: out.rev, comment: commentShape(out.created, names, userId)}, 201);
   })
 
@@ -1579,7 +1585,7 @@ type Req = WithExecutionCtx & {
 const itemRow = (db: PrismaClient, userId: number, raw: string) =>
   db.checklistItem.findFirst({
     where: {id: idOf(raw) ?? 0, checklist: {card: {board: boardReachable(userId)}}},
-    select: {id: true, workspaceId: true, checklist: {select: {cardId: true}}},
+    select: {id: true, workspaceId: true, checklistId: true, checklist: {select: {cardId: true}}},
   });
 
 const commentRow = (db: PrismaClient, userId: number, raw: string) =>
@@ -1647,14 +1653,17 @@ async function cardLabel(c: Req, on: boolean) {
   const labelId = idOf(c.req.param('labelId'));
   const label = labelId ? await db.label.findFirst({where: {id: labelId, boardId: ctx.boardId, workspaceId: ctx.workspaceId}, select: {id: true, name: true}}) : null;
   if (!label) return notFound(c, 'label');
+  let added = false;
   const out = await atomically(db, async tx => {
     const rev = await bumpRev(tx, ctx.boardId, ctx.workspaceId);
-    if (on) await tx.cardLabel.createMany({data: [{cardId: ctx.cardId, labelId: label.id}], skipDuplicates: true});
+    if (on) added = (await tx.cardLabel.createMany({data: [{cardId: ctx.cardId, labelId: label.id}], skipDuplicates: true})).count > 0;
     else await tx.cardLabel.deleteMany({where: {cardId: ctx.cardId, labelId: label.id}});
     return finish(tx, ctx, userId, rev, on ? 'card.label_added' : 'card.label_removed', {labelId: label.id, name: label.name});
   });
   if (!out) return notFound(c, 'card');
   await webhooksAfterResponse(c, db, [{type: 'card.updated', workspaceId: ctx.workspaceId, boardId: ctx.boardId, cardId: ctx.cardId, actorId: userId, changes: ['labels']}]);
+  // Roadmap item 11: "label added" Flows, only when the label was not there yet.
+  if (added) await flowsAfterResponse(c, db, [{kind: 'label_added', workspaceId: ctx.workspaceId, boardId: ctx.boardId, cardId: ctx.cardId, laneId: 0, labelId: label.id, actorId: userId}]);
   return c.json(out);
 }
 
@@ -1677,13 +1686,14 @@ async function assign(c: Req, on: boolean) {
   if (!target) return notFound(c, 'person');
   // Taking someone off needs no eligibility check (they may have left meanwhile); adding does.
   if (on && (await eligible(db, ctx, [target])).length === 0) return notFound(c, 'person');
+  let added = false;
   const out = await atomically(db, async tx => {
     const rev = await bumpRev(tx, ctx.boardId, ctx.workspaceId);
     if (on) {
       const has = await tx.cardMember.findMany({where: {cardId: ctx.cardId, workspaceId: ctx.workspaceId}, select: {userId: true}, take: LIMITS.assignees});
       if (!has.some(m => m.userId === target) && has.length >= LIMITS.assignees) return 'limit' as const;
     }
-    if (on) await tx.cardMember.createMany({data: [{cardId: ctx.cardId, userId: target, workspaceId: ctx.workspaceId}], skipDuplicates: true});
+    if (on) added = (await tx.cardMember.createMany({data: [{cardId: ctx.cardId, userId: target, workspaceId: ctx.workspaceId}], skipDuplicates: true})).count > 0;
     else await tx.cardMember.deleteMany({where: {cardId: ctx.cardId, userId: target, workspaceId: ctx.workspaceId}});
     return finish(tx, ctx, userId, rev, on ? 'card.member_added' : 'card.member_removed', {userId: target});
   });
@@ -1699,5 +1709,7 @@ async function assign(c: Req, on: boolean) {
       return [{userIds: [target], input: {workspaceId: ctx.workspaceId, actorId: userId, boardId: ctx.boardId, cardId: ctx.cardId, kind: 'assigned'}}];
     });
   }
+  // Roadmap item 11: "member assigned" Flows, only when the person was not assigned yet.
+  if (added) await flowsAfterResponse(c, db, [{kind: 'member_added', workspaceId: ctx.workspaceId, boardId: ctx.boardId, cardId: ctx.cardId, laneId: 0, userId: target, actorId: userId}]);
   return c.json(out);
 }

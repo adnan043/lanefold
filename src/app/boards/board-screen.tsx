@@ -44,6 +44,7 @@ import trelloCss from './trello.css?url';
 import coversCss from './covers.css?url';
 import {cardFilter, collectFacets, countMatches, isActive, localISODate, type BoardFilter} from './filter-logic';
 import {FilterBar, useBoardFilter, useCollapseEmpty} from './filter-bar';
+import {BoardButtons} from '../flows/board-buttons';
 import {RegionBoundary} from '../region-boundary';
 import {lazyWithRetry} from '../lazy';
 import {loadStyles, withStyles} from '../styles';
@@ -422,6 +423,7 @@ export function BoardScreen() {
         <div className="lf-bh-end">
           <FilterBar boardId={board.id} filter={filter} onChange={setFilter} labels={facets.labels} members={facets.members} canSave={!board.archived} collapseEmpty={collapseEmpty} onCollapseEmpty={setCollapseEmpty} shown={counts.shown} total={counts.total} lanes={data.lanes} />
           {view === 'board' && <GroupByMenu by={group.by} hideEmpty={group.hideEmpty} onChange={setGroup} />}
+          <BoardButtons board={board} />
           {view === 'board' && !grouped && board.canWrite && !board.archived && <SelectToggle selection={selection} />}
           <div className="lf-board-members">
             <BoardPeople boardId={board.id} />

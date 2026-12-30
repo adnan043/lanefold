@@ -2,6 +2,7 @@ import {type RefObject, useEffect, useId, useRef, useState} from 'react';
 
 import {useI18n, useT} from '../../i18n';
 import {Avatar, Button, Icon, Menu, ProgressBar, Select, useConfirm} from '../../portal/ui';
+import {useConvertToSubCard} from './sub-cards';
 import {addDays, todayISO} from '../../portal/ui/date';
 import {Calendar, Popover} from '../../portal/ui/popover';
 import {useDraft, usePeekDraft} from '../use-draft';
@@ -426,6 +427,8 @@ function ItemMeta({item, cardId, canWrite, busy, run, actions}: {item: ItemT; ca
 function Item({item, cardId, canWrite, busy, run, actions}: {item: ItemT; cardId: number; canWrite: boolean; busy: string | null; run: Run; actions: CardActions}) {
   const t = useT();
   const confirm = useConfirm();
+  // Sub-cards (docs/product/features/sub-cards.md): the item becomes a card of this list, under this card.
+  const subCard = useConvertToSubCard(cardId);
   const {blocked} = useWriteCooldown();
   const [editing, setEditing] = useState(usePeekDraft('itemedit', item.id));
   const mine = busy === `item-${item.id}`;
@@ -480,6 +483,7 @@ function Item({item, cardId, canWrite, busy, run, actions}: {item: ItemT; cardId
               icon: 'pencil',
               onSelect: () => setEditing(true),
             },
+            ...(subCard.canConvert ? [{label: t('subcards.convert'), icon: 'rows' as const, onSelect: () => void run(`item-${item.id}`, () => subCard.convert(item.id))}] : []),
             {
               label: t('cd.itemDelete'),
               icon: 'trash',
