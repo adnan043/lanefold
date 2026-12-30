@@ -3,7 +3,7 @@ import {useParams} from '@tanstack/react-router';
 
 import {useT} from '../../i18n';
 import {Icon} from '../../portal/ui';
-import type {CardT} from '../api';
+import type {BoardData, CardT} from '../api';
 import {boardQuery} from '../queries';
 import {subCardProgress} from './sub-card-logic';
 
@@ -31,6 +31,21 @@ export function SubCardMeta({card}: {card: CardT}) {
   );
 }
 
+/**
+ * Card id → title for one board answer, built ONCE per cached object (every sub-card face of that answer shares it;
+ * a new answer or delta is a new object, so the map is never stale).
+ */
+const titles = new WeakMap<BoardData, Map<number, string>>();
+export function titlesOf(data: BoardData): Map<number, string> {
+  let map = titles.get(data);
+  if (!map) {
+    map = new Map();
+    for (const lane of data.lanes) for (const c of lane.cards) map.set(c.id, c.title);
+    titles.set(data, map);
+  }
+  return map;
+}
+
 /** Only sub-cards render this, so only they read the parent's title from the board cache (a string select: no re-render otherwise). */
 function ParentMark({parentId}: {parentId: number}) {
   const t = useT();
@@ -39,7 +54,7 @@ function ParentMark({parentId}: {parentId: number}) {
   const title = useQuery({
     ...boardQuery(id),
     enabled: Number.isSafeInteger(id) && id > 0,
-    select: d => d.lanes.flatMap(l => l.cards).find(c => c.id === parentId)?.title ?? '',
+    select: d => titlesOf(d).get(parentId) ?? '',
   }).data;
   const label = title ? t('subcards.ofTitle', {title}) : t('subcards.isSubCard');
   return (

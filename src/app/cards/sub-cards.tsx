@@ -2,8 +2,8 @@ import {keepPreviousData, useQuery, useQueryClient, type QueryClient} from '@tan
 import {useEffect, useId, useMemo, useRef, useState} from 'react';
 
 import {useI18n, useT} from '../../i18n';
-import {Button, Field, Icon, IconButton, ProgressBar, useToast} from '../../portal/ui';
-import {ApiError, call} from '../api';
+import {Button, Field, Icon, IconButton, LoadingBlock, ProgressBar, useToast} from '../../portal/ui';
+import {ApiError, call, type BoardData, type CardT} from '../api';
 import {useNavigate} from '../nav';
 import {searchQuery} from '../palette/queries';
 import {boardQuery} from '../queries';
@@ -32,7 +32,7 @@ type ParentT = {id: number; number: number | null; title: string; completed: boo
 type SubCardsT = {parent: ParentT | null; subCards: SubCardT[]; done: number; total: number; max: number; canWrite: boolean};
 
 const subCardsKey = (cardId: number) => ['sub-cards', cardId] as const;
-/** The panel's read; the section re-reads it whenever the board's rev moves (a sub-card changed by anyone, any path). */
+/** The panel's read; the section re-reads it when one of the cards it shows changes on the board (`watchSignature`). */
 const subCardsQuery = (cardId: number) => ({
   queryKey: subCardsKey(cardId),
   queryFn: () => call<SubCardsT>('GET', `/cards/${cardId}/sub-cards`),
@@ -49,6 +49,23 @@ async function refreshAfter(qc: QueryClient, cardId: number, boardId: number, ot
   ]);
 }
 
+/**
+ * What the panel shows, as the board behind it knows it: this card's parent and progress, and the title, list and done
+ * state of its parent or sub-cards (a card that left the board reads "-"). The section re-reads only when this changes,
+ * so a card with no sub-cards and no parent costs nothing on a busy board. A change the board can't see (a sub-card
+ * beyond a list's loaded cards renamed) shows at the next open, focus or 15 s re-read.
+ */
+export function watchSignature(data: BoardData, cardId: number, related: readonly number[]): string {
+  const faces = new Map<number, CardT>();
+  for (const lane of data.lanes) for (const c of lane.cards) faces.set(c.id, c);
+  const self = faces.get(cardId);
+  const head = self ? `${self.parentId ?? 0}:${self.subTotal ?? 0}:${self.subDone ?? 0}:${self.title}` : '-';
+  return [head, ...related.map(id => {
+    const c = faces.get(id);
+    return c ? `${id}:${c.title}:${c.laneId}:${c.completed ? 1 : 0}` : `${id}:-`;
+  })].join('|');
+}
+
 export function SubCards({detail}: {detail: DetailT}) {
   const t = useT();
   const {errorMessage} = useI18n();
@@ -59,22 +76,43 @@ export function SubCards({detail}: {detail: DetailT}) {
   const cardId = detail.card.id;
   const boardId = detail.card.boardId;
   const query = useQuery(subCardsQuery(cardId));
-  const board = useQuery({...boardQuery(boardId), select: d => ({rev: d.board.rev, guest: d.board.guest === true, workspaceId: d.board.workspaceId})}).data;
-  // Anyone's change on the board (a sub-card ticked, archived, moved): re-read, so progress and rows stay live.
-  const rev = board?.rev;
-  const seenRev = useRef(rev);
+  const board = useQuery({...boardQuery(boardId), select: d => ({guest: d.board.guest === true, workspaceId: d.board.workspaceId})}).data;
+  const data = query.data;
+  // Someone's change to a card this section shows (a sub-card ticked, archived, restored, moved, renamed; this card's
+  // progress): re-read. Only those cards, never every board change.
+  const related = useMemo(() => (data ? [...(data.parent ? [data.parent.id] : []), ...data.subCards.map(s => s.id)] : []), [data]);
+  const relatedKey = related.join(',');
+  const signature = useQuery({...boardQuery(boardId), select: d => watchSignature(d, cardId, related)}).data;
+  const seen = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (rev === undefined || rev === seenRev.current) return;
-    seenRev.current = rev;
+    if (signature === undefined) return;
+    const before = seen.current;
+    seen.current = `${relatedKey}#${signature}`;
+    // The first look, or the list of cards itself changed (our own re-read): nothing to re-read for.
+    if (before === undefined || !before.startsWith(`${relatedKey}#`) || before === seen.current) return;
     void qc.invalidateQueries({queryKey: subCardsKey(cardId)});
-  }, [rev, cardId, qc]);
+  }, [signature, relatedKey, cardId, qc]);
   const [mode, setMode] = useState<'none' | 'new' | 'existing'>('none');
   const addButton = useRef<HTMLButtonElement>(null);
+  const existingButton = useRef<HTMLButtonElement>(null);
+  /** Close the open form and give focus back to the button that opened it (never a disabled one). */
   const close = () => {
+    const opener = mode === 'existing' ? existingButton.current : addButton.current;
     setMode('none');
-    addButton.current?.focus();
+    window.requestAnimationFrame(() => {
+      if (opener && !opener.disabled) opener.focus();
+    });
   };
-  const data = query.data;
+  // After a row leaves (Remove, Remove from parent): focus its neighbour's title, else the first enabled add button.
+  const focusNext = useRef<number | 'add' | null>(null);
+  useEffect(() => {
+    const target = focusNext.current;
+    if (target === null || !data) return;
+    focusNext.current = null;
+    const row = typeof target === 'number' ? document.querySelector<HTMLButtonElement>(`[data-subcard-id="${target}"] .cd-link-open`) : null;
+    const fallback = [addButton.current, existingButton.current].find(b => b && !b.disabled);
+    (row ?? fallback)?.focus();
+  }, [data]);
   const canWrite = data?.canWrite === true && detail.canWrite;
   const open = (id: number) => void navigate({to: '/b/$boardId/c/$cardId', params: {boardId: String(boardId), cardId: String(id)}});
 
@@ -85,6 +123,10 @@ export function SubCards({detail}: {detail: DetailT}) {
   const unlink = (parentId: number, sub: {id: number; title: string}) =>
     run(`rm-${sub.id}`, async () => {
       await tracked(() => call('DELETE', `/cards/${parentId}/sub-cards/${sub.id}`));
+      // The row's neighbour (after, else before) takes focus once the list re-reads; from the parent line, the add button.
+      const rows = data?.subCards ?? [];
+      const at = rows.findIndex(r => r.id === sub.id);
+      focusNext.current = parentId === cardId && at >= 0 ? (rows[at + 1] ?? rows[at - 1])?.id ?? 'add' : 'add';
       await refreshAfter(qc, parentId, boardId, [parentId === cardId ? sub.id : parentId]);
       toast.success(t('subcards.removed', {title: sub.title}), {
         action: {label: t('card.undo'), onSelect: () => void link(parentId, sub.id).catch(error => toast.danger(errorMessage(error)))},
@@ -97,7 +139,7 @@ export function SubCards({detail}: {detail: DetailT}) {
     });
 
   if (query.isError && !data) return <p className="field-error" role="alert">{t('states.loadError')}</p>;
-  if (!data) return null;
+  if (!data) return <LoadingBlock rows={1} />;
 
   // A sub-card: the parent line only (one level: it never has sub-cards of its own).
   if (data.parent) {
@@ -142,7 +184,7 @@ export function SubCards({detail}: {detail: DetailT}) {
               {t('subcards.add')}
             </Button>
             {board && !board.guest && (
-              <Button size="sm" variant="secondary" icon="search" disabled={full} aria-expanded={mode === 'existing'} aria-controls="cd-subcard-picker" onClick={() => setMode(m => (m === 'existing' ? 'none' : 'existing'))}>
+              <Button ref={existingButton} size="sm" variant="secondary" icon="search" disabled={full} aria-expanded={mode === 'existing'} aria-controls="cd-subcard-picker" onClick={() => setMode(m => (m === 'existing' ? 'none' : 'existing'))}>
                 {t('subcards.addExisting')}
               </Button>
             )}
@@ -171,7 +213,7 @@ export function SubCards({detail}: {detail: DetailT}) {
       {data.subCards.length > 0 && (
         <ul className="cd-links cd-subcards">
           {data.subCards.map(sub => (
-            <li key={sub.id} className="cd-link" data-done={sub.completed ? '' : undefined}>
+            <li key={sub.id} className="cd-link" data-subcard-id={sub.id} data-done={sub.completed ? '' : undefined}>
               <button
                 type="button"
                 role="checkbox"
@@ -312,6 +354,8 @@ function ExistingPicker({workspaceId, boardId, cardId, taken, onPick, onClose}: 
       toast.success(t('subcards.linked', {title}));
       setText('');
       setStatus(t('subcards.linked', {title}));
+      // The picked row is gone from the results: focus goes back to the search box for the next one.
+      input.current?.focus();
     } catch (error) {
       setStatus(errorMessage(error));
     } finally {
