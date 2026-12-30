@@ -13,10 +13,10 @@ describe('flows config validation', () => {
     expect(parseTrigger({kind: 'daily_due', dueInDays: 2, laneId: 5}, e)).toEqual({kind: 'daily_due', dueInDays: 2, laneId: 5});
     expect(
       parseActions(
-        [{type: 'assign', userId: 1}, {type: 'add_label', labelId: 2}, {type: 'move', laneId: 3}, {type: 'comment', body: ' hi '}, {type: 'notify', target: 'assignees'}],
+        [{type: 'assign', userId: 1}, {type: 'add_label', labelId: 2}, {type: 'move', laneId: 3}, {type: 'comment', body: ' hi '}, {type: 'notify', target: 'assignees'}, {type: 'archive'}],
         e
       )
-    ).toBeNull(); // 5 actions: too many
+    ).toBeNull(); // 6 actions: too many (item 11: up to 5)
     expect(Object.keys(e)).toEqual(['actions']);
     expect(parseActions([{type: 'comment', body: ' hi '}, {type: 'notify', target: 'user', userId: 9}], {})).toEqual([
       {type: 'comment', body: 'hi'},
@@ -43,7 +43,7 @@ describe('flows config validation', () => {
     expect(selfLoop(trigger, [{type: 'move', laneId: 5}])).toBe(false);
     expect(selfLoop({kind: 'card_created', laneId: 4}, [{type: 'move', laneId: 4}])).toBe(false);
     const refs = references({trigger, conditions: parseConditions({labelId: 8}, {}), actions: [{type: 'assign', userId: 2}, {type: 'add_label', labelId: 8}, {type: 'move', laneId: 9}]});
-    expect(refs).toEqual({laneIds: [4, 9], labelIds: [8], userIds: [2]});
+    expect(refs).toEqual({laneIds: [4, 9], labelIds: [8], userIds: [2], fieldIds: [], boards: []});
   });
 
   it('re-reads stored config defensively', () => {
@@ -51,7 +51,7 @@ describe('flows config validation', () => {
     expect(readConfig({trigger: {kind: 'card_created'}, actions: []})).toBeNull();
     expect(readConfig({trigger: {kind: 'card_created'}, actions: [{type: 'comment', body: 'ok'}]})).toEqual({
       trigger: {kind: 'card_created', laneId: null},
-      conditions: {labelId: null},
+      conditions: [],
       actions: [{type: 'comment', body: 'ok'}],
     });
   });

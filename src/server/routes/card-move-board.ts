@@ -2,6 +2,7 @@ import {Hono} from 'hono';
 import {generateKeyBetween} from 'fractional-indexing';
 
 import {Prisma, type PrismaClient} from '../../generated/prisma/client';
+import {LaneFull, LaneGone, moveCardToBoard, type MoveTarget, StaleMove} from '../card-board-move';
 import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
 import {reserveCardNumbers} from '../card-number';
 import {notifyWatchers} from '../card-watch';
@@ -12,7 +13,6 @@ import {idOf} from '../validation';
 import {atomically, body, cardCtx, errAt, Gone, noStore, refused, seatFilter, send} from './card-detail';
 import {bumpRev, cardFinder, cardKeyAfter, writeTx, type Tx} from './boards';
 import {copyCardParts} from '../card-copy';
-import {unlinkSubCardsOnBoardChange} from '../sub-cards';
 import {afterResponse} from '../after-response';
 import {webhooksAfterResponse} from '../webhooks/deliver';
 
@@ -38,11 +38,9 @@ import {webhooksAfterResponse} from '../webhooks/deliver';
  *  - A COPY: title, description, priority, estimate, dates, checklists (unticked), labels by name and assignees with a
  *    seat. No comments, attachments, field values, dependencies or repeat rule.
  *  - Flows do not run for a cross-board move or copy.
+ *  - The move itself is `moveCardToBoard` (card-board-move.ts), shared with the Flow action `move_board`.
  */
 
-class LaneFull extends Error {}
-class LaneGone extends Error {}
-class Stale extends Error {}
 
 const targetBody = (withAfter: boolean) =>
   body(v => {
@@ -71,7 +69,7 @@ async function keyFor(db: PrismaClient | Tx, workspaceId: number, laneId: number
   return generateKeyBetween(last?.position ?? null, null);
 }
 
-type Target = {boardId: number; laneId: number; visibility: string; inboxOf: number | null};
+type Target = MoveTarget;
 type Refuse = {status: 403 | 404 | 409; body: ReturnType<typeof problem>};
 const refuseWith = (status: Refuse['status'], error: string, message: string): Refuse => ({status, body: problem(error, message)});
 
@@ -95,13 +93,6 @@ async function targetFor(db: PrismaClient, userId: number, workspaceId: number, 
 }
 const isRefuse = (r: Target | Refuse): r is Refuse => 'status' in r;
 
-/** SQL: the card's people who have NO seat on the target (not an active member, or no seat on a private board / Inbox). */
-const noSeat = (workspaceId: number, userCol: Prisma.Sql, target: Target) => Prisma.sql`
-  NOT EXISTS (
-    SELECT 1 FROM workspace_members m JOIN users u ON u.id = m.user_id
-    WHERE m.workspace_id = ${workspaceId}::int AND m.user_id = ${userCol} AND u.status = 'active'
-    ${seatFilter({visibility: target.visibility, boardId: target.boardId, inboxOf: target.inboxOf})})`;
-
 export const cardMoveBoardRoutes = new Hono()
   .post('/cards/:id/move-to-board', targetBody(true), withViewer, requireAuth, withDb, noStore, async c => {
     const db = c.var.db;
@@ -117,103 +108,17 @@ export const cardMoveBoardRoutes = new Hono()
     const srcBoard = ctx.boardId;
     // No early key check: a stale `afterId` is answered from inside the transaction (Stale: 409, everything rolled back).
 
-    const out = await writeTx(db, async tx => {
-        // Both boards, locked in id order. The target's rev is the one the moved card is stamped with; the source's
-        // rev stamps the lane counter.
-        const revs = new Map<number, bigint>();
-        for (const id of [srcBoard, boardId].sort((a, b) => a - b)) revs.set(id, await bumpRev(tx, id, workspaceId));
-        const srcRev = revs.get(srcBoard)!;
-        const tgtRev = revs.get(boardId)!;
-
-        const key = await keyFor(tx, workspaceId, laneId, afterId);
-        if (key === 'stale' || key === 'exhausted') throw new Stale();
-
-        // A new number on the target board (the id, and so every link, stays; the old number is never reused).
-        const number = await reserveCardNumbers(tx, boardId, workspaceId, 1);
-        // The card must still be where the client saw it; the keys of the import are of the old board.
-        const {count} = await tx.card.updateMany({
-          where: {id: ctx.cardId, boardId: srcBoard, laneId: from, workspaceId, archivedAt: null},
-          data: {number, boardId, laneId, position: key, updatedRev: tgtRev, importId: null, externalId: null},
-        });
-        if (!count) throw new Stale();
-
-        const room = await tx.$queryRaw<{id: number}[]>`
-          UPDATE lanes SET card_count = card_count + 1, updated_rev = ${tgtRev}::bigint
-          WHERE id = ${laneId}::int AND board_id = ${boardId}::int AND workspace_id = ${workspaceId}::int
-            AND archived_at IS NULL AND card_count + 1 <= ${MAX_CARDS_PER_LANE}::int
-          RETURNING id`;
-        if (!room[0]) {
-          const open = await tx.lane.findFirst({where: {id: laneId, boardId, workspaceId, archivedAt: null}, select: {id: true}});
-          throw open ? new LaneFull() : new LaneGone(); // rolls back both bumps and the card update
-        }
-        // The source lane's counter and the exit record in ONE statement: the card row now belongs to the target board,
-        // so the source board's delta learns it left only from `card_board_exits` (GET /boards/:id/changes `removed`).
-        await tx.$executeRaw`
-          WITH x AS (
-            INSERT INTO card_board_exits (workspace_id, board_id, card_id, rev)
-            VALUES (${workspaceId}::int, ${srcBoard}::int, ${ctx.cardId}::int, ${srcRev}::bigint)
-          )
-          UPDATE lanes SET card_count = GREATEST(card_count - 1, 0), updated_rev = ${srcRev}::bigint
-          WHERE id = ${from}::int AND board_id = ${srcBoard}::int AND workspace_id = ${workspaceId}::int`;
-
-        // Sub-cards (docs/product/features/sub-cards.md) stay on one board: the card leaves its parent and its own
-        // sub-cards (they stay here), the parent and the freed sub-cards stamped with the source board's rev.
-        await unlinkSubCardsOnBoardChange(tx, {workspaceId, cardId: ctx.cardId, fromBoardId: srcBoard, rev: srcRev, actorId: userId});
-        await tx.cardFieldValue.deleteMany({where: {cardId: ctx.cardId, workspaceId}});
-        await tx.cardFieldOption.deleteMany({where: {cardId: ctx.cardId, workspaceId}});
-        await tx.cardRecurrence.deleteMany({where: {cardId: ctx.cardId, workspaceId}});
-        // Its mirror on the target board (card-links.md): the card itself is there now, so the mirror goes.
-        await tx.$executeRaw`
-          DELETE FROM card_mirrors WHERE card_id = ${ctx.cardId}::int AND board_id = ${boardId}::int AND workspace_id = ${workspaceId}::int`;
-
-        // Labels follow by name; the old board's labels are then removed from the card.
-        await tx.$executeRaw`
-          INSERT INTO card_labels (card_id, label_id)
-          SELECT DISTINCT ${ctx.cardId}::int, l2.id
-          FROM card_labels cl
-          JOIN labels l1 ON l1.id = cl.label_id AND l1.board_id = ${srcBoard}::int AND l1.workspace_id = ${workspaceId}::int
-          JOIN labels l2 ON l2.board_id = ${boardId}::int AND l2.workspace_id = ${workspaceId}::int AND lower(l2.name) = lower(l1.name)
-          WHERE cl.card_id = ${ctx.cardId}::int
-          ON CONFLICT DO NOTHING`;
-        await tx.$executeRaw`
-          DELETE FROM card_labels cl USING labels l1
-          WHERE cl.card_id = ${ctx.cardId}::int AND cl.label_id = l1.id AND l1.board_id = ${srcBoard}::int`;
-
-        // People without a seat on the target leave the card; the others' notifications follow it.
-        await tx.$executeRaw`
-          DELETE FROM card_members cm WHERE cm.card_id = ${ctx.cardId}::int AND cm.workspace_id = ${workspaceId}::int AND ${noSeat(workspaceId, Prisma.sql`cm.user_id`, target)}`;
-        await tx.$executeRaw`
-          DELETE FROM card_watchers w WHERE w.card_id = ${ctx.cardId}::int AND ${noSeat(workspaceId, Prisma.sql`w.user_id`, target)}`;
-        // Voting (docs/product/features/card-voting.md): their votes go too, and the count drops by as many, in ONE
-        // statement (the card row is already stamped with the target's rev above).
-        await tx.$executeRaw`
-          WITH v AS (
-            DELETE FROM card_votes cv WHERE cv.card_id = ${ctx.cardId}::int AND cv.workspace_id = ${workspaceId}::int
-              AND ${noSeat(workspaceId, Prisma.sql`cv.user_id`, target)}
-            RETURNING 1)
-          UPDATE cards SET vote_count = GREATEST(vote_count - (SELECT count(*) FROM v)::int, 0)
-          WHERE id = ${ctx.cardId}::int AND workspace_id = ${workspaceId}::int AND EXISTS (SELECT 1 FROM v)`;
-        // A checklist item keeps its text and day but loses a person who cannot see the target board.
-        await tx.$executeRaw`
-          UPDATE checklist_items ci SET assignee_id = NULL
-          FROM checklists cl
-          WHERE cl.id = ci.checklist_id AND cl.card_id = ${ctx.cardId}::int AND cl.workspace_id = ${workspaceId}::int
-            AND ci.workspace_id = ${workspaceId}::int AND ci.assignee_id IS NOT NULL
-            AND ${noSeat(workspaceId, Prisma.sql`ci.assignee_id`, target)}`;
-        await tx.$executeRaw`
-          DELETE FROM notifications n WHERE n.card_id = ${ctx.cardId}::int AND n.workspace_id = ${workspaceId}::int AND ${noSeat(workspaceId, Prisma.sql`n.user_id`, target)}`;
-        await tx.notification.updateMany({where: {cardId: ctx.cardId, workspaceId}, data: {boardId}});
-
-        const meta = {fromBoard: srcBoard, toBoard: boardId, from, to: laneId};
-        await tx.activity.createMany({
-          data: [srcBoard, boardId].map(b => ({workspaceId, boardId: b, cardId: ctx.cardId, actorId: userId, kind: 'card.moved', meta})),
-        });
-        return {rev: tgtRev, sourceRev: srcRev, position: key, number};
-      })
+    // The move itself is the shared core (card-board-move.ts), also used by the Flow action `move_board`.
+    const out = await writeTx(db, tx =>
+        moveCardToBoard(tx, {
+          workspaceId, cardId: ctx.cardId, srcBoard, fromLane: from, target, actorId: userId,
+          position: t => keyFor(t, workspaceId, laneId, afterId),
+        }),
+      )
       .catch(err => {
         if (err instanceof LaneFull) return 'full' as const;
         if (err instanceof LaneGone) return 'gone' as const;
-        if (err instanceof Stale) return 'stale' as const;
+        if (err instanceof StaleMove) return 'stale' as const;
         throw err;
       });
     if (out === 'full') return c.json(problem('lane_card_limit', `A list holds up to ${MAX_CARDS_PER_LANE} cards.`), 409);

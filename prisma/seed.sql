@@ -88,4 +88,28 @@ JOIN "cards" p ON p."workspace_id" = w."id" AND p."title" = 'Homepage layout'
 WHERE w."slug" = 'example-co-sample' AND c."workspace_id" = w."id" AND c."board_id" = p."board_id"
   AND c."title" IN ('Pick the hero photo', 'Fix the menu on small phones', 'Choose the brand colours');
 
+-- Two buttons (docs/product/features/flows-expansion.md): a card button that starts work on a card (moves it to
+-- "In progress", priority high) and a board button that marks every card in "Done" as done. One per name and board,
+-- so a second run adds nothing.
+INSERT INTO "flows" ("board_id", "workspace_id", "name", "trigger_kind", "enabled", "config", "updated_at")
+SELECT b."id", b."workspace_id", v.name, v.kind, true,
+       CASE v.kind
+         WHEN 'card_button' THEN jsonb_build_object(
+           'trigger', jsonb_build_object('kind', 'card_button'),
+           'conditions', '[]'::jsonb,
+           'actions', jsonb_build_array(jsonb_build_object('type', 'move', 'laneId', progress."id"), jsonb_build_object('type', 'set_priority', 'priority', 'high')))
+         ELSE jsonb_build_object(
+           'trigger', jsonb_build_object('kind', 'board_button', 'laneId', done."id"),
+           'conditions', jsonb_build_array(jsonb_build_object('type', 'done', 'done', false)),
+           'actions', jsonb_build_array(jsonb_build_object('type', 'complete', 'done', true)))
+       END,
+       now()
+FROM "workspaces" w
+JOIN "boards" b ON b."workspace_id" = w."id" AND b."name" = 'Website launch'
+JOIN "lanes" progress ON progress."board_id" = b."id" AND progress."name" = 'In progress'
+JOIN "lanes" done ON done."board_id" = b."id" AND done."name" = 'Done'
+CROSS JOIN (VALUES ('Start work', 'card_button'), ('Mark the Done list done', 'board_button')) AS v(name, kind)
+WHERE w."slug" = 'example-co-sample'
+  AND NOT EXISTS (SELECT 1 FROM "flows" f WHERE f."board_id" = b."id" AND f."name" = v.name);
+
 COMMIT;

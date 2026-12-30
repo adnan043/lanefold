@@ -78,9 +78,9 @@ describe.skipIf(!DATABASE_URL)('flows (integration, real Postgres)', () => {
   it('runs a moved flow: assign, label, comment, then moves on; activity has no actor', async () => {
     const made = await flow({
       trigger: {kind: 'card_moved', laneId: lanes[1]},
-      actions: [{type: 'assign', userId: annId}, {type: 'add_label', labelId: label}, {type: 'comment', body: 'Started'}, {type: 'move', laneId: lanes[2]}],
+      actions: [{type: 'assign', userId: annId}, {type: 'add_label', labelId: label}, {type: 'comment', body: 'Started'}, {type: 'move', laneId: lanes[2]}, {type: 'archive'}, {type: 'comment', body: 'x'}],
     });
-    expect(made.status).toBe(422); // 4 actions: over the limit of 3
+    expect(made.status).toBe(422); // 6 actions: over the limit of 5
     expect((await flow({trigger: {kind: 'card_moved', laneId: lanes[1]}, actions: [{type: 'assign', userId: annId}, {type: 'add_label', labelId: label}, {type: 'comment', body: 'Started'}]})).status).toBe(201);
     const card = await addCard();
     expect((await move(card, lanes[1]!)).status).toBe(200);
@@ -155,7 +155,7 @@ describe.skipIf(!DATABASE_URL)('flows (integration, real Postgres)', () => {
     await db.card.update({where: {id: done}, data: {dueDate: new Date('2026-11-11T00:00:00Z'), completedAt: new Date()}});
     const first = await runDailyFlows(db, now);
     const second = await runDailyFlows(db, now);
-    expect(first).toEqual({claimed: 1, cards: 1});
+    expect(first).toMatchObject({claimed: 1, cards: 1});
     expect(second.claimed).toBe(0);
     expect((await cardRow(due)).commentCount).toBe(1);
     expect((await cardRow(later)).commentCount).toBe(0);
@@ -173,15 +173,15 @@ describe.skipIf(!DATABASE_URL)('flows (integration, real Postgres)', () => {
     const second = await addCard();
     for (const id of [first, second]) await db.card.update({where: {id}, data: {dueDate: new Date('2026-11-11T00:00:00Z')}});
     // One card per run: the first run stops after `first` and records where.
-    expect(await runDailyFlows(db, now, {cardsPerFlow: 1})).toEqual({claimed: 1, cards: 1});
+    expect(await runDailyFlows(db, now, {cardsPerFlow: 1})).toMatchObject({claimed: 1, cards: 1});
     expect((await cardRow(first)).commentCount).toBe(1);
     expect((await cardRow(second)).commentCount).toBe(0);
     // The next run that day goes on from the next card.
-    expect(await runDailyFlows(db, now, {cardsPerFlow: 1})).toEqual({claimed: 1, cards: 1});
+    expect(await runDailyFlows(db, now, {cardsPerFlow: 1})).toMatchObject({claimed: 1, cards: 1});
     expect((await cardRow(second)).commentCount).toBe(1);
     // Then one more resume finds nothing left, and after that the day is done.
     expect((await runDailyFlows(db, now, {cardsPerFlow: 1})).cards).toBe(0);
-    expect(await runDailyFlows(db, now, {cardsPerFlow: 1})).toEqual({claimed: 0, cards: 0});
+    expect(await runDailyFlows(db, now, {cardsPerFlow: 1})).toMatchObject({claimed: 0, cards: 0});
     expect((await cardRow(first)).commentCount).toBe(1);
     expect((await cardRow(second)).commentCount).toBe(1);
   });
@@ -193,7 +193,7 @@ describe.skipIf(!DATABASE_URL)('flows (integration, real Postgres)', () => {
     const now = new Date('2026-11-10T06:00:00Z');
     const cards = [await addCard(), await addCard(), await addCard()];
     for (const id of cards) await db.card.update({where: {id}, data: {dueDate: new Date('2026-11-11T00:00:00Z')}});
-    expect(await runDailyFlows(db, now)).toEqual({claimed: 1, cards: 3});
+    expect(await runDailyFlows(db, now)).toMatchObject({claimed: 1, cards: 3});
     for (const id of cards) expect(await cardRow(id)).toEqual({laneId: lanes[1], commentCount: 3});
     expect(await db.cardLabel.count({where: {cardId: {in: cards}, labelId: label}})).toBe(3);
     // Nothing left part-way: the day is done.

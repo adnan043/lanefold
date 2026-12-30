@@ -18,6 +18,7 @@ import {CustomFields} from './fields';
 import {Votes} from './votes';
 import {CardLinks} from './card-links';
 import {SubCards} from './sub-cards';
+import {CardButtons} from '../flows/card-buttons';
 import {lazyWithRetry} from '../lazy';
 import {ActivityLog, Comments} from './comments';
 import {MdView} from './description';
@@ -536,6 +537,7 @@ function CardPanelFor() {
                   <SubCards detail={data} />
                   <Checklists detail={data} actions={actions} />
                   <CardLinks detail={data} />
+                  <CardButtons detail={data} />
                   {/* Set from the Dates popover; shown here only once a card repeats (its details, edit and stop). */}
                   <RecurrenceSection cardId={data.card.id} canWrite={data.canWrite} hideEmpty />
                 </div>

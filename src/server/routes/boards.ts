@@ -20,7 +20,7 @@ import {noteBoardChanged} from '../live';
 import {boardAccess, membership, notFound, rankOf, resolveBoardRole, type BoardAccess, type BoardRole, boardReachable} from '../workspaces';
 import {bgImageUrl} from '../bg-image';
 import {HEX_RE, idOf, intField, invalid, objectOf, textField, type FieldError} from '../validation';
-import {afterResponse, type WithExecutionCtx} from '../after-response';
+import {afterResponse, flowsAfterResponse, type WithExecutionCtx} from '../after-response';
 import {webhooksAfterResponse} from '../webhooks/deliver';
 import {cardChangeEvents, changedFields} from '../webhooks/events';
 import {isDemoViewer, refuseDemo} from '../demo-guard';
@@ -1318,7 +1318,7 @@ export const boardRoutes = new Hono()
     const first = out.cards[0];
     await afterResponse(c, 'card created', async () => {
       if (first) await notifyWatchers(db, {workspaceId, boardId: ctx.boardId, cardId: first.id}, userId, 'card_created');
-      await runFlows(db, out.cards.map(card => ({kind: 'card_created' as const, workspaceId, boardId: ctx.boardId, cardId: card.id, laneId: ctx.lane.id})));
+      await runFlows(db, out.cards.map(card => ({kind: 'card_created' as const, workspaceId, boardId: ctx.boardId, cardId: card.id, laneId: ctx.lane.id, actorId: userId})));
     });
     // Roadmap item 12: one `card.created` per card for the workspace's webhooks (after the answer, webhooks/deliver.ts).
     await webhooksAfterResponse(c, db, out.cards.map(card => ({type: 'card.created' as const, workspaceId, boardId: ctx.boardId, cardId: card.id, actorId: userId})));
@@ -1468,7 +1468,7 @@ export const boardRoutes = new Hono()
       await afterResponse(c, 'card moved', () =>
         Promise.all([
           notifyWatchers(db, {workspaceId, boardId: ctx.boardId, cardId: ctx.card.id}, userId, 'card_moved'),
-          runFlows(db, [{kind: 'card_moved', workspaceId, boardId: ctx.boardId, cardId: ctx.card.id, laneId, fromLaneId: from}]),
+          runFlows(db, [{kind: 'card_moved', workspaceId, boardId: ctx.boardId, cardId: ctx.card.id, laneId, fromLaneId: from, actorId: userId}]),
         ])
       );
       await webhooksAfterResponse(c, db, [{type: 'card.moved', workspaceId, boardId: ctx.boardId, cardId: ctx.card.id, actorId: userId, fromListId: from, toListId: laneId}]);
@@ -1528,6 +1528,8 @@ async function archiveCard(
   if (rev === 'gone') return c.json(problem('not_found', 'No such list.'), 404);
   if (rev === null) return c.json(problem('not_found', 'No such card.'), 404);
   if (archive) await webhooksAfterResponse(c, c.var.db, [{type: 'card.archived', workspaceId, boardId: ctx.boardId, cardId: ctx.card.id, actorId: userId}]);
+  // Roadmap item 11: "card archived" Flows.
+  if (archive) await flowsAfterResponse(c, c.var.db, [{kind: 'card_archived', workspaceId, boardId: ctx.boardId, cardId: ctx.card.id, laneId: 0, actorId: userId}]);
   return c.json({ok: true, rev: String(rev)});
 }
 
