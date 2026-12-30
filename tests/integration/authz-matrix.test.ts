@@ -266,6 +266,10 @@ const TABLE: Row[] = [
   }),
   row('PATCH /flows/:id', 'resource', {path: r => `/flows/${r.flow}`, body: () => ({name: 'ZQXFLOW2'}), min: 'admin', priv: true}),
   row('DELETE /flows/:id', 'resource', {path: r => `/flows/${r.flow}`, min: 'admin', priv: true}),
+  row('GET /flows/:id/runs', 'resource', {path: r => `/flows/${r.flow}/runs`, min: 'admin', priv: true, privAdminOnly: true}),
+  // Buttons (flows-expansion.md): listing and pressing need write access to the board (a member); the fixture flow is not a button, so a press answers 404 to those allowed (not checked: a write).
+  row('GET /boards/:id/buttons', 'resource', {path: r => `/boards/${r.board}/buttons`, min: 'member', priv: true}),
+  row('POST /flows/:id/run', 'resource', {path: r => `/flows/${r.flow}/run`, body: r => ({cardId: Number(r.card)}), min: 'member', priv: true}),
 
   // ---- realtime.ts (PERF-1): the person's own token; what it grants is tested in live-capacity.test.ts ----
   row('POST /realtime/token', 'self', {path: () => '/realtime/token', body: () => ({})}),
