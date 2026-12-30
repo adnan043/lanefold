@@ -521,6 +521,30 @@ const TABLE: Row[] = [
   // ---- /mobile/v1 (src/server/mobile/v1: the phone app's own routes; contract docs/api-contract-mobile-v1.md) ----
   row('GET /mobile/v1/status', 'public', {path: () => '/mobile/v1/status', note: 'echoes only what the app said about itself in its headers'}),
   row('GET /mobile/v1/me', 'self'),
+  // Item 21 (the MCP server's API): the same answers as the website's routes they share a service with.
+  row('GET /mobile/v1/workspaces', 'self'),
+  row('GET /mobile/v1/workspaces/:id/boards', 'resource', {path: r => `/mobile/v1/workspaces/${r.ws}/boards`}),
+  row('GET /mobile/v1/workspaces/:id/search', 'resource', {path: r => `/mobile/v1/workspaces/${r.ws}/search?q=zqx`}),
+  row('GET /mobile/v1/boards/:id', 'resource', {path: r => `/mobile/v1/boards/${r.board}`, priv: true}),
+  row('GET /mobile/v1/lists/:id/cards', 'resource', {path: r => `/mobile/v1/lists/${r.lane1}/cards`, priv: true}),
+  row('GET /mobile/v1/cards/:id', 'resource', {path: r => `/mobile/v1/cards/${r.card}`, priv: true}),
+  row('POST /mobile/v1/boards/:id/cards', 'resource', {path: r => `/mobile/v1/boards/${r.board}/cards`, body: r => ({list: Number(r.lane1), title: 'x'}), min: 'member', priv: true}),
+  row('PATCH /mobile/v1/cards/:id', 'resource', {path: r => `/mobile/v1/cards/${r.card}`, body: () => ({title: 'x'}), min: 'member', priv: true}),
+  row('POST /mobile/v1/cards/:id/move', 'resource', {path: r => `/mobile/v1/cards/${r.card}/move`, body: r => ({list: Number(r.lane2)}), min: 'member', priv: true}),
+  row('POST /mobile/v1/cards/:id/done', 'resource', {path: r => `/mobile/v1/cards/${r.card}/done`, body: () => ({done: true}), min: 'member', priv: true}),
+  row('POST /mobile/v1/cards/:id/archive', 'resource', {path: r => `/mobile/v1/cards/${r.card}/archive`, body: () => ({}), min: 'member', priv: true}),
+  row('POST /mobile/v1/cards/:id/comments', 'resource', {path: r => `/mobile/v1/cards/${r.card}/comments`, body: () => ({text: 'x'}), min: 'member', priv: true}),
+  row('POST /mobile/v1/cards/:id/checklists', 'resource', {path: r => `/mobile/v1/cards/${r.card}/checklists`, body: () => ({title: 'x'}), min: 'member', priv: true}),
+  row('PATCH /mobile/v1/checklist-items/:id', 'resource', {path: r => `/mobile/v1/checklist-items/${r.item}`, body: () => ({done: true}), min: 'member', priv: true}),
+  row('POST /mobile/v1/cards/:id/attachments', 'resource', {
+    path: r => `/mobile/v1/cards/${r.card}/attachments`,
+    body: () => ({name: 'x.png', contentType: 'image/png', size: 100}),
+    min: 'member',
+    priv: true,
+  }),
+  row('POST /mobile/v1/attachments/:id/complete', 'resource', {path: r => `/mobile/v1/attachments/${r.attach}/complete`, body: () => ({}), min: 'member', priv: true, below: [403, 404]}),
+  row('POST /mobile/v1/cards/:id/sub-cards', 'resource', {path: r => `/mobile/v1/cards/${r.card}/sub-cards`, body: () => ({title: 'ZQXSUB sub-card'}), min: 'member', priv: true}),
+  row('POST /mobile/v1/cards/:id/links', 'resource', {path: r => `/mobile/v1/cards/${r.card}/links`, body: r => ({cardId: Number(r.card2), kind: 'relates'}), min: 'member', priv: true}),
 ];
 
 /* ------------------------------------------------------------------------------- meta-test */

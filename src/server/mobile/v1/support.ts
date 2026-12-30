@@ -97,10 +97,11 @@ export async function served<T>(pending: Promise<Response> | Response): Promise<
  * `partial: {cardId}` so the client knows the card exists and what to retry.
  */
 export async function partial(c: Context, res: Response, cardId: number): Promise<Response> {
-  const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  // The service's own refusal (not the client's input), passed on with where the client stands.
+  const refused = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   const retryAfter = res.headers.get('retry-after');
   if (retryAfter) c.header('Retry-After', retryAfter);
-  return c.json({...body, partial: {cardId}}, res.status as 400);
+  return c.json({...refused, partial: {cardId}}, res.status as 400);
 }
 
 /** Refusal objects of the services (`{status, body}`), answered as they are. */
