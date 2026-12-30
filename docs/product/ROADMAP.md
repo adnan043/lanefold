@@ -62,6 +62,7 @@ Effort is from the gap report §6 and is a rough guess. "Plan" is the plan gatin
 | 17 | **Flow metrics**: cumulative flow, cycle and lead time | R2, R3 | 1 to 2 w | Pro, Team | `feat/flow-metrics` (in `feat/wave-3`) | Done: spec `features/flow-metrics.md`; Flow section in the board Dashboard view; route `GET /boards/:id/metrics` |
 | 18 | **CSV and Jira import, workspace export** | I1, I2 | 1 to 2 w | import: all; workspace export: Team | `feat/import-export` | Not started |
 | 19 | Board templates with content | T1, T3 | 1 w | all | `feat/board-templates` | Not started |
+| 20 | **Images in import and export** (owner, 2026-12-30): workspace export gets a "Download files" button (the browser fetches each attachment through short private links and saves one ZIP); import takes the attachment files picked next to a Trello, Jira or Lanefold export, matched by file name and uploaded through the normal attachment upload | I1, I2 | 3 to 5 d | import: all; workspace export: Team | `feat/import-export-files` | Not started (after wave 5) |
 
 ## Open questions left to each item's grilling session
 
