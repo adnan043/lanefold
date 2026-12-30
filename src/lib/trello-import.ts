@@ -9,6 +9,8 @@
  * a comment's author is written into the comment text as "imported by <name>".
  */
 
+import {isTrelloUpload} from './import-files';
+
 export const IMPORT_LIMITS = {
   /** Largest export file the browser will read (a big Trello Premium board; `slimTrelloExport` drops the rest at once). */
   fileBytes: 200 * 1024 * 1024,
@@ -66,7 +68,10 @@ export type ImportSummary = {
   checklists: number;
   checklistItems: number;
   comments: number;
+  /** Every link a card will get, Trello-hosted files included. */
   links: number;
+  /** Of `links`, the files Trello hosts (they stay links unless a ZIP brings the file). */
+  uploads: number;
   /** The most cards any one lane would hold. */
   maxLaneCards: number;
 };
@@ -78,6 +83,8 @@ export type ImportWarning = {
     | 'orphan_cards'
     | 'members_not_imported'
     | 'uploads_not_copied'
+    /** Shown instead of `uploads_not_copied` when a ZIP is picked: the uploads it did not match (browser only). */
+    | 'uploads_not_in_zip'
     | 'text_shortened'
     | 'comments_dropped'
     | 'items_dropped'
@@ -442,12 +449,14 @@ export function summarize(plan: ImportPlan): ImportSummary {
   let checklistItems = 0;
   let comments = 0;
   let links = 0;
+  let uploads = 0;
   for (const c of plan.cards) {
     perLane.set(c.lane, (perLane.get(c.lane) ?? 0) + 1);
     checklists += c.checklists.length;
     for (const cl of c.checklists) checklistItems += cl.items.length;
     comments += c.comments.length;
     links += c.links.length;
+    for (const l of c.links) if (isTrelloUpload({url: l.url})) uploads++;
   }
   return {
     boardName: plan.board.name,
@@ -458,8 +467,22 @@ export function summarize(plan: ImportPlan): ImportSummary {
     checklistItems,
     comments,
     links,
+    uploads,
     maxLaneCards: Math.max(0, ...perLane.values()),
   };
+}
+
+/**
+ * "Uploaded files are not copied" is only true without a ZIP. With one, the warning counts only the uploads it did not
+ * match, says they stay links, and is gone when every upload was matched.
+ */
+export function warningsWithZip(warnings: readonly ImportWarning[], matched: number | null): ImportWarning[] {
+  if (matched === null) return [...warnings];
+  return warnings.flatMap(w => {
+    if (w.code !== 'uploads_not_copied') return [w];
+    const left = Math.max(0, w.count - matched);
+    return left > 0 ? [{code: 'uploads_not_in_zip', count: left}] : [];
+  });
 }
 
 /** Packs cards, in order, into requests of at most `chunkCards` cards and `chunkBytes` bytes. */

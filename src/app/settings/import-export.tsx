@@ -11,6 +11,7 @@ import {
   type ImportPlan,
   type ImportSummary,
   type ImportWarning,
+  warningsWithZip,
   type SplitList,
 } from '../../lib/trello-import';
 import {Button, buttonClass, DataTable, EmptyState, Icon, LoadingBlock, Notice, ProgressBar, useToast} from '../../portal/ui';
@@ -236,9 +237,13 @@ export function ImportExport() {
         {key: 'checklists', label: t('importExport.preview.checklists'), count: loaded.summary.checklists},
         {key: 'items', label: t('importExport.preview.checklistItems'), count: loaded.summary.checklistItems},
         {key: 'comments', label: t('importExport.preview.comments'), count: loaded.summary.comments},
-        {key: 'links', label: t('importExport.preview.links'), count: loaded.summary.links},
+        {key: 'uploads', label: t('importExport.preview.uploads'), count: loaded.summary.uploads},
+        {key: 'links', label: t('importExport.preview.links'), count: Math.max(0, loaded.summary.links - loaded.summary.uploads)},
       ]
     : [];
+
+  // With a ZIP, the matched Trello files are copied: only the uploads still unmatched stay links.
+  const shownWarnings = loaded ? warningsWithZip(loaded.warnings, files?.match.matched.length ?? null) : [];
 
   const idle = stage === 'idle' || stage === 'checking';
   return (
@@ -323,10 +328,10 @@ export function ImportExport() {
                     </ul>
                   </Notice>
                 )}
-                {loaded.warnings.length > 0 && (
+                {shownWarnings.length > 0 && (
                   <Notice tone="warning" title={t('importExport.warnings.title')}>
                     <ul>
-                      {loaded.warnings.map(w => (
+                      {shownWarnings.map(w => (
                         <li key={w.code}>{t(`importExport.warn.${w.code}`, {count: w.count})}</li>
                       ))}
                     </ul>
