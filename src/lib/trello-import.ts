@@ -10,12 +10,12 @@
  */
 
 export const IMPORT_LIMITS = {
-  /** Largest export file the browser will read. */
-  fileBytes: 20 * 1024 * 1024,
+  /** Largest export file the browser will read (a big Trello Premium board; `slimTrelloExport` drops the rest at once). */
+  fileBytes: 200 * 1024 * 1024,
   lanes: 50,
   labels: 50,
   cards: 5000,
-  /** Same safety cap as `MAX_CARDS_PER_LANE` on the server. */
+  /** Same safety cap as `MAX_CARDS_PER_LANE` on the server: a bigger list continues in "<name> (2)", "<name> (3)"… */
   cardsPerLane: 500,
   chunkCards: 40,
   /** One request carries at most this many bytes of cards (the Site API body limit is 64 KB). */
@@ -85,6 +85,7 @@ export type ImportWarning = {
     | 'links_dropped'
     | 'cards_over_limit'
     | 'lanes_over_limit'
+    | 'split_lanes_over_limit'
     | 'labels_over_limit';
   count: number;
 };
@@ -96,8 +97,11 @@ export type ImportPlan = {
   cards: ImpCard[];
 };
 
+/** A list over `cardsPerLane` cards, split into `parts` lanes ("<name>", "<name> (2)"…). */
+export type SplitList = {name: string; cards: number; parts: number};
+
 export type ParseResult =
-  | {ok: true; plan: ImportPlan; summary: ImportSummary; warnings: ImportWarning[]}
+  | {ok: true; plan: ImportPlan; summary: ImportSummary; warnings: ImportWarning[]; splits: SplitList[]}
   | {ok: false; error: 'not_json' | 'not_trello' | 'empty'};
 
 /* ------------------------------------------------------------------ helpers */
@@ -182,6 +186,39 @@ const firstById = (rows: Obj[]): Obj[] => {
   return rows.filter(r => !seen.has(str(r.id)) && !!seen.add(str(r.id)));
 };
 
+/* -------------------------------------------------------------------- slim */
+
+const pick = (o: Obj, keys: readonly string[]): Obj => {
+  const out: Obj = {};
+  for (const k of keys) if (k in o) out[k] = o[k];
+  return out;
+};
+const LIST_KEYS = ['id', 'name', 'closed', 'pos'] as const;
+const LABEL_KEYS = ['id', 'name', 'color'] as const;
+const CHECKLIST_KEYS = ['idCard', 'name', 'pos', 'checkItems'] as const;
+const CARD_KEYS = ['id', 'idList', 'name', 'desc', 'due', 'dueComplete', 'idLabels', 'idMembers', 'closed', 'pos', 'shortLink', 'idShort'] as const;
+const ATTACHMENT_KEYS = ['id', 'name', 'fileName', 'url', 'isUpload', 'bytes'] as const;
+
+/**
+ * Only what `parseTrelloExport` and `trelloFileRefs` read, taken from a parsed export right after `JSON.parse`, so a
+ * 200 MB Premium export does not stay in memory: every action but comments, plugin data, members, custom fields, card
+ * badges and attachment previews are dropped. Anything that is not a Trello export comes back as it was.
+ */
+export function slimTrelloExport(json: unknown): unknown {
+  if (!isObj(json) || !Array.isArray(json.lists) || !Array.isArray(json.cards)) return json;
+  return {
+    name: json.name,
+    lists: json.lists.filter(isObj).map(l => pick(l, LIST_KEYS)),
+    labels: arr(json.labels).filter(isObj).map(l => pick(l, LABEL_KEYS)),
+    checklists: arr(json.checklists).filter(isObj).map(c => pick(c, CHECKLIST_KEYS)),
+    actions: arr(json.actions)
+      .filter(isObj)
+      .filter(a => a.type === 'commentCard')
+      .map(a => ({type: a.type, date: a.date, data: isObj(a.data) ? {text: a.data.text, card: isObj(a.data.card) ? {id: a.data.card.id} : undefined} : undefined, memberCreator: isObj(a.memberCreator) ? pick(a.memberCreator, ['fullName', 'username']) : undefined})),
+    cards: json.cards.filter(isObj).map(c => ({...pick(c, CARD_KEYS), attachments: arr(c.attachments).filter(isObj).map(a => pick(a, ATTACHMENT_KEYS))})),
+  };
+}
+
 /* -------------------------------------------------------------------- parse */
 
 /**
@@ -198,16 +235,11 @@ export function parseTrelloExport(json: unknown): ParseResult {
 
   const boardName = cut(clean(str(json.name)).trim(), IMPORT_LIMITS.name) || 'Imported board';
 
-  // Lanes: open lists in board order, capped.
+  // Lists: open ones in board order. Lanes are made below, once each list's card count is known (a big list splits).
   const openLists = firstById((json.lists as unknown[]).filter(isObj).filter(l => EXT_RE.test(str(l.id))));
   bump('archived_lists', openLists.filter(l => l.closed === true).length);
   const lists = openLists.filter(l => l.closed !== true).sort(byPos);
-  bump('lanes_over_limit', Math.max(0, lists.length - IMPORT_LIMITS.lanes));
-  const lanes: ImpLane[] = lists.slice(0, IMPORT_LIMITS.lanes).map(l => ({
-    ext: str(l.id),
-    name: cut(clean(str(l.name)).trim(), IMPORT_LIMITS.name) || '(untitled)',
-  }));
-  const laneIds = new Set(lanes.map(l => l.ext));
+  const listIds = new Set(lists.map(l => str(l.id)));
 
   // Labels: the board's own, capped. A nameless label takes its colour's name.
   const labelRows = firstById(arr(json.labels).filter(isObj).filter(l => EXT_RE.test(str(l.id)) && (str(l.name).trim() || str(l.color))));
@@ -237,30 +269,69 @@ export function parseTrelloExport(json: unknown): ParseResult {
     (commentsBy.get(key) ?? commentsBy.set(key, []).get(key)!).push({by, at, text, time: at ? Date.parse(at) : 0});
   }
 
-  // Cards: open cards of kept lanes, per lane in card order.
+  // Cards: open cards of open lists, per list in card order, capped overall.
   const allCards = firstById((json.cards as unknown[]).filter(isObj).filter(c => EXT_RE.test(str(c.id))));
   bump('archived_cards', allCards.filter(c => c.closed === true).length);
   const open = allCards.filter(c => c.closed !== true);
-  const placed = open.filter(c => laneIds.has(str(c.idList)));
+  const placed = open.filter(c => listIds.has(str(c.idList)));
   bump('orphan_cards', open.length - placed.length);
-  const laneOrder = new Map(lanes.map((l, i) => [l.ext, i]));
-  placed.sort((a, b) => laneOrder.get(str(a.idList))! - laneOrder.get(str(b.idList))! || byPos(a, b));
+  const listOrder = new Map(lists.map((l, i) => [str(l.id), i]));
+  placed.sort((a, b) => listOrder.get(str(a.idList))! - listOrder.get(str(b.idList))! || byPos(a, b));
   bump('cards_over_limit', Math.max(0, placed.length - IMPORT_LIMITS.cards));
+  const kept = placed.slice(0, IMPORT_LIMITS.cards);
+
+  // Lanes: one per list, or one per `cardsPerLane` cards of a bigger list ("<name> (2)"…), up to `lanes` in all.
+  const perList = new Map<string, number>();
+  for (const c of kept) perList.set(str(c.idList), (perList.get(str(c.idList)) ?? 0) + 1);
+  const lanes: ImpLane[] = [];
+  const partsOf = new Map<string, string[]>();
+  const splits: SplitList[] = [];
+  const usedExts = new Set(lists.map(l => str(l.id)));
+  let lanesCut = 0;
+  for (const l of lists) {
+    const id = str(l.id);
+    const name = cut(clean(str(l.name)).trim(), IMPORT_LIMITS.name) || '(untitled)';
+    const count = perList.get(id) ?? 0;
+    const want = Math.max(1, Math.ceil(count / IMPORT_LIMITS.cardsPerLane));
+    const parts: string[] = [];
+    for (let p = 0; p < want; p++) {
+      if (lanes.length >= IMPORT_LIMITS.lanes) {
+        lanesCut++;
+        continue;
+      }
+      if (p === 0) {
+        lanes.push({ext: id, name});
+      } else {
+        const base = `${id.slice(0, IMPORT_LIMITS.ext - 16)}-${p + 1}`;
+        let ext = base;
+        for (let k = 2; usedExts.has(ext); k++) ext = `${base}-${k}`;
+        usedExts.add(ext);
+        lanes.push({ext, name: `${cut(name, IMPORT_LIMITS.name - 6)} (${p + 1})`});
+      }
+      parts.push(lanes[lanes.length - 1]!.ext);
+    }
+    if (want > 1) splits.push({name, cards: count, parts: want});
+    partsOf.set(id, parts);
+  }
+  bump('lanes_over_limit', lanesCut);
 
   const cards: ImpCard[] = [];
   const perLane = new Map<string, number>();
   let membersSkipped = 0;
   let uploadsSkipped = 0;
   let shortened = 0;
-  for (const raw of placed) {
-    if (cards.length >= IMPORT_LIMITS.cards) break;
-    const lane = str(raw.idList);
-    const inLane = perLane.get(lane) ?? 0;
-    if (inLane >= IMPORT_LIMITS.cardsPerLane) {
-      bump('cards_over_limit');
+  let cutBySplit = 0;
+  for (const raw of kept) {
+    const list = str(raw.idList);
+    const nth = perLane.get(list) ?? 0;
+    perLane.set(list, nth + 1);
+    const lane = partsOf.get(list)?.[Math.floor(nth / IMPORT_LIMITS.cardsPerLane)];
+    if (!lane) {
+      // Its list (or this part of a split list) is past the 50-lane cap.
+      if (partsOf.get(list)?.length) cutBySplit++;
+      else bump('orphan_cards');
       continue;
     }
-    perLane.set(lane, inLane + 1);
     const ext = str(raw.id);
     if (arr(raw.idMembers).length) membersSkipped++;
 
@@ -323,6 +394,7 @@ export function parseTrelloExport(json: unknown): ParseResult {
       })
     );
   }
+  bump('split_lanes_over_limit', cutBySplit);
   bump('members_not_imported', membersSkipped);
   bump('uploads_not_copied', uploadsSkipped);
   bump('text_shortened', shortened);
@@ -335,6 +407,7 @@ export function parseTrelloExport(json: unknown): ParseResult {
     plan,
     summary: summarize(plan),
     warnings: [...warn.entries()].map(([code, count]) => ({code, count})),
+    splits,
   };
 }
 
