@@ -83,7 +83,7 @@ Evaluated for a whole batch of cards in ONE read (`passing` in the engine; pure 
 | `set_priority` | `priority` (`none` clears) | |
 | `complete` | `done` | sets or clears `completed_at`; webhooks `card.completed` / `card.reopened` |
 | `archive` | – | later actions on that card skip |
-| `add_checklist` | `title` (1 to 100), `items` (0 to 10, each 1 to 200) | |
+| `add_checklist` | `title` (1 to 100), `items` (0 to 10, each 1 to 300) | |
 | `set_field` | `fieldId`, `value` (text ≤200, number, boolean, option id; null clears) | the field's type decides the value, checked on save and at run time |
 | `move_board` | `boardId`, `laneId` | another board of the workspace that the saver can write on (checked on save), still writable by the flow's creator at run time; the shared core of the move-to-board route (`moveCardToBoard`), so labels, people, fields and the repeat rule follow its rules |
 | `email` | `to: 'assignees' \| 'watchers' \| 'user'`, `userId?`, `subject`, `body` | queued to `flow-events`; see caps |
@@ -120,7 +120,7 @@ reached 200 cards).
 
 | Route | Who | What |
 | --- | --- | --- |
-| `GET /boards/:id/flows` | board admin + `board:flows` | unchanged shape, new trigger, condition and action shapes |
+| `GET /boards/:id/flows` | board admin + `board:flows` | new trigger, condition and action shapes; the answer also carries `labels` and settable `fields` (the editor's pick lists, same round trip) |
 | `POST /boards/:id/flows`, `PATCH /flows/:id` | same, demo admin refused | validates every new reference: labels, people and lanes of the board, fields of the board (and the option of a dropdown), the target board and lane of `move_board` (write access for the saver, same workspace, not this board, not an Inbox) |
 | `DELETE /flows/:id` | same | unchanged |
 | `GET /boards/:id/buttons` | write access on the board | `{card: [{id, name}], board: [{id, name, laneId}]}`, enabled buttons only |
