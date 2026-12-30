@@ -45,7 +45,10 @@ export type BoardMove = {
   target: MoveTarget;
   /** The card's position key in the target lane, computed inside the transaction after both locks. */
   position: (tx: Tx) => Promise<string | 'stale' | 'exhausted'>;
-  /** The person moving it; null = a Flow (`meta` then carries flowId / flowName). */
+  /**
+   * The person moving it; null = a Flow (`meta` then carries flowId / flowName). `meta` goes on the SOURCE board's row
+   * only: the target board's row says the card came in, never which flow of the other board sent it.
+   */
   actorId: number | null;
   meta?: Record<string, unknown>;
 };
@@ -147,9 +150,12 @@ export async function moveCardToBoard(tx: Tx, a: BoardMove): Promise<{rev: bigin
     DELETE FROM notifications n WHERE n.card_id = ${cardId}::int AND n.workspace_id = ${workspaceId}::int AND ${noSeat(workspaceId, Prisma.sql`n.user_id`, target)}`;
   await tx.notification.updateMany({where: {cardId, workspaceId}, data: {boardId}});
 
-  const meta = {...(a.meta ?? {}), fromBoard: srcBoard, toBoard: boardId, from, to: laneId} as Prisma.InputJsonValue;
+  const facts = {fromBoard: srcBoard, toBoard: boardId, from, to: laneId};
   await tx.activity.createMany({
-    data: [srcBoard, boardId].map(b => ({workspaceId, boardId: b, cardId, actorId: a.actorId, kind: 'card.moved', meta})),
+    data: [srcBoard, boardId].map(b => ({
+      workspaceId, boardId: b, cardId, actorId: a.actorId, kind: 'card.moved',
+      meta: (b === srcBoard ? {...(a.meta ?? {}), ...facts} : facts) as Prisma.InputJsonValue,
+    })),
   });
   return {rev: tgtRev, sourceRev: srcRev, position: key, number};
 }

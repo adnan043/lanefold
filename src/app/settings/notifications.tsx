@@ -140,10 +140,17 @@ export function NotificationSettings() {
                 {t('notifEmail.saving')}
               </p>
             ) : (
-              <p className="lf-set-foot">
-                <Icon name="mail" size={16} />
-                {t('notifEmail.hint')}
-              </p>
+              <>
+                <p className="lf-set-foot">
+                  <Icon name="mail" size={16} />
+                  {t('notifEmail.hint')}
+                </p>
+                {/* Flow emails (docs/product/features/flows-expansion.md) come one by one, whichever of the two is picked. */}
+                <p className="lf-set-foot">
+                  <Icon name="zap" size={16} />
+                  {t('notifEmail.flowsHint')}
+                </p>
+              </>
             )}
             {save.isError && !save.isPending && (
               <div role="alert" className="lf-set-pad">

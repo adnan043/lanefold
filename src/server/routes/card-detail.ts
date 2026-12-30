@@ -1100,10 +1100,24 @@ export const cardDetailRoutes = new Hono()
       }
       if (done !== undefined) {
         // The conditional update tells how many rows really flipped, so a double click never double-counts.
-        const flipped = await tx.checklistItem.updateMany({where: {...where, doneAt: done ? null : {not: null}}, data: {doneAt: done ? new Date() : null}});
-        delta = flipped.count === 0 ? 0 : done ? 1 : -1;
-        // Roadmap item 11: this tick finished its checklist (no open item left) -> "checklist completed" Flows.
-        if (delta === 1) checklistDone = (await tx.checklistItem.count({where: {checklistId: row.checklistId, workspaceId: ctx.workspaceId, doneAt: null}})) === 0;
+        if (done) {
+          // Ticking: the same statement also counts the checklist's other open items (roadmap item 11: none left ->
+          // "checklist completed" Flows). The outer SELECT sees the rows as before the update, so this item is left out.
+          const [tick] = await tx.$queryRaw<{flipped: number; open: number}[]>`
+            WITH flip AS (
+              UPDATE checklist_items SET done_at = now()
+              WHERE id = ${row.id}::int AND workspace_id = ${ctx.workspaceId}::int AND done_at IS NULL
+              RETURNING checklist_id)
+            SELECT (SELECT count(*) FROM flip)::int AS flipped,
+              (SELECT count(*) FROM checklist_items ci
+               WHERE ci.checklist_id = ${row.checklistId}::int AND ci.workspace_id = ${ctx.workspaceId}::int
+                 AND ci.done_at IS NULL AND ci.id <> ${row.id}::int AND EXISTS (SELECT 1 FROM flip))::int AS open`;
+          delta = tick && tick.flipped > 0 ? 1 : 0;
+          checklistDone = delta === 1 && tick!.open === 0;
+        } else {
+          const flipped = await tx.checklistItem.updateMany({where: {...where, doneAt: {not: null}}, data: {doneAt: null}});
+          delta = flipped.count === 0 ? 0 : -1;
+        }
       }
       const meta = {
         itemId: row.id,

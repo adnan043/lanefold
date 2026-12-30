@@ -1373,6 +1373,10 @@ export const boardRoutes = new Hono()
       await afterResponse(c, 'card watchers', () => notifyWatchers(db, watched, userId, event));
     }
     await webhooksAfterResponse(c, c.var.db, cardChangeEvents(watched, userId, out.changed, out));
+    // Roadmap item 11: "card completed" and "due date set" Flows, as the card panel's details route (the board's done
+    // tick, My Day, the Table's due edit and a Calendar drag all come here). A due date cleared fires nothing.
+    if (out.justCompleted) await flowsAfterResponse(c, c.var.db, [{...watched, kind: 'card_completed', laneId: 0, actorId: userId}]);
+    if (out.dueChanged && fields.dueDate) await flowsAfterResponse(c, c.var.db, [{...watched, kind: 'due_set', laneId: 0, actorId: userId}]);
     return c.json({card: cardShape(out.card), rev: String(out.rev)});
   })
 

@@ -9,7 +9,7 @@ import type {RunRow} from './logic';
 import {flowRunsQuery} from './queries';
 
 const TONE = {ok: 'success', skipped: 'neutral', failed: 'danger', limit: 'warning'} as const;
-const REASONS = new Set(['conditions', 'budget', 'runs_spent', 'error', 'cap']);
+const REASONS = new Set(['conditions', 'budget', 'runs_spent', 'error', 'cap', 'scan_cap']);
 
 /**
  * "Run log" of one flow: its last 50 runs (kept 30 days), newest first. A card the viewer cannot open now (moved to a
