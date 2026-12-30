@@ -7,3 +7,52 @@
 .ctpl-private .field-error {
   margin: 0;
 }
+
+/* Board templates (docs/product/features/board-templates.md): the New board and Save dialogs, the workspace's own row. */
+.btpl-form {
+  display: grid;
+  gap: 1rem;
+}
+.btpl-preview h3,
+.btpl-ws-title {
+  margin: 0 0 0.5rem;
+  font-size: var(--text-sm, 0.875rem);
+  font-weight: 600;
+}
+.btpl-lists {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+.btpl-lists > li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.375rem 0.625rem;
+  border-radius: 6px;
+  background: var(--hover);
+}
+.btpl-list-name {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.btpl-list-count {
+  flex: none;
+  color: var(--subtle);
+}
+.btpl-delete {
+  margin-inline-end: auto;
+}
+.btpl-ws {
+  margin-top: 1.25rem;
+}
+.btpl-ws-error {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}

@@ -7,8 +7,9 @@ import {invalidateAppSettings} from '../../src/server/entitlements';
 import {epochHour} from '../../src/server/flows/email';
 import {runFlowEmail} from '../../src/server/flows/mailer';
 import {sweepFlowData} from '../../src/server/flows/cleanup';
+import {dayInZone} from '../../src/server/flows/conditions';
 import {latestSlot} from '../../src/server/flows/schedule';
-import {runDailyFlows} from '../../src/server/jobs/flows';
+import {runDailyFlows, runSweepPage} from '../../src/server/jobs/flows';
 import {Browser, configureEnv, DATABASE_URL, db, resetDatabase, signedIn, userId} from './support/harness';
 
 type J = Record<string, any>;
@@ -377,5 +378,132 @@ describe.skipIf(!DATABASE_URL)('flows expansion (integration, real Postgres)', (
     const out = await sweepFlowData(db);
     expect(out.runs).toBe(1);
     expect(await db.flowRun.count({where: {flowId: button}})).toBe(1);
+  });
+  /* ---------------------------------------------------------------- review fixes */
+
+  it('a move to another board stops when the person it acts for loses the SOURCE board; whoever saves the settings takes over', async () => {
+    // A private board where Mia holds a board-admin seat (not a workspace admin).
+    await db.board.update({where: {id: board}, data: {visibility: 'private'}});
+    await db.boardMember.create({data: {boardId: board, userId: miaId, workspaceId: ws, role: 'admin'}});
+    const res = await mia.post(`/site-api/boards/${board}/flows`, {name: 'Out', trigger: {kind: 'card_button'}, actions: [{type: 'move_board', boardId: other, laneId: otherLanes[0]}]});
+    expect(res.status, JSON.stringify(res.json)).toBe(201);
+    const button = res.json.flow.id as number;
+    const card = await addCard();
+    // Mia's seat goes: the flow no longer moves cards out of a board she cannot write on.
+    await db.boardMember.deleteMany({where: {boardId: board, userId: miaId}});
+    expect((await press(button, card)).json).toMatchObject({status: 'ok', actionsDone: 0});
+    expect((await db.card.findUniqueOrThrow({where: {id: card}})).boardId).toBe(board);
+    // Made a viewer instead: same answer.
+    await db.boardMember.create({data: {boardId: board, userId: miaId, workspaceId: ws, role: 'viewer'}});
+    expect((await press(button, card)).json).toMatchObject({actionsDone: 0});
+    // Ann saves its settings: from now on it acts for Ann (who can write on both boards), and it moves.
+    expect((await ann.request('PATCH', `/site-api/flows/${button}`, {actions: [{type: 'move_board', boardId: other, laneId: otherLanes[0]}]})).status).toBe(200);
+    expect((await db.flow.findUniqueOrThrow({where: {id: button}})).createdBy).toBe(annId);
+    expect((await press(button, card)).json).toMatchObject({status: 'ok', actionsDone: 1});
+    const moved = await db.activity.findMany({where: {cardId: card, kind: 'card.moved'}, select: {boardId: true, meta: true}, take: 5});
+    // The target board's row never carries the source flow's name.
+    expect(moved.find(m => m.boardId === other)!.meta).not.toHaveProperty('flowName');
+    expect(moved.find(m => m.boardId === board)!.meta).toMatchObject({flowId: button});
+  });
+
+  it('"card completed" and "due date set" fire from PATCH /cards/:id too (board tick, My Day, Table, Calendar)', async () => {
+    await made({name: 'Done', trigger: {kind: 'card_completed'}, actions: [{type: 'comment', body: 'done!'}]});
+    await made({name: 'Due', trigger: {kind: 'due_set'}, actions: [{type: 'set_priority', priority: 'high'}]});
+    const card = await addCard();
+    expect((await ann.request('PATCH', `/site-api/cards/${card}`, {completed: true})).status).toBe(200);
+    expect(await db.comment.count({where: {cardId: card, authorId: null}})).toBe(1);
+    expect((await ann.request('PATCH', `/site-api/cards/${card}`, {dueDate: '2027-03-01'})).status).toBe(200);
+    expect((await db.card.findUniqueOrThrow({where: {id: card}})).priority).toBe('high');
+  });
+
+  it('runs every due schedule, page after page, and only re-reads a schedule when its next slot comes', async () => {
+    const trigger = {kind: 'schedule', every: 'week', day: 1, hour: 9, laneId: lanes[1]} as const;
+    const ids: number[] = [];
+    for (let i = 0; i < 5; i++) ids.push(await made({name: `S${i}`, trigger, actions: [{type: 'comment', body: `s${i}`}]}));
+    const next = new Date(latestSlot(trigger, new Date()).getTime() + 7 * 86_400_000);
+    const saved = await db.flow.findMany({where: {id: {in: ids}}, select: {nextRunAt: true}, take: 5});
+    expect(saved.every(f => f.nextRunAt?.getTime() === next.getTime())).toBe(true);
+    // Pages of 2: all five are started in one hourly run.
+    expect((await runDailyFlows(db, new Date(next.getTime() + 600_000), {schedulePage: 2})).schedules).toBe(5);
+    const after = await db.flow.findMany({where: {id: {in: ids}}, select: {nextRunAt: true, resumeAfter: true}, take: 5});
+    expect(after.every(f => f.nextRunAt?.getTime() === next.getTime() + 7 * 86_400_000 && f.resumeAfter === null)).toBe(true);
+    // An editor save with the same trigger keeps the period (no skipped run); a changed trigger starts again.
+    const lastRun = (await db.flow.findUniqueOrThrow({where: {id: ids[0]}})).lastRunOn;
+    await ann.request('PATCH', `/site-api/flows/${ids[0]}`, {name: 'S0b', enabled: true, trigger});
+    expect((await db.flow.findUniqueOrThrow({where: {id: ids[0]}})).lastRunOn).toEqual(lastRun);
+  });
+
+  it('a sweep page that runs out of time gives the rest to the next page; a flow turned off ends its sweep', async () => {
+    const button = await made({trigger: {kind: 'board_button', laneId: lanes[0]}, actions: [{type: 'comment', body: 'Swept'}]});
+    const ids = ((await ann.post(`/site-api/lanes/${lanes[0]}/cards`, {titles: Array.from({length: 8}, (_, j) => `t${j}`)})).json.items as J[]).map(c => c.id as number);
+    // A page with no time at all: it stops before its first card, sets the cursor back and the next page (sent here,
+    // run locally) does every card.
+    await db.flow.update({where: {id: button}, data: {resumeAfter: 0, sweepAt: new Date()}});
+    await runSweepPage(db, {flowId: button, workspaceId: ws, after: 0, left: 200, scanned: 0, page: 0, by: annId, token: 'tst'}, {budgetMs: 0});
+    expect(await db.card.count({where: {id: {in: ids}, commentCount: 1}})).toBe(8);
+    expect(await db.flow.findUniqueOrThrow({where: {id: button}, select: {resumeAfter: true, sweepAt: true}})).toEqual({resumeAfter: null, sweepAt: null});
+    // Turned off while a sweep runs: its next page ends it; switching on again starts clean.
+    await db.flow.update({where: {id: button}, data: {resumeAfter: ids[3], sweepAt: new Date()}});
+    await db.flow.update({where: {id: button}, data: {enabled: false}});
+    await runSweepPage(db, {flowId: button, workspaceId: ws, after: ids[3]!, left: 200, scanned: 4, page: 1, by: annId, token: 'tst'});
+    expect(await db.flow.findUniqueOrThrow({where: {id: button}, select: {resumeAfter: true}})).toEqual({resumeAfter: null});
+    await db.flow.update({where: {id: button}, data: {enabled: true, resumeAfter: 5, sweepAt: new Date()}});
+    await ann.request('PATCH', `/site-api/flows/${button}`, {enabled: false});
+    await ann.request('PATCH', `/site-api/flows/${button}`, {enabled: true});
+    expect(await db.flow.findUniqueOrThrow({where: {id: button}, select: {resumeAfter: true, sweepAt: true}})).toEqual({resumeAfter: null, sweepAt: null});
+  });
+
+  it('a sweep that ends exactly at its cap, with no card left, logs no cap', async () => {
+    const button = await made({trigger: {kind: 'board_button', laneId: lanes[0]}, actions: [{type: 'comment', body: 'Swept'}]});
+    for (let i = 0; i < 3; i++) await ann.post(`/site-api/lanes/${lanes[0]}/cards`, {titles: Array.from({length: i < 2 ? 20 : 10}, (_, j) => `x${i}-${j}`)});
+    const sweep = async (left: number) => {
+      await db.flow.update({where: {id: button}, data: {resumeAfter: 0, sweepAt: new Date()}});
+      return runSweepPage(db, {flowId: button, workspaceId: ws, after: 0, left, scanned: 0, page: 0, by: annId, token: `x${left}`});
+    };
+    const caps = () => db.flowRun.count({where: {flowId: button, reason: {in: ['cap', 'scan_cap']}}});
+    expect(await sweep(50)).toEqual({acted: 50, next: false});
+    expect(await caps()).toBe(0);
+    await sweep(49);
+    expect(await caps()).toBe(1);
+  });
+
+  it('a board button counts its matching cards in one statement and logs no condition skips', async () => {
+    const button = await made({trigger: {kind: 'board_button', laneId: lanes[0]}, conditions: [{type: 'priority', priority: 'high', is: true}], actions: [{type: 'comment', body: 'Hi'}]});
+    const ids = ((await ann.post(`/site-api/lanes/${lanes[0]}/cards`, {titles: Array.from({length: 6}, (_, j) => `p${j}`)})).json.items as J[]).map(c => c.id as number);
+    await db.card.updateMany({where: {id: {in: ids.slice(0, 2)}}, data: {priority: 'high'}});
+    const res = await press(button);
+    expect(res.json).toEqual({queued: 2});
+    expect(await db.card.count({where: {id: {in: ids}, commentCount: 1}})).toBe(2);
+    expect((await log(button)).map(r => r.status)).toEqual(['ok', 'ok']);
+  });
+
+  it('a card button counts "in N days" from the presser\'s own day, and setting a field to what it holds does nothing', async () => {
+    const tz = 'Pacific/Kiritimati'; // UTC+14: most of the UTC day it is already tomorrow there
+    await db.userProfile.upsert({where: {userId: annId}, create: {userId: annId, timezone: tz}, update: {timezone: tz}});
+    const field = (await ann.post(`/site-api/boards/${board}/fields`, {name: 'Team', type: 'text'})).json.field.id as number;
+    const button = await made({trigger: {kind: 'card_button'}, actions: [{type: 'set_due', days: 0, hour: null}, {type: 'set_field', fieldId: field, value: 'Web'}]});
+    const card = await addCard();
+    expect((await press(button, card)).json).toMatchObject({status: 'ok', actionsDone: 2});
+    expect((await db.card.findUniqueOrThrow({where: {id: card}})).dueDate?.toISOString().slice(0, 10)).toBe(dayInZone(new Date(), tz));
+    const rev = (await db.board.findUniqueOrThrow({where: {id: board}})).rev;
+    // Again: the due day and the field already hold these values; nothing is written or counted.
+    expect((await press(button, card)).json).toMatchObject({status: 'ok', actionsDone: 0});
+    expect((await db.board.findUniqueOrThrow({where: {id: board}})).rev).toBe(rev);
+  });
+
+  it('a move target the saver cannot see answers like one that is gone (same field, code and words)', async () => {
+    const hidden = (await ann.post(`/site-api/workspaces/${ws}/boards`, {name: 'Hidden', lanes: ['H']})).json.board.id as number;
+    const hiddenLane = (await ann.get(`/site-api/boards/${hidden}`)).json.lanes[0].id as number;
+    await db.board.update({where: {id: hidden}, data: {visibility: 'private'}});
+    await db.boardMember.deleteMany({where: {boardId: hidden}});
+    await db.boardMember.create({data: {boardId: board, userId: miaId, workspaceId: ws, role: 'admin'}});
+    const send = (boardId: number, laneId: number) => mia.post(`/site-api/boards/${board}/flows`, {name: 'X', trigger: {kind: 'card_button'}, actions: [{type: 'move_board', boardId, laneId}]});
+    const unseen = await send(hidden, hiddenLane);
+    const gone = await send(999_999, 999_999);
+    const wrongLane = await send(other, hiddenLane);
+    for (const r of [unseen, gone, wrongLane]) expect(r.status).toBe(422);
+    expect(unseen.json.fieldCodes).toEqual(gone.json.fieldCodes);
+    expect(unseen.json.fields).toEqual(gone.json.fields);
+    expect(wrongLane.json.fields).toEqual(gone.json.fields);
   });
 });

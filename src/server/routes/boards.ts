@@ -16,6 +16,7 @@ import {notifyWatchers} from '../card-watch';
 import {runFlows} from '../flows/engine';
 import {ownedWorkspaceCapReached, workspaceCapMessage} from '../workspace-cap';
 import {BOARD_LOCK_TIMEOUT, BoardGone, bumpRev} from '../board-rev';
+import {keysAtEnd} from '../position-keys';
 import {noteBoardChanged} from '../live';
 import {boardAccess, membership, notFound, rankOf, resolveBoardRole, type BoardAccess, type BoardRole, boardReachable} from '../workspaces';
 import {bgImageUrl} from '../bg-image';
@@ -63,7 +64,7 @@ export const MAX_LANES = 50;
 const MAX_NEW_CARDS = 20;
 const CHANGES_CAP = 300;
 /** Boards one person may create in one workspace per hour. */
-const BOARDS_PER_HOUR = 20;
+export const BOARDS_PER_HOUR = 20;
 const VISIBILITIES = ['private', 'workspace', 'public'] as const;
 /** `image` (an uploaded photo, `routes/board-background.ts`) only on an edit, and only once the board has one. */
 const BG_KINDS = ['color', 'gradient', 'pattern', 'image'] as const;
@@ -496,6 +497,16 @@ export async function boardCapReached(tx: Tx, workspaceId: number, userId: numbe
   return recent.length >= BOARDS_PER_HOUR;
 }
 
+/** Boards this person created in this workspace in the last hour (bounded): for a dry run only, `boardCapReached` decides. */
+export async function recentBoards(db: PrismaClient, workspaceId: number, userId: number): Promise<number> {
+  const rows = await db.board.findMany({
+    where: {workspaceId, createdBy: userId, createdAt: {gt: new Date(Date.now() - 3_600_000)}},
+    select: {id: true},
+    take: BOARDS_PER_HOUR,
+  });
+  return rows.length;
+}
+
 export const refused = (r: Refusal | {boardId: number; access: BoardAccess}): r is Refusal => 'status' in r;
 
 /** A lane the visitor may act on: the lane and the access to its board in ONE query; access decides. */
@@ -562,7 +573,7 @@ export const WRITE_TX = {maxWait: 5_000, timeout: 10_000} as const;
 export const writeTx = <T>(db: PrismaClient, fn: (tx: Tx) => Promise<T>): Promise<T> => db.$transaction(fn, WRITE_TX);
 
 /** `boards.rev + 1`, row-locked (CODE-4: the one copy lives in board-rev.ts; re-exported for the routes that import it here). */
-export {bumpRev};
+export {bumpRev, keysAtEnd};
 
 type Sibling = {id: number; position: string};
 
@@ -667,17 +678,6 @@ export async function cardKeyAfter(
 }
 
 const stale = (c: {json: (b: unknown, s: 409) => Response}) => c.json(problem('stale', 'That changed while you were working. Reloading the board.'), 409);
-
-/** Positions for `n` new rows at the END of a list whose last key is `last`. */
-export function keysAtEnd(last: string | null, n: number): string[] {
-  const keys: string[] = [];
-  let prev = last;
-  for (let i = 0; i < n; i++) {
-    prev = generateKeyBetween(prev, null);
-    keys.push(prev);
-  }
-  return keys;
-}
 
 /** Visibility of boards in lists: private boards only to members of them and to workspace owners/admins. */
 const seeableBoards = (userId: number, rank: number) =>
@@ -1373,6 +1373,10 @@ export const boardRoutes = new Hono()
       await afterResponse(c, 'card watchers', () => notifyWatchers(db, watched, userId, event));
     }
     await webhooksAfterResponse(c, c.var.db, cardChangeEvents(watched, userId, out.changed, out));
+    // Roadmap item 11: "card completed" and "due date set" Flows, as the card panel's details route (the board's done
+    // tick, My Day, the Table's due edit and a Calendar drag all come here). A due date cleared fires nothing.
+    if (out.justCompleted) await flowsAfterResponse(c, c.var.db, [{...watched, kind: 'card_completed', laneId: 0, actorId: userId}]);
+    if (out.dueChanged && fields.dueDate) await flowsAfterResponse(c, c.var.db, [{...watched, kind: 'due_set', laneId: 0, actorId: userId}]);
     return c.json({card: cardShape(out.card), rev: String(out.rev)});
   })
 

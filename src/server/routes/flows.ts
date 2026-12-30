@@ -10,7 +10,7 @@ import {isDemoViewer} from '../demo-guard';
 import {getEntitlements} from '../entitlements';
 import {FIELD_LIMITS, FIELD_ORDER, fieldCols, fieldShape} from '../field-shapes';
 import {flowRunsUsed} from '../flows/runs';
-import {matches} from '../flows/conditions';
+import {conditionsWhere} from '../flows/conditions';
 import {
   crossRules,
   type Errors,
@@ -25,10 +25,12 @@ import {
   parseName,
   parseTrigger,
   readConfig,
+  SETTABLE_FIELD_TYPES,
+  SWEEP_KINDS,
   type Trigger,
 } from '../flows/config';
-import {applyFlow, cardFacts, type FlowEvent, MAX_ACTIONS_PER_RUN, newRun, runFlows} from '../flows/engine';
-import {startPeriod} from '../flows/schedule';
+import {applyFlow, type FlowEvent, MAX_ACTIONS_PER_RUN, newRun, presserDay, runFlows} from '../flows/engine';
+import {nextSlot, startPeriod} from '../flows/schedule';
 import {startSweep, SWEEP_MAX} from '../jobs/flows';
 import {PERMISSIONS} from '../permissions';
 import {dbLimited} from '../soft-limit';
@@ -59,15 +61,24 @@ const refused = (r: object): r is Refusal => 'status' in r;
 
 type BoardCtx = {boardId: number; workspaceId: number; visibility: string};
 
+/** Why nothing may be written on this board now: archived, or its workspace is read-only (null: it may). */
+function closedFor(archived: boolean, ent: {readOnly: boolean} | null): Refusal | null {
+  if (archived) return refuse(409, 'board_archived', 'This board is archived.');
+  if (ent?.readOnly) return refuse(409, 'workspace_read_only', 'This workspace is read-only until its plan limits are fixed.');
+  return null;
+}
+
 /** The board and the right to manage its flows (`write`: also open, workspace not read-only). `need` = admin or write. */
-async function boardFor(db: PrismaClient, userId: number, boardId: number | undefined, write: boolean, need: 'admin' | 'write' = 'admin'): Promise<Refusal | BoardCtx> {
+async function boardFor(
+  db: PrismaClient, userId: number, boardId: number | undefined, write: boolean, need: 'admin' | 'write' = 'admin', what: 'board' | 'flow' = 'board',
+): Promise<Refusal | BoardCtx> {
   const access = boardId ? await boardAccess(db, boardId, userId) : null;
-  if (!boardId || !access || access.inbox) return refuse(404, 'not_found', 'No such board.');
+  // A flow's route says "No such flow." whether the flow or its board is out of reach (one answer, one message).
+  if (!boardId || !access || access.inbox) return refuse(404, 'not_found', what === 'flow' ? 'No such flow.' : 'No such board.');
   if (need === 'admin' ? !access.canAdmin : !access.canWrite) return refuse(403, 'forbidden', 'You do not have access to this.');
   if (write) {
-    if (access.archived) return refuse(409, 'board_archived', 'This board is archived.');
-    const ent = await getEntitlements(db, access.workspaceId);
-    if (ent?.readOnly) return refuse(409, 'workspace_read_only', 'This workspace is read-only until its plan limits are fixed.');
+    const closed = closedFor(access.archived, access.archived ? null : await getEntitlements(db, access.workspaceId));
+    if (closed) return closed;
   }
   return {boardId, workspaceId: access.workspaceId, visibility: access.visibility};
 }
@@ -107,10 +118,10 @@ const has = (found: Found, r: Ref) => (r.kind === 'field' ? found.field.has(r.id
 
 /**
  * Which of the named lanes, labels, people, fields and other boards really exist where they should (5 reads side by
- * side, whatever the number of flows). Another board counts when it is live, of this workspace, not an Inbox, and the
- * lane is an open lane of it (who may write there is checked on save: `targetsWritable`).
+ * side, whatever the number of flows). Another board counts when it is live, of this workspace, not an Inbox, the
+ * viewer can open it, and the lane is an open lane of it (who may write there is checked on save: `targetsWritable`).
  */
-async function existing(db: PrismaClient, board: BoardCtx, refs: Ref[]): Promise<Found> {
+async function existing(db: PrismaClient, board: BoardCtx, refs: Ref[], userId: number): Promise<Found> {
   const ids = (kind: RefKind) => [...new Set(refs.filter(r => r.kind === kind).map(r => r.id))];
   const [laneIds, labelIds, userIds, fieldIds] = [ids('lane'), ids('label'), ids('user'), ids('field')];
   const targetLanes = [...new Set(refs.filter(r => r.kind === 'board').map(r => r.laneId!))];
@@ -127,7 +138,11 @@ async function existing(db: PrismaClient, board: BoardCtx, refs: Ref[]): Promise
     fieldIds.length ? db.customField.findMany({where: {id: {in: fieldIds}, boardId: board.boardId, workspaceId: board.workspaceId}, select: {id: true, type: true}, take: 100}) : [],
     targetLanes.length
       ? db.lane.findMany({
-          where: {id: {in: targetLanes}, workspaceId: board.workspaceId, archivedAt: null, board: {archivedAt: null, inboxOf: null, workspaceId: board.workspaceId, id: {not: board.boardId}}},
+          // Only boards the viewer can open: a board they cannot see answers like one that is gone (no existence oracle).
+          where: {
+            id: {in: targetLanes}, workspaceId: board.workspaceId, archivedAt: null,
+            board: {archivedAt: null, inboxOf: null, workspaceId: board.workspaceId, id: {not: board.boardId}, AND: [boardReadable(userId)]},
+          },
           select: {id: true, boardId: true},
           take: 100,
         })
@@ -141,9 +156,6 @@ async function existing(db: PrismaClient, board: BoardCtx, refs: Ref[]): Promise
     board: new Set(targets.map(r => r.boardId * 4_294_967_296 + r.id)),
   };
 }
-
-/** Field types a `set_field` action can set. */
-const SETTABLE_FIELD_TYPES = ['text', 'number', 'checkbox', 'dropdown'] as const;
 
 /** Is a `set_field` value right for the field's type? (Types a flow can set: text, number, checkbox, dropdown; any can be cleared.) */
 function valueFits(type: string, value: string | number | boolean | null): boolean {
@@ -179,9 +191,9 @@ function flowShape(row: FlowRow, found: Found) {
   };
 }
 
-async function shapeOne(db: PrismaClient, board: BoardCtx, row: FlowRow) {
+async function shapeOne(db: PrismaClient, board: BoardCtx, row: FlowRow, userId: number) {
   const config = readConfig(row.config);
-  return flowShape(row, await existing(db, board, config ? refsOf(config) : []));
+  return flowShape(row, await existing(db, board, config ? refsOf(config) : [], userId));
 }
 
 /* ------------------------------------------------------------- validation */
@@ -229,13 +241,14 @@ async function targetsWritable(db: PrismaClient, userId: number, board: BoardCtx
 async function checkConfig(db: PrismaClient, userId: number, board: BoardCtx, config: FlowConfig): Promise<Errors> {
   const errors: Errors = crossRules(config);
   const refs = refsOf(config);
-  const [found, writable] = await Promise.all([existing(db, board, refs), targetsWritable(db, userId, board, refs)]);
+  const [found, writable] = await Promise.all([existing(db, board, refs, userId), targetsWritable(db, userId, board, refs)]);
   for (const r of refs) {
-    if (!has(found, r)) {
-      const what = r.kind === 'board' ? 'list' : r.kind;
-      errors[r.kind === 'board' ? `${r.field.replace(/boardId$/, 'laneId')}` : r.field] ??= {code: 'not_found', message: r.kind === 'user' ? 'That person is not on this board.' : r.kind === 'board' ? 'Pick an open list of another board in this workspace.' : `That ${what} is not on this board.`};
-    } else if (r.kind === 'board' && !writable.has(r.id)) {
-      errors[r.field] ??= {code: 'not_found', message: 'Pick a board you can edit in this workspace.'};
+    if (r.kind === 'board') {
+      // One answer for a board that is gone, one the saver cannot see or edit, and a list that is not on it: the same
+      // field, code and words, so a save never tells whether a private board or list exists.
+      if (!has(found, r) || !writable.has(r.id)) errors[r.field] ??= {code: 'not_found', message: 'Pick a board you can edit in this workspace, and one of its open lists.'};
+    } else if (!has(found, r)) {
+      errors[r.field] ??= {code: 'not_found', message: r.kind === 'user' ? 'That person is not on this board.' : `That ${r.kind} is not on this board.`};
     } else if (r.kind === 'field' && r.value && !valueFits(found.field.get(r.id)!, r.value.value)) {
       errors[r.field.replace(/fieldId$/, 'value')] ??= {code: 'invalid', message: 'This value does not fit the field.'};
     }
@@ -260,6 +273,10 @@ const isButton = (kind: string) => kind === 'card_button' || kind === 'board_but
 
 /** What `last_run_on` starts at for this trigger: a schedule's latest slot (its first run is the next), else null. */
 const firstPeriod = (trigger: Trigger, now = new Date()) => (trigger.kind === 'schedule' ? startPeriod(trigger, now) : null);
+/** What `next_run_at` starts at: a schedule's next slot (the hourly job reads only due ones), else null. */
+const firstSlot = (trigger: Trigger, now = new Date()) => (trigger.kind === 'schedule' ? nextSlot(trigger, now) : null);
+const sameTrigger = (a: Trigger | undefined, b: Trigger) => !!a && JSON.stringify(a) === JSON.stringify(b);
+const SWEEPS: readonly string[] = SWEEP_KINDS;
 
 /** Locks the board row (bounded wait) so per-board caps are race-free inside the transaction. */
 const lockBoard = (tx: Prisma.TransactionClient, board: BoardCtx) => tx.$queryRaw`
@@ -287,7 +304,7 @@ export const flowRoutes = new Hono()
       }),
     ]);
     const configs = rows.map(r => readConfig(r.config));
-    const found = await existing(db, ctx, configs.flatMap(cfg => (cfg ? refsOf(cfg) : [])));
+    const found = await existing(db, ctx, configs.flatMap(cfg => (cfg ? refsOf(cfg) : [])), c.var.viewer.id!);
     return c.json({
       items: rows.map(r => flowShape(r, found)),
       // Flow runs this month (one flow on one card), like Trello's command runs; runsPerMonth null = unlimited.
@@ -323,7 +340,7 @@ export const flowRoutes = new Hono()
       return tx.flow.create({
         data: {
           boardId: ctx.boardId, workspaceId: ctx.workspaceId, name: input.name, triggerKind: config.trigger.kind, enabled: input.enabled ?? true,
-          config: config as unknown as Prisma.InputJsonValue, createdBy: userId, lastRunOn: firstPeriod(config.trigger),
+          config: config as unknown as Prisma.InputJsonValue, createdBy: userId, lastRunOn: firstPeriod(config.trigger), nextRunAt: firstSlot(config.trigger),
         },
         select: flowCols,
       });
@@ -331,7 +348,7 @@ export const flowRoutes = new Hono()
     if (made === 'board_limit') return c.json(problem('limit_reached', `A board holds up to ${MAX_FLOWS_PER_BOARD} flows.`), 409);
     if (made === 'button_limit') return c.json(problem('button_limit', `A board holds up to ${MAX_BUTTONS} buttons of each kind.`), 409);
     await audit(db, {actorUserId: userId, action: 'flow.create', target: ['flow', made.id], meta: {workspaceId: ctx.workspaceId, boardId: ctx.boardId, trigger: config.trigger.kind}});
-    return c.json({flow: await shapeOne(db, ctx, made)}, 201);
+    return c.json({flow: await shapeOne(db, ctx, made, userId)}, 201);
   })
 
   .patch('/flows/:id', flowBody(true), withViewer, requireAuth, requirePermission(PERMISSIONS.BOARD_FLOWS), withDb, noStore, async c => {
@@ -339,7 +356,7 @@ export const flowRoutes = new Hono()
     const userId = c.var.viewer.id!;
     const found = await findFlow(db, userId, idOf(c.req.param('id')));
     if (!found) return notFound(c, 'flow');
-    const ctx = await boardFor(db, userId, found.boardId, true);
+    const ctx = await boardFor(db, userId, found.boardId, true, 'admin', 'flow');
     if (refused(ctx)) return c.json(ctx.body, ctx.status);
     if (await isDemoViewer(c)) return demoRefused(c);
     const input = c.req.valid('json') as Input;
@@ -359,16 +376,26 @@ export const flowRoutes = new Hono()
       const errors = await checkConfig(db, userId, ctx, config);
       if (Object.keys(errors).length) return invalid(c, errors);
     }
-    // A changed trigger (or switching on) starts fresh: today's claim must not hide a flow the owner just edited, and
-    // a schedule's first run is its NEXT slot.
-    const restart = input.trigger !== undefined || input.enabled === true;
+    // A trigger that really changed (or switching on from off) starts fresh: today's claim must not hide a flow the owner
+    // just edited, and a schedule's first run is its NEXT slot. An editor save that sends the same trigger keeps both,
+    // so it never skips a schedule's period.
+    const triggerChanged = input.trigger !== undefined && !sameTrigger(current?.trigger, config.trigger);
+    const switchedOn = input.enabled === true && !found.enabled;
+    const restart = triggerChanged || switchedOn;
+    const kindChanged = input.trigger !== undefined && current?.trigger.kind !== config.trigger.kind;
+    // A sweep (board button, schedule) running when the flow is switched or changed kind is dropped: its next page finds
+    // the cursor gone, and switching back on starts clean. A due-date flow keeps its resume position.
+    const switched = input.enabled !== undefined && input.enabled !== found.enabled;
+    const dropSweep = (switched || kindChanged) && (SWEEPS.includes(config.trigger.kind) || (current !== null && SWEEPS.includes(current.trigger.kind)));
     const data = {
       ...(input.name === undefined ? {} : {name: input.name}),
       ...(input.enabled === undefined ? {} : {enabled: input.enabled}),
-      ...(touchesConfig ? {triggerKind: config.trigger.kind, config: config as unknown as Prisma.InputJsonValue} : {}),
-      ...(restart ? {lastRunOn: firstPeriod(config.trigger)} : {}),
+      // Whoever saves the settings is who the flow acts for from now on (a move to another board is checked against
+      // them at run time): the person checked on save is the person checked when it runs.
+      ...(touchesConfig ? {triggerKind: config.trigger.kind, config: config as unknown as Prisma.InputJsonValue, createdBy: userId} : {}),
+      ...(restart ? {lastRunOn: firstPeriod(config.trigger), nextRunAt: firstSlot(config.trigger)} : {}),
+      ...(dropSweep ? {resumeAfter: null, sweepAt: null} : {}),
     };
-    const kindChanged = input.trigger !== undefined && current?.trigger.kind !== config.trigger.kind;
     const count = await db.$transaction(async tx => {
       if (kindChanged && isButton(config.trigger.kind)) {
         await lockBoard(tx, ctx);
@@ -381,7 +408,7 @@ export const flowRoutes = new Hono()
     const row = await db.flow.findFirst({where: {id: found.id, boardId: ctx.boardId, workspaceId: ctx.workspaceId}, select: flowCols});
     if (!row) return notFound(c, 'flow');
     await audit(db, {actorUserId: userId, action: 'flow.update', target: ['flow', found.id], meta: {workspaceId: ctx.workspaceId, boardId: ctx.boardId, fields: Object.keys(input)}});
-    return c.json({flow: await shapeOne(db, ctx, row)});
+    return c.json({flow: await shapeOne(db, ctx, row, userId)});
   })
 
   .delete('/flows/:id', withViewer, requireAuth, requirePermission(PERMISSIONS.BOARD_FLOWS), withDb, noStore, async c => {
@@ -390,7 +417,7 @@ export const flowRoutes = new Hono()
     const found = await findFlow(db, userId, idOf(c.req.param('id')));
     if (!found) return notFound(c, 'flow');
     // Deleting stays possible on an archived board or read-only workspace (it only frees room); admin is still required.
-    const ctx = await boardFor(db, userId, found.boardId, false);
+    const ctx = await boardFor(db, userId, found.boardId, false, 'admin', 'flow');
     if (refused(ctx)) return c.json(ctx.body, ctx.status);
     if (await isDemoViewer(c)) return demoRefused(c);
     const {count} = await db.flow.deleteMany({where: {id: found.id, boardId: ctx.boardId, workspaceId: ctx.workspaceId}});
@@ -404,7 +431,7 @@ export const flowRoutes = new Hono()
     const userId = c.var.viewer.id!;
     const found = await findFlow(db, userId, idOf(c.req.param('id')));
     if (!found) return notFound(c, 'flow');
-    const ctx = await boardFor(db, userId, found.boardId, false);
+    const ctx = await boardFor(db, userId, found.boardId, false, 'admin', 'flow');
     if (refused(ctx)) return c.json(ctx.body, ctx.status);
     // Index (workspace_id, flow_id, id): the newest 50.
     const rows = await db.flowRun.findMany({
@@ -457,54 +484,60 @@ export const flowRoutes = new Hono()
   .post('/flows/:id/run', runBody, withViewer, requireAuth, withDb, noStore, async c => {
     const db = c.var.db;
     const userId = c.var.viewer.id!;
+    // Round trips: the flow (1); its board access, the plan and the demo check side by side (2); the rate limit beside
+    // the card (or, for a board button, the sweep slot) (3); then the run, or the sweep's start and one count.
     const found = await findFlow(db, userId, idOf(c.req.param('id')));
     if (!found) return notFound(c, 'flow');
-    const ctx = await boardFor(db, userId, found.boardId, true, 'write');
-    if (refused(ctx)) return c.json(ctx.body, ctx.status);
-    if (await isDemoViewer(c)) return demoRefused(c);
+    const [access, ent, demo] = await Promise.all([boardAccess(db, found.boardId, userId), getEntitlements(db, found.workspaceId), isDemoViewer(c)]);
+    if (!access || access.inbox || access.workspaceId !== found.workspaceId) return notFound(c, 'flow');
+    if (!access.canWrite) return c.json(problem('forbidden', 'You do not have access to this.'), 403);
+    const closed = closedFor(access.archived, ent);
+    if (closed) return c.json(closed.body, closed.status);
+    if (demo) return demoRefused(c);
     const config = readConfig(found.config);
     const kind = config?.trigger.kind;
     if (!config || !found.enabled || (kind !== 'card_button' && kind !== 'board_button')) return notFound(c, 'flow');
     const {cardId} = c.req.valid('json');
     if (kind === 'card_button' && !cardId) return invalid(c, {cardId: {code: 'required', message: 'Pick a card.'}});
-    // 30 presses a minute per person (each runs up to 5 actions, or starts a sweep of up to 200 cards).
-    if (await dbLimited(db, userId, 'flow-run', 30, 60)) {
+    if (!ent?.features.flows) return planBlocked(c);
+    const board = {id: found.boardId, workspaceId: found.workspaceId, visibility: access.visibility};
+    const tooFast = (limited: boolean) => {
+      if (!limited) return null;
       c.header('Retry-After', '60');
       return c.json(problem('rate_limited', 'Too many buttons pressed. Try again in a minute.'), 429);
-    }
-    const ent = await getEntitlements(db, ctx.workspaceId);
-    if (!ent?.features.flows) return planBlocked(c);
-    const board = {id: ctx.boardId, workspaceId: ctx.workspaceId, visibility: ctx.visibility};
+    };
 
     if (kind === 'card_button') {
-      const card = await db.card.findFirst({where: {id: cardId!, boardId: ctx.boardId, workspaceId: ctx.workspaceId, archivedAt: null}, select: {id: true}});
+      // 30 presses a minute per person (each runs up to 5 actions, or starts a sweep of up to 200 cards).
+      const [limited, card, dueToday] = await Promise.all([
+        dbLimited(db, userId, 'flow-run', 30, 60),
+        db.card.findFirst({where: {id: cardId!, boardId: board.id, workspaceId: board.workspaceId, archivedAt: null}, select: {id: true}}),
+        presserDay(db, userId),
+      ]);
+      const slow = tooFast(limited);
+      if (slow) return slow;
       if (!card) return notFound(c, 'card');
-      // Now, in this request: one card, at most 5 actions (and the chains they start, inside one card's budget).
+      // Now, in this request: one card, at most 5 actions, and the chains they start inside the same card's budget.
       const run = newRun(0, MAX_ACTIONS_PER_RUN);
       const chain = (ev: FlowEvent) => runFlows(db, [ev], {depth: 1, seen: run.seen, budget: run.budget});
-      const out = await applyFlow(db, board, found, 'card_button', [card.id], run, {onEvent: chain, runLimit: ent.limits.flowRunsPerMonth, by: userId});
+      const out = await applyFlow(db, board, found, 'card_button', [card.id], run, {onEvent: chain, runLimit: ent.limits.flowRunsPerMonth, by: userId, dueToday});
       const row = out.rows[0] ?? {status: 'skipped' as const, reason: 'conditions', actionsDone: 0};
       return c.json({status: row.status, reason: row.reason, actionsDone: row.actionsDone});
     }
 
-    // A board button: how many cards it will look at (open cards of its scope that match now, at most 200), then the
-    // sweep runs from the `flow-events` job, a page at a time. The answer does not wait for it.
-    const laneId = config.trigger.laneId ?? null;
-    const scope = await db.card.findMany({
-      where: {boardId: ctx.boardId, workspaceId: ctx.workspaceId, archivedAt: null, ...(laneId ? {laneId} : {})},
-      select: {id: true},
-      orderBy: {id: 'asc'},
-      take: config.conditions.length ? 500 : SWEEP_MAX,
-    });
-    let queued = scope.length;
-    if (config.conditions.length && scope.length) {
-      const today = new Date().toISOString().slice(0, 10);
-      const facts = await cardFacts(db, board, scope.map(s => s.id));
-      queued = Math.min(SWEEP_MAX, [...facts.values()].filter(card => matches(config.conditions, card, today)).length);
-    }
-    const started = await startSweep(db, {id: found.id, workspaceId: ctx.workspaceId}, userId);
+    // A board button: take the sweep slot first (a running one answers 409 without counting anything), then say how
+    // many cards it will act on (open cards of its scope that match now, at most 200) in ONE count. The sweep runs from
+    // the `flow-events` job, a page at a time; the answer does not wait for it.
+    const slow = tooFast(await dbLimited(db, userId, 'flow-run', 30, 60));
+    if (slow) return slow;
+    const started = await startSweep(db, {id: found.id, workspaceId: board.workspaceId}, userId);
     if (started === 'running') return c.json(problem('flow_running', 'This button is already running. Try again when it is done.'), 409);
     if (started === 'not_sent') return c.json(problem('busy', 'Could not start it now. Try again in a moment.'), 503);
+    const laneId = config.trigger.laneId ?? null;
+    const queued = await db.card.count({
+      where: {boardId: board.id, workspaceId: board.workspaceId, archivedAt: null, ...(laneId ? {laneId} : {}), AND: conditionsWhere(config.conditions, new Date().toISOString().slice(0, 10))},
+      take: SWEEP_MAX,
+    });
     return c.json({queued}, 202);
   });
 
@@ -513,6 +546,6 @@ async function findFlow(db: PrismaClient, userId: number, flowId: number | undef
   if (!flowId) return null;
   return db.flow.findFirst({
     where: {id: flowId, board: boardReachable(userId)},
-    select: {id: true, boardId: true, name: true, enabled: true, config: true, createdBy: true},
+    select: {id: true, boardId: true, workspaceId: true, name: true, enabled: true, config: true, createdBy: true},
   });
 }

@@ -36,3 +36,12 @@ export function duePeriod(s: Schedule, now: Date, lastRunOn: Date | null): strin
 
 /** Stored on save and on switching on: the latest slot's day, so the first run is the NEXT slot, never one already past. */
 export const startPeriod = (s: Schedule, now: Date): Date => new Date(`${dayOf(latestSlot(s, now))}T00:00:00.000Z`);
+
+/** The slot after `slot` (one week, or the same day next month). */
+export function slotAfter(s: Schedule, slot: Date): Date {
+  if (s.every === 'week') return new Date(slot.getTime() + 7 * 86_400_000);
+  return new Date(Date.UTC(slot.getUTCFullYear(), slot.getUTCMonth() + 1, s.day, s.hour));
+}
+
+/** The first slot strictly after `now`: what `flows.next_run_at` holds for a schedule saved or run at `now`. */
+export const nextSlot = (s: Schedule, now: Date): Date => slotAfter(s, latestSlot(s, now));

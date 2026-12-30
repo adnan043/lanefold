@@ -67,8 +67,8 @@ type RunRow = {id: string; status: 'ok' | 'skipped' | 'failed' | 'limit'; reason
 | Route | Who | Body | Answer |
 |---|---|---|---|
 | `GET /boards/:id/flows` | flows admin | | `{items: Flow[], limit: {runsPerMonth, runsUsed, boardMax: 30, buttonsMax: 10}, enabled, labels: [{id, name}], fields: [{id, name, type, options}]}` (`enabled` = plan has Flows; labels and settable fields are the editor's pick lists) |
-| `POST /boards/:id/flows` | flows admin | `{name, enabled?: true, trigger, conditions?: [], actions}` | `201 {flow}`; `409 button_limit` past 10 card or 10 board buttons |
-| `PATCH /flows/:id` | flows admin | any of `name`, `enabled`, `trigger`, `conditions`, `actions` (a given part is replaced whole) | `{flow}` |
+| `POST /boards/:id/flows` | flows admin | `{name, enabled?: true, trigger, conditions?: [], actions}` | `201 {flow}`; `409 button_limit` past 10 card or 10 board buttons. A `move_board` target that is gone, not visible or not writable, or a list not on it, all answer `actions.N.boardId` / `not_found` with the same words |
+| `PATCH /flows/:id` | flows admin | any of `name`, `enabled`, `trigger`, `conditions`, `actions` (a given part is replaced whole) | `{flow}`; changing trigger, conditions or actions makes the saver the person it acts for; a schedule's period is kept unless the trigger really changed or it is switched on |
 | `DELETE /flows/:id` | flows admin | | `{ok: true}` |
 | `GET /flows/:id/runs` | flows admin | | `{items: RunRow[]}`: the last 50 (kept 30 days) |
 | `GET /boards/:id/buttons` | write access | | `{card: [{id, name}], board: [{id, name, laneId}]}` (enabled buttons) |
@@ -82,7 +82,8 @@ Validation also rejects a flow that could loop on itself: a `card_moved` flow in
 ## Behaviour (for UI copy)
 - Event triggers run right after the card write commits; a failing flow never fails the user's action. Every flow action can start event flows (a chain), and an event started by a person never notifies or emails that person.
 - Board buttons and schedules run from the `flow-events` job a page (50 cards) at a time, at most 200 cards and one run of a flow at once. Emails go out from the same job, once per person per flow per card per hour and at most 200 a workspace a day, only to people who can read the board and have email notifications on.
-- Every run writes a row to the run log (`flow_runs`): `ok`, `skipped` (`conditions`, `budget`, `cap`), `failed` (`error`), `limit` (`runs_spent`).
+- Every run writes a row to the run log (`flow_runs`): `ok`, `skipped` (`conditions`: card buttons only; `budget`; `cap`, `scan_cap`: a sweep stopped at 200 cards acted on / 1000 looked at), `failed` (`error`), `limit` (`runs_spent`).
+- A flow acts with the authority of the person who last saved its settings (`created_by`); a `move_board` re-checks at run time that they can still write on this board and the target. A button's `set_due` counts days from the presser's own day (profile time zone).
 - Actions are done by the **system**: activity rows have no actor (`actorId` null, UI shows "Flow") and `meta: {flowId, flowName}`. Activity rows reuse the normal kinds (`card.member_added`, `card.label_added`, `card.moved`, `comment.created`) with `meta.flowId` and `meta.flowName` added, so the card's activity list already renders them; show "Flow" (or the flow name) when `actorName` is null and `meta.flowId` is set. `notify` writes no activity. Comments created by a flow have `authorId: null` (shown as a deleted/system author).
 - Loop safety: chain depth max 3 (a move action can fire another flow), the same flow never runs twice on the same card in a chain, at most 20 actions per user action (a card button gets its own 20); a full lane (500) or archived card/lane makes that step skip.
 - Idempotent: assign / label are no-ops when already there; `daily_due` claims each flow once per UTC day (`lastRunOn`), so a retried job never repeats it; at most 200 cards per flow per day.

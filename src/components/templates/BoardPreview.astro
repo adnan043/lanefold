@@ -1,0 +1,68 @@
+---
+/**
+ * A static picture of a starter board (src/content/templates.ts) for the public gallery: its lists and cards, with
+ * label dots, a checklist count, a sub-card marker and "Done". Plain HTML from repo content (prerendered); label colours
+ * are SVG `fill` attributes, never `style=""` (CSP). `compact` shows at most two cards a list
+ * (the gallery's cards, whose own heading comes after the picture: list names are plain text there, headings elsewhere).
+ */
+import {TEMPLATES_PAGE, type Starter} from '../../content/templates';
+
+interface Props {
+  starter: Starter;
+  compact?: boolean;
+}
+
+const {starter, compact = false} = Astro.props;
+const W = TEMPLATES_PAGE;
+const ListName = compact ? 'p' : 'h3';
+const lists = starter.lists.map((list, i) => {
+  const cards = starter.cards.filter(c => c.list === i);
+  return {name: list.name, cards: compact ? cards.slice(0, 2) : cards, more: compact ? Math.max(0, cards.length - 2) : 0};
+});
+---
+
+<div class:list={['tpl-board', {'tpl-board-compact': compact}]} role="group" aria-label={`${W.previewLabel}: ${starter.name}`}>
+  {
+    lists.map(list => (
+      <section class="tpl-list">
+        <ListName class="tpl-list-name">{list.name}</ListName>
+        <ul class="tpl-cards">
+          {list.cards.map(card => (
+            <li class="tpl-card">
+              {card.cover && <span class:list={['tpl-cover', `tpl-cover-${card.cover}`]} aria-hidden="true" />}
+              {card.labels && card.labels.length > 0 && (
+                <span class="tpl-labels">
+                  {card.labels.map(l => (
+                    <span class="tpl-label">
+                      <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true">
+                        <circle cx="4" cy="4" r="4" fill={starter.labels[l]!.color} />
+                      </svg>
+                      {starter.labels[l]!.name}
+                    </span>
+                  ))}
+                </span>
+              )}
+              <span class="tpl-card-title">{card.title}</span>
+              {!compact && (card.checklists?.length || card.parent !== undefined || card.done) && (
+                <span class="tpl-badges">
+                  {card.checklists?.map(c => (
+                    <span class="tpl-badge">
+                      {W.checklist}: 0/{c.items.length}
+                    </span>
+                  ))}
+                  {card.parent !== undefined && <span class="tpl-badge">{W.subCard}</span>}
+                  {card.done && <span class="tpl-badge tpl-badge-done">{W.done}</span>}
+                </span>
+              )}
+            </li>
+          ))}
+          {list.more > 0 && (
+            <li class="tpl-more">
+              +{list.more} {W.more}
+            </li>
+          )}
+        </ul>
+      </section>
+    ))
+  }
+</div>

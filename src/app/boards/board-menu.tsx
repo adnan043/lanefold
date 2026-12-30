@@ -6,6 +6,7 @@ import {useI18n, useT} from '../../i18n';
 import {Menu, type MenuItem, useConfirm, useToast} from '../../portal/ui';
 import {call, type BoardData, type BoardSummary} from '../api';
 import {useNavigate} from '../nav';
+import {SaveBoardTemplateDialog} from '../templates/save-board-template-dialog';
 
 type Page = {items: BoardSummary[]; nextBefore: number | null};
 
@@ -59,6 +60,7 @@ export function BoardRowMenu({board, workspaceId}: {board: BoardSummary; workspa
   const pathname = useRouterState({select: s => s.location.pathname});
   const star = useStarBoard(workspaceId);
   const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const copyLink = async () => {
     try {
@@ -110,12 +112,14 @@ export function BoardRowMenu({board, workspaceId}: {board: BoardSummary; workspa
     },
     {label: t('boards.copyLink'), icon: 'link', onSelect: () => void copyLink()},
     ...(board.canCopy ? [{label: busy ? t('bx.duplicating') : t('bx.duplicate'), icon: 'copy' as const, disabled: busy, onSelect: () => void duplicate()}] : []),
+    ...(board.canAdmin ? [{label: t('btpl.save'), icon: 'layout-kanban' as const, onSelect: () => setSaving(true)}] : []),
     ...(board.canAdmin ? (['separator', {label: t('boards.archive'), icon: 'archive' as const, danger: true, onSelect: archive}] as MenuItem[]) : []),
   ];
 
   return (
     <span className="lf-panel-more">
       <Menu items={items} label={t('boards.menuFor', {name: board.name})} icon="more-vertical" />
+      {saving && <SaveBoardTemplateDialog open boardId={board.id} workspaceId={workspaceId} defaultName={board.name} privateBoard={board.visibility === 'private'} onClose={() => setSaving(false)} />}
     </span>
   );
 }

@@ -192,7 +192,7 @@ describe('sitemap and robots', () => {
       .map(f => `/${f.replace(/\.astro$/, '').replace(/(^|\/)index$/, '')}/`.replace(/\/+/g, '/'))
       .filter(p => !privateRe.test(p) && !exclude.has(p))
       .sort();
-    expect(paths).toEqual(['/', '/about/', '/blog/', '/features/', '/pricing/', '/privacy/', '/terms/']);
+    expect(paths).toEqual(['/', '/about/', '/blog/', '/features/', '/pricing/', '/privacy/', '/templates/', '/terms/']);
   });
 
   it('the sitemap route keeps the same exclusions as this test', () => {

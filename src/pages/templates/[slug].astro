@@ -1,0 +1,85 @@
+---
+/**
+ * One starter of the public gallery (docs/product/features/board-templates.md, T3). PRERENDERED, one page per starter
+ * with a gallery slug (`getStaticPaths`); listed in `/sitemap.xml` by `src/pages/sitemap.xml.ts`. "Use this template"
+ * opens the app's New board dialog for it (`/app/boards?template=<slug>`); a signed-out visitor meets the app's sign-in
+ * gate, whose links carry the way back.
+ */
+import '../../styles/home.css';
+import '../../styles/templates.css';
+
+import BoardPreview from '../../components/templates/BoardPreview.astro';
+import Icon from '../../components/home/Icon.astro';
+import {withName} from '../../content/site';
+import {GALLERY, TEMPLATES_PAGE as W, type Starter} from '../../content/templates';
+import Base from '../../layouts/Base.astro';
+import {staticContext} from '../../server/page';
+
+export const prerender = true;
+
+export function getStaticPaths() {
+  return GALLERY.map(starter => ({params: {slug: starter.slug}, props: {starter}}));
+}
+
+const {starter} = Astro.props as {starter: Starter & {slug: string}};
+const {site, viewer} = await staticContext(Astro.request);
+const name = site?.name ?? 'Lanefold';
+const use = `/app/boards?template=${encodeURIComponent(starter.slug)}`;
+---
+
+<Base site={site} viewer={viewer} isStatic title={`${starter.name} template`} description={withName(starter.seoDescription, name)}>
+  <main id="main" tabindex="-1" class="home templates-page">
+    <section class="home-hero tpl-hero tpl-hero-detail">
+      <div class="home-hero-glow" aria-hidden="true"></div>
+      <div class="wrap home-hero-copy">
+        <p class="tpl-back">
+          <a href="/templates/" data-astro-prefetch>
+            <Icon name="arrow-left" size={14} />
+            {W.back}
+          </a>
+        </p>
+        <h1>{starter.name}</h1>
+        <p class="home-lede">{starter.summary}</p>
+        <div class="home-actions">
+          <a class="button home-button-lg" href={use}>
+            {W.use}
+            <Icon name="arrow-right" size={18} />
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <section class="home-section" aria-labelledby="tpl-preview-title">
+      <div class="wrap">
+        <h2 id="tpl-preview-title" class="tpl-section-title">{W.previewHeading}</h2>
+        <BoardPreview starter={starter} />
+      </div>
+    </section>
+
+    <section class="home-section home-section-last">
+      <div class="wrap tpl-about">
+        {starter.intro.map(p => <p>{p}</p>)}
+        {
+          starter.flows.length > 0 && (
+            <>
+              <h2 class="tpl-section-title">{W.flowsHeading}</h2>
+              <ul class="tpl-flows">
+                {starter.flows.map(f => (
+                  <li>
+                    <Icon name="check" size={16} />
+                    {f.name}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )
+        }
+        <h2 class="tpl-section-title">{W.closing.title}</h2>
+        <p>{W.closing.body}</p>
+        <p>
+          <a class="button" href={use}>{W.use}</a>
+        </p>
+      </div>
+    </section>
+  </main>
+</Base>

@@ -129,6 +129,7 @@ describe('server guard: queries', () => {
     'src/server/routes/card-detail.ts': 'per-card/per-board limit checks (labels, checklist items, attachments) and a per-user comment rate limit on an index',
     'src/server/routes/card-recurrence.ts': 'per-workspace enabled-rule cap inside the save transaction, scoped by workspace',
     'src/server/routes/card-templates.ts': 'per-card checklist cap and per-workspace template cap inside transactions (advisory lock), scoped by workspace',
+    'src/server/routes/board-templates.ts': 'the per-workspace board template cap (30) inside the save transaction (advisory lock), scoped by workspace + kind, index-backed',
     'src/server/routes/flows.ts': 'the per-board flow cap inside the create transaction (board row lock): board-scoped, tiny, indexed, bounded by MAX_FLOWS_PER_BOARD',
     'src/server/routes/import-export.ts': 'idempotency check by importId inside the import transaction',
     'src/server/routes/lane-actions.ts': 'lane limit check inside the copy transaction, after the board row lock, scoped by workspace + board',
@@ -151,6 +152,7 @@ describe('server guard: queries', () => {
     'src/server/jobs/notification-email.ts': 'the opt-in recipient\'s OWN address, read at send time and handed to the mail sender only; never stored, logged or returned',
     'src/server/routes/members.ts': 'member directory: selected only to build maskEmail(), shown to admins+ (never the full address)',
     'src/server/routes/account-export.ts': 'PRIV-4 data export: the signed-in person\'s OWN row (where id = viewer), returned only to them',
+    'src/server/workspace-export.ts': 'roadmap item 18: the export requester\'s OWN sign-in address, read in the job and handed to sendEmail() only; never written into the file, stored, logged or returned',
     'src/server/routes/user-search.ts': 'admin Users list (site:user:read): full address only to the site owner or the user themselves, maskEmail() for every other admin, as the template\'s /admin/users does',
   };
   it('no email selected in a Prisma select (another person\'s address never leaves the server)', () => {

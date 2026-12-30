@@ -3,6 +3,7 @@ import {DontRetry} from '../../platform/background';
 import {config} from '../../platform/config';
 import {getDb} from '../../platform/db';
 import {sweepWebhooks} from '../webhooks/deliver';
+import {sweepWorkspaceExports} from '../workspace-export';
 import {cleanupDeletedFiles} from './files';
 import {cleanupOld, sweepEndedMemberships, sweepGrace} from './sweeps';
 
@@ -32,5 +33,7 @@ export const scheduledJobs = {
     await sweepWebhooks(db, config.siteUrl).catch(err => console.error(`[webhooks] sweep failed: ${err instanceof Error ? err.message : String(err)}`));
     // Roadmap item 11: the Flows run log (30 days) and the email caps' old rows. Never throws.
     await sweepFlowData(db);
+    // Roadmap item 18: expired workspace exports (the trigger queues each file for file-cleanup). Never throws.
+    await sweepWorkspaceExports(db);
   },
 };

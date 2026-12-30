@@ -30,7 +30,30 @@ monthly Flow runs (`plan_limits.flow_runs_per_month`), one run per flow per card
 - **Event flows chain on every action that is itself a trigger** (assign → member assigned, add label → label added,
   mark done → card completed, comment, set due, archive, move): before, only `move` chained. The same depth, memory and
   budget stop loops.
-- **Due hours are UTC.** The server knows no viewer's zone when a scheduled job runs; the editor says "(UTC)".
+- **Due hours and schedules are UTC** (the zone of the daily due-date flows). The editor says "(UTC)" and shows the
+  viewer's own equivalent next to each hour ("Your time: Tuesday 07:00"), read on the slot's coming date (summer time).
+- **"In N days" counts from the presser's day for buttons.** A card or board button's `set_due` counts from the day in
+  the presser's profile time zone (`user_profiles.timezone`), so "due in 0 days" pressed at 07:00 in Sydney is that
+  Sydney day, not yesterday's UTC day. Event flows and schedules count from the UTC day; conditions always use the UTC day.
+- **Whose authority a flow acts with.** `flows.created_by` is the person who last saved the flow's settings (create, or a
+  PATCH that changes its trigger, conditions or actions). Saving checks the move-to-board target against that person,
+  and at run time a `move_board` re-checks that they can still write on BOTH boards (this one and the target); a seat
+  lost, or made a viewer, and the move skips (the run is `ok` with fewer actions done). Another admin re-saving the flow
+  makes it act for them.
+- **Budgets.** One card's whole run (its flow's own actions and every chained flow) spends at most 20 actions; a job or
+  sweep keeps one such budget per card for the whole run, never a new one per chained event.
+- **Sweep pages have a time budget** (20 s): a page that runs out sets the cursor back to the last card it finished and
+  sends the next page, so a cut never loses cards or leaves the button "running". A page always reads 50 cards and stops
+  acting once the sweep's cards left are used. A flow switched off (or changed to another kind) drops its running sweep.
+- **Schedules are read by their next slot** (`flows.next_run_at`): the hourly job reads only due schedules, page by page
+  with an id cursor, in its own time slice before the due-date flows, so any number of schedules run. An editor save that
+  keeps the same trigger keeps the schedule's period; a changed trigger, or switching on, starts at the next slot.
+- **The run log keeps real runs.** A card that fails the conditions is logged only for a card button (the presser asked
+  about that card); event flows and sweeps skip such cards silently.
+- **Flow emails come right away** whichever of "Daily digest" or "As they happen" the person picked (both are consent);
+  Settings › Notifications says so. "Off" stops them.
+- **No existence oracle on save.** A move target that is gone, one the saver cannot see or edit, and a list that is not on
+  it all answer the same field, code and words; a flow's problems say `board_gone` for a target the viewer cannot open.
 - **A schedule never runs a missed period late**: a slot is run only within 24 hours after its time; a flow saved or
   switched on after this period's slot first runs at the next one.
 - **One sweep at a time per flow** (a board button or schedule run): `flows.resume_after` is the sweep's cursor and
@@ -95,11 +118,14 @@ Evaluated for a whole batch of cards in ONE read (`passing` in the engine; pure 
   rules, timeouts, secrets per flow). Revisit with the add-ons work (D7).
 - No "copy card" action, no "when a field changes" trigger, no "if a field has value" condition, no "not" groups or
   OR between conditions.
-- No per-viewer time zone for schedules or due hours (UTC only).
+- No per-viewer time zone for schedules or due hours (UTC, with the viewer's equivalent shown in the editor).
 - No email to a typed address, no attachments, no HTML written by the flow's author.
 - No run log for the actions themselves (which action did what): the card's activity already shows that.
 
-## Data (migrations `20261230130000_flows_expansion`)
+## Data (migrations `20261230130000_flows_expansion`, `20261230140000_flows_next_run`, `20261230140100_flows_next_run_idx`)
+
+- `flows.next_run_at timestamptz NULL`: a schedule's next slot (UTC); index `(trigger_kind, next_run_at, id)`, made
+  CONCURRENTLY in its own migration.
 
 - `flows.sweep_at timestamptz NULL`: heartbeat of the running sweep (board button, schedule). `resume_after` is reused
   as the sweep cursor (it already is the daily job's position; one flow has one trigger kind).
@@ -112,9 +138,9 @@ Evaluated for a whole batch of cards in ONE read (`passing` in the engine; pure 
 - `flow_email_days (workspace_id, day date, sent int)`, primary key `(workspace_id, day)`: the daily cap, reserved in
   one conditional statement like `flow_run_counts`. Purged after 7 days.
 
-Reason codes in `flow_runs.reason`: `conditions` (skipped), `card_gone` (archived, moved or deleted before it ran),
-`runs_spent` (limit), `budget` (the chain's action budget), `error` (an action threw), `board_gone`, `cap` (board button
-reached 200 cards).
+Reason codes in `flow_runs.reason`: `conditions` (skipped; card buttons only), `runs_spent` (limit), `budget` (the
+chain's action budget), `error` (an action threw), `cap` (a board button or schedule reached 200 cards with more in
+scope), `scan_cap` (it looked at 1000 cards). A card archived, moved or deleted before its turn is simply not run.
 
 ## Routes
 
@@ -134,8 +160,9 @@ card button must be an open card on the flow's board (else 404).
 ## Jobs
 
 No new job list. `flow-events` now carries three kinds of data: card events (as before), a **sweep** page
-(`{sweep: {flowId, workspaceId, after, left, by, token}}`) and an **email** (`{email: {flowId, cardId, index, hour,
-by}}`). `flows-daily` (hourly) also claims due schedules and sends their first sweep page. `old-data-cleanup` purges the
+(`{sweep: {flowId, workspaceId, after, left, scanned, page, by, token}}`, keyed by token and page) and an **email** (`{email: {flowId, cardId, index, hour,
+by}}`). `flows-daily` (hourly) first claims due schedules (`next_run_at <= now`, in its own 10 s slice) and sends their first
+sweep page, then runs the due-date flows. `old-data-cleanup` purges the
 run log and the email caps.
 
 ## UI
@@ -154,8 +181,9 @@ run log and the email caps.
   When the month's runs run out, the sweep stops and the run log has a `limit` row.
 - A button whose flow was turned off or deleted meanwhile: 404 on press (the list refreshes).
 - A card button pressed on a card that does not match the conditions: `skipped` / `conditions`, no run spent.
-- `move_board` target board archived, deleted, or the creator lost write access: that action skips (logged
-  `failed` / `target_gone` is not used; the action is a no-op and the run is `ok` with fewer actions done).
-- A board button on a list with 500 cards: the first 200 matching cards (oldest first), log row `cap`.
+- `move_board` target board archived or deleted, or the person the flow acts for lost write access to the target OR to
+  this board: that action skips (the run is `ok` with fewer actions done).
+- A board button on a list with 500 cards: the first 200 matching cards (oldest first), log row `cap`; the answer's
+  `queued` is one count of the matching cards (at most 200), taken after the sweep slot is won.
 - Email: nobody eligible (no consent, no access) sends nothing; the run still counts (the card was acted on).
 - A flow's emails above the workspace's daily cap are dropped and logged (ids only).

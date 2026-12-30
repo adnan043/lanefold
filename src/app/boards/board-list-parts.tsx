@@ -1,10 +1,13 @@
-import {useQueryClient} from '@tanstack/react-query';
-import {useNavigate} from '../nav';
-import {useId, useState} from 'react';
+import {useQuery} from '@tanstack/react-query';
+import {useEffect, useId, useState} from 'react';
 
-import {useI18n, useT} from '../../i18n';
-import {Icon, useToast} from '../../portal/ui';
-import {createBoardFromTemplate, TEMPLATES, type TemplateId} from '../templates';
+import {useT} from '../../i18n';
+import {Icon} from '../../portal/ui';
+import {TEMPLATES} from '../templates';
+import {boardTemplatesQuery} from '../templates/board-templates';
+import {NewBoardFromTemplateDialog, type TemplateChoice} from '../templates/new-board-dialog';
+import {forgetStarter, peekStarter} from '../templates/pending-starter';
+import {WorkspaceTemplates} from '../templates/workspace-templates';
 import {ArchivedBoards, useArchivedBoards} from './archive-panel';
 import {countLabel} from './archive-logic';
 import boardListCss from './board-list.css?url';
@@ -18,30 +21,21 @@ void loadStyles(settingsCss, boardListCss);
 export const previewBars = (index: number): number => 3 - (index % 3);
 
 /**
- * "Start a new board": each card makes a board with the template's lists and opens it. Shown under the boards
- * (and in the empty state), for workspace members and up. The preview draws the template's lists as small columns.
+ * "Start a new board": the starters, then the workspace's own board templates. Picking one opens the New board dialog
+ * (name, preview, Keep cards: `src/app/templates/new-board-dialog.tsx`). Shown under the boards (and in the empty
+ * state), for workspace members and up. A starter picked on the public gallery (`?template=`) opens its dialog once.
  */
 export function TemplatesStrip({workspaceId}: {workspaceId: number}) {
   const t = useT();
-  const {errorMessage} = useI18n();
-  const toast = useToast();
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const [busy, setBusy] = useState<TemplateId | null>(null);
-  const make = async (id: TemplateId, title: string) => {
-    if (busy) return;
-    setBusy(id);
-    try {
-      const boardId = await createBoardFromTemplate(workspaceId, id, title, t);
-      await queryClient.invalidateQueries({queryKey: ['boards', workspaceId]});
-      toast.success(t('boards.created'));
-      void navigate({to: '/b/$boardId', params: {boardId: String(boardId)}});
-    } catch (error) {
-      toast.danger(errorMessage(error));
-    } finally {
-      setBusy(null);
-    }
-  };
+  const [choice, setChoice] = useState<TemplateChoice | null>(null);
+  const saved = useQuery(boardTemplatesQuery(workspaceId));
+  useEffect(() => {
+    const pending = peekStarter();
+    if (!pending) return;
+    forgetStarter();
+    setChoice({kind: 'builtin', id: pending});
+  }, []);
+  const items = saved.data?.items ?? [];
   return (
     <section className="lf-list-section lf-bl-section" aria-labelledby="lf-tpl-title">
       <div className="lf-bl-head">
@@ -51,7 +45,7 @@ export function TemplatesStrip({workspaceId}: {workspaceId: number}) {
       <ul className="lf-tpl-strip">
         {TEMPLATES.map(tpl => (
           <li key={tpl.id}>
-            <button type="button" className="lf-tpl-card" disabled={busy !== null} aria-busy={busy === tpl.id} onClick={() => void make(tpl.id, t(tpl.title))}>
+            <button type="button" className="lf-tpl-card" onClick={() => setChoice({kind: 'builtin', id: tpl.id})}>
               <span className="lf-tpl-preview" aria-hidden="true">
                 {tpl.lanes.length === 0 ? (
                   <span className="lf-tpl-blank">
@@ -68,13 +62,15 @@ export function TemplatesStrip({workspaceId}: {workspaceId: number}) {
                 )}
               </span>
               <span className="lf-tpl-text">
-                <span className="lf-tpl-title">{busy === tpl.id ? t('bx.tpl.creating') : t(tpl.title)}</span>
+                <span className="lf-tpl-title">{t(tpl.title)}</span>
                 <span className="lf-settings-sub">{t(tpl.description)}</span>
               </span>
             </button>
           </li>
         ))}
       </ul>
+      <WorkspaceTemplates query={saved} items={items} onPick={setChoice} />
+      <NewBoardFromTemplateDialog workspaceId={workspaceId} choice={choice} onClose={() => setChoice(null)} />
     </section>
   );
 }

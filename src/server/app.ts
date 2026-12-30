@@ -22,6 +22,7 @@ import {laneActionRoutes} from './routes/lane-actions';
 import {boardExtraRoutes} from './routes/board-extras';
 import {cardDetailRoutes} from './routes/card-detail';
 import {cardTemplateRoutes} from './routes/card-templates';
+import {boardTemplateRoutes} from './routes/board-templates';
 import {cardFieldRoutes} from './routes/card-fields';
 import {cardRecurrenceRoutes} from './routes/card-recurrence';
 import {cardVoteRoutes} from './routes/card-votes';
@@ -40,6 +41,8 @@ import {notificationEmailRoutes} from './routes/notification-email';
 import {notificationRoutes} from './routes/notifications';
 import {savedFilterRoutes} from './routes/saved-filters';
 import {importExportRoutes} from './routes/import-export';
+import {cardImportRoutes} from './routes/card-import';
+import {workspaceExportRoutes} from './routes/workspace-export';
 import {searchRoutes} from './routes/search';
 import {mobileRoutes} from './mobile';
 import {siteRoutes} from './routes/site';
@@ -270,6 +273,7 @@ export const app = new Hono()
   .route('/', boardBackgroundRoutes)
   .route('/', cardDetailRoutes)
   .route('/', cardTemplateRoutes)
+  .route('/', boardTemplateRoutes)
   .route('/', cardFieldRoutes)
   .route('/', cardRecurrenceRoutes)
   .route('/', cardVoteRoutes)
@@ -292,6 +296,8 @@ export const app = new Hono()
   .route('/', userSearchRoutes)
   .route('/', restoreLedgerRoutes)
   .route('/', importExportRoutes)
+  .route('/', cardImportRoutes)
+  .route('/', workspaceExportRoutes)
   .route('/', accountPreflightRoutes)
   .route('/', accountExportRoutes)
   .route('/', boardShareRoutes)

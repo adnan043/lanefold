@@ -1,5 +1,6 @@
 import type {APIRoute} from 'astro';
 
+import {GALLERY} from '../content/templates';
 import {postHref, publishedPosts} from '../lib/posts';
 import {absoluteUrl, xmlEscape as escape} from '../lib/seo';
 
@@ -27,6 +28,8 @@ export const GET: APIRoute = async () => {
   const posts = await publishedPosts();
   const entries: {path: string; lastmod?: string}[] = [
     ...pagePaths.map(path => ({path})),
+    // The template gallery's own pages (`templates/[slug].astro`, repo content: docs/product/features/board-templates.md).
+    ...GALLERY.map(s => ({path: `/templates/${s.slug}/`})),
     ...posts.map(post => ({path: postHref(post), lastmod: (post.data.updatedAt ?? post.data.publishedAt).toISOString()})),
   ];
   const urls = entries.flatMap(({path, lastmod}) => {
