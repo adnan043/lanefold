@@ -53,10 +53,34 @@ skipped. This item moves the FILES too, in the browser only, through the normal 
      A whole-workspace import is cut (one board per run; run it again for the next board). Files are found by the
      JSON's `zipPath`.
    - **(b) A ZIP of attachment files next to a Trello JSON or a Jira CSV**: an optional "Attachment files (ZIP)" field
-     once the export file is read. Files are matched by FILE NAME, case-insensitively: Trello: the attachment's `name`,
-     `fileName` and the last part of its URL, for Trello-hosted uploads only; Jira: the file name in each `Attachment`
-     cell (`date;author;file name;url`, or the URL's last part). A name that belongs to attachments of two or more cards
-     is ambiguous and skipped (never guessed). Unmatched and ambiguous files are listed and skipped.
+     once the export file is read. Each file of the ZIP goes to at most ONE attachment and each attachment takes at most
+     ONE file. Trello (roadmap item 22, for a Trello Premium export of thousands of cards; we have no sample of its
+     folder layout yet, so every plausible layout is tried and nothing is guessed) matches in this order, each pass
+     taking only what the earlier ones left:
+     1. **Attachment id**: the attachment's 24-hex `id` is in the path, as a folder or part of the file name
+        (`<attId>/image.png`, `attachments/<attId>-image.png`, `<attId>_image.png`).
+     2. **Card folder**: a folder names exactly one card, by its `id`, `shortLink`, `<idShort>-<name slug>`
+        (`12-fix-login`) or its name (`Fix login`, compared as a slug: case, accents and punctuation folded), and that card
+        has an attachment of that file name. An id or short link outranks a number + name, which outranks a bare name, so
+        a board folder named like some card does not pull files to it.
+     3. **Name and size**: the file's name AND its uncompressed size equal an attachment's `name`/`fileName`/URL name and
+        `bytes`, every such attachment is on one card, and no attachment of that name on another card has an unknown size.
+     4. **Unique name**: every attachment still open with that name is on one card, and the ZIP has no more files of that
+        name than those attachments.
+     Anything else is skipped and said in plain words ("2 files called image.png could not be matched to a card, so they
+     are not attached"), never attached by guess. The summary under the field counts each way (by attachment id, card
+     folder, name and size, name only) and the files over the plan's size limit. Only Trello uploads are files
+     (`isUpload`, or an address under trello.com `/attachments/`); link attachments stay links. Jira: the file name in
+     each `Attachment` cell (`date;author;file name;url`, or the URL's last part), by pass 4 only (unique name). Unmatched and
+     ambiguous files are listed and skipped.
+   - **(c) A Trello Premium export ZIP alone** (item 22): the Trello file field takes a ZIP too. Its one `*.json` (when a
+     card also has a `.json` attachment: the one at the top of the ZIP) is the board, held to the 200 MB JSON cap; the
+     rest of the ZIP is matched at once as in (b). Two top-level JSON files: refused, with "pick the board's JSON file".
+   - **Big Trello boards** (item 22): the JSON cap is 200 MB; right after `JSON.parse` the export is slimmed to what the
+     import reads (`slimTrelloExport`: comment actions only, no plugin data, members, badges or previews). A list over
+     500 cards (the server's `MAX_CARDS_PER_LANE`) is split into `Name`, `Name (2)`, `Name (3)`… in card order, each part
+     a lane counting toward the 50-lane cap; the dry run names the split lists, and cards of parts past the cap are left
+     out with their own warning. Matching 5,000 files to 5,000 cards takes about 25 ms (one pass per way, indexed).
      **Trello: a matched file REPLACES the link attachment** Trello would otherwise get: the link needs a Trello sign-in
      and dies with the Trello board, so keeping both would leave a broken twin next to the real file.
    - Not accepted: Jira's XML system backup ZIP (it holds everyone's email addresses), any other ZIP (said in words).

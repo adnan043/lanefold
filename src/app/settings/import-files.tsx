@@ -66,9 +66,22 @@ export function SkippedList({items, title}: {items: readonly Skipped[]; title: s
 export function FilesSummary({plan}: {plan: FilesPlan}) {
   const t = useT();
   const {formatNumber} = useI18n();
+  const by = plan.match.by;
+  const tooBig = plan.skipped.filter(s => s.reason === 'too_large').length;
   return (
     <>
       <p>{t('zipImport.summary', {files: formatNumber(plan.match.matched.length), size: bytesLabel(plan.match.bytes, formatNumber)})}</p>
+      {by.id + by.folder + by.size > 0 && (
+        <p className="muted">{t('zipImport.by', {id: formatNumber(by.id), folder: formatNumber(by.folder), size: formatNumber(by.size), name: formatNumber(by.name)})}</p>
+      )}
+      {tooBig > 0 && <p className="muted">{t('zipImport.tooBigCount', {count: formatNumber(tooBig)})}</p>}
+      {plan.match.ambiguous.length > 0 && (
+        <ul className="lf-io-ambiguous">
+          {plan.match.ambiguous.slice(0, 20).map(a => (
+            <li key={a.name}>{t('zipImport.ambiguousName', {count: formatNumber(a.files), name: a.name})}</li>
+          ))}
+        </ul>
+      )}
       {plan.skipped.length > 0 && <SkippedList items={plan.skipped} title={t('zipImport.skippedTitle', {count: plan.skipped.length})} />}
     </>
   );
@@ -85,9 +98,13 @@ export function AttachmentZipField({id, workspaceId, refs, value, onChange, disa
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // The input keeps its file (clearing it made the browser say "No file chosen" next to a ZIP in use); it is cleared
+  // on an error and on "Remove the ZIP".
+  const clear = () => {
+    if (input.current) input.current.value = '';
+  };
   const pick = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
-    event.target.value = '';
     if (!file) return;
     setError(null);
     setReading(true);
@@ -96,6 +113,7 @@ export function AttachmentZipField({id, workspaceId, refs, value, onChange, disa
       onChange(await planFiles(workspaceId, zip, refs));
     } catch (e) {
       onChange(null);
+      clear();
       setError(e instanceof ZipRefused ? t(e.key) : errorMessage(e));
     } finally {
       setReading(false);
@@ -114,8 +132,17 @@ export function AttachmentZipField({id, workspaceId, refs, value, onChange, disa
       )}
       {value && !reading && (
         <>
+          <p className="muted">{t('zipImport.chosen', {name: value.zip.file.name})}</p>
           <FilesSummary plan={value} />
-          <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => onChange(null)}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={disabled}
+            onClick={() => {
+              clear();
+              onChange(null);
+            }}>
             {t('zipImport.remove')}
           </Button>
         </>
