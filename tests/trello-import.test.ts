@@ -116,10 +116,13 @@ describe('parseTrelloExport', () => {
     const r = parseTrelloExport({name: 'Big', lists, cards, actions});
     if (!r.ok) throw new Error('parse');
     expect(r.plan.lanes).toHaveLength(IMPORT_LIMITS.lanes);
-    expect(r.plan.cards).toHaveLength(IMPORT_LIMITS.cardsPerLane);
+    // Item 22: the 600-card list splits in two lanes (500 + 100), which pushes one more list past the 50-lane cap.
+    expect(r.plan.cards).toHaveLength(600);
+    expect(r.plan.lanes.slice(0, 2).map(l => l.name)).toEqual(['L0', 'L0 (2)']);
     expect(r.plan.cards[0]!.comments).toHaveLength(IMPORT_LIMITS.comments);
     const w = Object.fromEntries(r.warnings.map(x => [x.code, x.count]));
-    expect(w).toMatchObject({lanes_over_limit: 10, cards_over_limit: 100, comments_dropped: 10});
+    expect(w).toMatchObject({lanes_over_limit: 11, comments_dropped: 10});
+    expect(w.cards_over_limit).toBeUndefined();
   });
 
   it('shrinks one oversized card until it fits a chunk', () => {

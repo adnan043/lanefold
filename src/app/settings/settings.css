@@ -1379,3 +1379,10 @@
   font-family: var(--font-mono, ui-monospace, monospace);
   word-break: break-all;
 }
+/* Item 22: files that could belong to two cards, and big lists split, in words. */
+.lf-io-ambiguous,
+.lf-io-splits {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+  overflow-wrap: anywhere;
+}

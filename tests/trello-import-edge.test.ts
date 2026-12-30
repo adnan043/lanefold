@@ -379,10 +379,12 @@ describe('parseTrelloExport: huge boards near the caps', () => {
     const kept = new Set(r.plan.lanes.map(l => l.ext));
     expect(r.plan.cards.every(c => kept.has(c.lane))).toBe(true);
   });
-  it('501 cards in one lane: the 501st is dropped and counted', () => {
+  it('501 cards in one lane: the 501st goes on in "<name> (2)" (item 22)', () => {
     const r = ok(board({cards: Array.from({length: 501}, (_, i) => card(i))}));
-    expect(r.plan.cards).toHaveLength(500);
-    expect(r.warnings.find(w => w.code === 'cards_over_limit')?.count).toBe(1);
+    expect(r.plan.cards).toHaveLength(501);
+    expect(r.plan.lanes).toHaveLength(2);
+    expect(r.plan.lanes[1]!.name).toBe(`${r.plan.lanes[0]!.name} (2)`);
+    expect(r.warnings.find(w => w.code === 'cards_over_limit')).toBeUndefined();
     expect(r.summary.maxLaneCards).toBe(500);
   });
   it('exactly at the caps: nothing dropped, no over-limit warnings', () => {

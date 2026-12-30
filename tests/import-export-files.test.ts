@@ -242,7 +242,7 @@ describe('import files: types, keys and matching', () => {
       ],
     };
     const refs = trelloFileRefs(json, new Set(['card1']));
-    expect(refs).toEqual([{ext: 'card1', names: ['Screen shot', 'shot.png', 'shot one.png'], url: 'https://trello.com/1/cards/card1/attachments/a1/download/shot%20one.png'}]);
+    expect(refs).toEqual([{ext: 'card1', names: ['Screen shot', 'shot.png', 'shot one.png'], url: 'https://trello.com/1/cards/card1/attachments/a1/download/shot%20one.png', card: {}}]);
     const out = matchFiles([zf('shot one.png')], refs, 100);
     const cards = dropReplacedLinks([{ext: 'card1', links: [{url: refs[0]!.url!}, {url: 'https://example.com/doc'}]}], out.matched);
     expect(cards[0]!.links).toEqual([{url: 'https://example.com/doc'}]);
