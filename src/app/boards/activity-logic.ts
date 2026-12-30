@@ -31,7 +31,7 @@ export type ActivityPage = {items: BoardActivityItem[]; next: string | null};
 /** The parts of a sentence that are names: each is filled by the panel (a missing one becomes "a card", "a list"…). */
 export type Slot = 'card' | 'list' | 'label' | 'field' | 'person';
 
-export type Sentence = {key: string; slots: Slot[]; vars: {from?: string; to?: string; count?: number}};
+export type Sentence = {key: string; slots: Slot[]; vars: {from?: string; to?: string; count?: number; template?: string}};
 
 /** Card kinds whose sentence is "… the <part> of/on <card>": the family is the prefix after `card.`. */
 const CARD_PARTS: [prefix: string, key: string][] = [
