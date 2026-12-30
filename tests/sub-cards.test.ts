@@ -41,10 +41,10 @@ describe('linkRefusal', () => {
     expect(linkRefusal({...ok, child: {...ok.child, subCount: 1}})).toBe('has_sub_cards');
   });
 
-  it('refuses the card itself, a card of another board (one answer for missing too), an archived card, one already linked', () => {
+  it('refuses the card itself, a card of another board (one answer for missing too), one already linked; an archived card of the board may be linked (Undo)', () => {
     expect(linkRefusal({...ok, child: {...ok.child, id: 1}})).toBe('self');
     expect(linkRefusal({...ok, child: {...ok.child, onBoard: false}})).toBe('not_on_board');
-    expect(linkRefusal({...ok, child: {...ok.child, archived: true}})).toBe('not_on_board');
+    expect(linkRefusal({...ok, child: {...ok.child, archived: true}})).toBeNull();
     expect(linkRefusal({...ok, child: {...ok.child, parentId: 1}})).toBe('has_parent');
     expect(linkRefusal({...ok, child: {...ok.child, parentId: 7}})).toBe('has_parent');
   });

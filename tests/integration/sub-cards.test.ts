@@ -2,6 +2,7 @@ import {afterAll, beforeAll, beforeEach, describe, expect, it} from 'vitest';
 
 import {app} from '../../src/server/app';
 import {SUB_CARDS_PER_PARENT} from '../../src/server/sub-cards';
+import {runRecurringCards} from '../../src/server/jobs/recurring-cards';
 import {Browser, configureEnv, DATABASE_URL, db, resetDatabase, signedIn} from './support/harness';
 
 type J = Record<string, any>;
@@ -293,5 +294,107 @@ describe.skipIf(!DATABASE_URL)('sub-cards (integration, real Postgres)', () => {
   it('never sends an email address', async () => {
     await add(cat, parent, {cardId: one});
     for (const who of [ann, cat, vic]) expect(JSON.stringify(await panel(who, parent)) + JSON.stringify(await panel(who, one))).not.toMatch(/@example\.test/);
+  });
+  it('Undo after removing an ARCHIVED sub-card puts it back (an archived card of the board may be linked, not counted)', async () => {
+    await add(ann, parent, {cardId: one});
+    expect((await ann.post(`/site-api/cards/${one}/archive`)).status).toBe(200);
+    expect((await ann.delete(`/site-api/cards/${parent}/sub-cards/${one}`)).status).toBe(200);
+    const undo = await add(ann, parent, {cardId: one});
+    expect(undo.status).toBe(201);
+    expect(undo.json.subCard).toMatchObject({id: one, archived: true});
+    expect(await parentOf(one)).toBe(parent);
+    const p = await panel(ann, parent);
+    expect([p.total, p.subCards.length]).toEqual([0, 1]);
+  });
+
+  it('a restored sub-card counts again, on the face and in the delta', async () => {
+    await add(ann, parent, {cardId: one});
+    await add(ann, parent, {cardId: two});
+    await ann.post(`/site-api/cards/${one}/archive`);
+    const rev = (await ann.get(`/site-api/boards/${boardA}`)).json.board.rev;
+    expect(faceOf((await ann.get(`/site-api/boards/${boardA}`)).json, parent)).toMatchObject({subTotal: 1});
+    expect((await ann.post(`/site-api/cards/${one}/restore`)).status).toBe(200);
+    const delta = (await ann.get(`/site-api/boards/${boardA}/changes?since=${rev}`)).json;
+    expect(delta.cards.find((c: J) => c.id === parent)).toMatchObject({subTotal: 2, subDone: 0});
+    expect(faceOf((await ann.get(`/site-api/boards/${boardA}`)).json, parent)).toMatchObject({subTotal: 2});
+  });
+
+  it('lane pages carry the sub-card face', async () => {
+    await add(ann, parent, {cardId: one});
+    const page = (await ann.get(`/site-api/lanes/${laneA2}/cards`)).json;
+    expect(page.items.find((c: J) => c.id === one)).toMatchObject({parentId: parent, subTotal: 0, subDone: 0});
+    const first = (await ann.get(`/site-api/lanes/${laneA}/cards`)).json;
+    expect(first.items.find((c: J) => c.id === parent)).toMatchObject({parentId: null, subTotal: 1, subDone: 0});
+  });
+
+  it('refuses a new or converted sub-card while the parent list is archived (the item stays)', async () => {
+    const list = (await ann.post(`/site-api/cards/${parent}/checklists`, {title: 'Steps'})).json;
+    const item = (await ann.post(`/site-api/checklists/${list.checklist?.id ?? list.id}/items`, {texts: ['Keep me']})).json.items[0];
+    expect((await ann.post(`/site-api/lanes/${laneA}/archive`)).status).toBe(200);
+    const made = await add(ann, parent, {title: 'Nope'});
+    expect([made.status, made.json.error]).toEqual([409, 'lane_archived']);
+    const conv = await ann.post(`/site-api/checklist-items/${item.id}/to-sub-card`, {});
+    expect([conv.status, conv.json.error]).toEqual([409, 'lane_archived']);
+    expect(await db.checklistItem.count({where: {id: item.id}})).toBe(1);
+    expect(await db.card.count({where: {parentCardId: parent}})).toBe(0);
+  });
+
+  it('a board duplicate, a list copy and a recurring copy have no parent and no sub-cards', async () => {
+    await add(ann, parent, {cardId: one});
+    await add(ann, parent, {cardId: two});
+    const dup = await ann.post(`/site-api/boards/${boardA}/duplicate`, {name: 'Copy', cards: true});
+    expect(dup.status).toBe(201);
+    const dupId = dup.json.board?.id ?? dup.json.id;
+    expect(await db.card.count({where: {boardId: dupId}})).toBeGreaterThan(0);
+    expect(await db.card.count({where: {boardId: dupId, parentCardId: {not: null}}})).toBe(0);
+    const copy = await ann.post(`/site-api/lanes/${laneA2}/copy`, {name: 'Doing copy'});
+    expect(copy.status).toBe(201);
+    expect(await db.card.count({where: {boardId: boardA, title: {in: ['Write copy', 'Pick photo']}}})).toBe(4);
+    expect(await db.card.count({where: {boardId: boardA, parentCardId: {not: null}}})).toBe(2);
+    const plusDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    expect((await ann.request('PUT', `/site-api/cards/${one}/recurrence`, {frequency: 'daily', interval: 1, startOn: plusDays(0), endsOn: null})).status).toBe(200);
+    await db.cardRecurrence.update({where: {cardId: one}, data: {nextRunOn: new Date(`${plusDays(-1)}T00:00:00.000Z`)}});
+    expect(await runRecurringCards(db)).toMatchObject({created: 1});
+    const repeat = await db.card.findFirstOrThrow({where: {boardId: boardA, importId: 'recurring'}, select: {parentCardId: true}});
+    expect(repeat.parentCardId).toBeNull();
+  });
+
+  it('a mirror of a parent gets its new progress when a sub-card changes (its board is bumped); no "Sub-card" mark on a mirror', async () => {
+    await add(ann, parent, {cardId: one});
+    await ann.post(`/site-api/cards/${parent}/mirrors`, {boardId: boardB, laneId: laneB});
+    await ann.post(`/site-api/cards/${one}/mirrors`, {boardId: boardB, laneId: laneB});
+    const rev = BigInt((await ann.get(`/site-api/boards/${boardB}`)).json.board.rev);
+    expect((await ann.request('PATCH', `/site-api/cards/${one}`, {completed: true})).status).toBe(200);
+    const after = (await ann.get(`/site-api/boards/${boardB}`)).json;
+    expect(BigInt(after.board.rev)).toBeGreaterThan(rev);
+    const delta = (await ann.get(`/site-api/boards/${boardB}/changes?since=${rev}`)).json;
+    const ofParent = delta.mirrors.find((m: J) => m.source?.cardId === parent);
+    expect(ofParent.source.card).toMatchObject({subTotal: 1, subDone: 1});
+    const ofChild = delta.mirrors.find((m: J) => m.source?.cardId === one);
+    expect(ofChild.source.card.parentId).toBeNull();
+  });
+
+  it('deleting a board with linked cards takes them all (the self foreign key never blocks it)', async () => {
+    await add(ann, parent, {cardId: one});
+    await add(ann, parent, {title: 'Made'});
+    await db.board.delete({where: {id: boardA}});
+    expect(await db.card.count({where: {boardId: boardA}})).toBe(0);
+  });
+
+  it('a delta at the cap with parents: only changed cards count toward it, the parent still rides along', async () => {
+    const board = await db.board.findUniqueOrThrow({where: {id: boardA}, select: {rev: true}});
+    const next = board.rev + 1n;
+    await db.card.updateMany({where: {id: parent}, data: {updatedRev: 0n}});
+    await db.card.createMany({
+      data: Array.from({length: 300}, (_, i) => ({
+        workspaceId: wsA, boardId: boardA, laneId: laneA2, title: `Bulk ${i}`, position: `z${String(i).padStart(3, '0')}`, updatedRev: next, parentCardId: i < 3 ? parent : null,
+      })),
+    });
+    await db.card.updateMany({where: {id: {in: [one, two]}}, data: {updatedRev: 0n}});
+    await db.board.update({where: {id: boardA}, data: {rev: next}});
+    const delta = (await ann.get(`/site-api/boards/${boardA}/changes?since=${board.rev}`)).json;
+    expect(delta.truncated).toBe(false);
+    expect(delta.cards).toHaveLength(301);
+    expect(delta.cards.find((c: J) => c.id === parent)).toMatchObject({subTotal: 3});
   });
 });
