@@ -1601,7 +1601,7 @@ model Flow {
   boardId     Int       @map("board_id")
   workspaceId Int       @map("workspace_id")
   name        String    @db.VarChar(80)
-  /// `card_created`, `card_moved` or `daily_due`.
+  /// One of the trigger kinds of src/server/flows/config.ts (TRIGGER_KINDS; the `flows_trigger_kind_check` constraint).
   triggerKind String    @map("trigger_kind") @db.VarChar(16)
   enabled     Boolean   @default(true)
   config      Json      @db.JsonB
