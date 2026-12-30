@@ -34,6 +34,10 @@ type Fetch = typeof fetch;
 
 export type ClientOptions = {credentialsPath: string; fetch?: Fetch; retryDelayMs?: number};
 
+/** A call that hangs never holds the AI tool: 30 seconds for an API call, 10 minutes for a file's bytes. */
+export const CALL_TIMEOUT_MS = 30_000;
+const UPLOAD_TIMEOUT_MS = 10 * 60_000;
+
 const json = async (res: Response): Promise<Record<string, unknown>> => {
   const text = await res.text();
   if (!text) return {};
@@ -105,7 +109,7 @@ export class LanefoldClient {
     const url = new URL(grant.url, site);
     const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
     if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) throw new Error('The site gave an upload address that is not https; nothing was sent.');
-    const res = await this.fetch(url, {method: 'PUT', headers: grant.headers ?? {}, body: bytes, redirect: 'error'});
+    const res = await this.fetch(url, {method: 'PUT', headers: grant.headers ?? {}, body: bytes, redirect: 'error', signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS)});
     await res.body?.cancel();
     if (!res.ok) throw new Error(`The file storage refused the upload (${res.status}). Try again in a moment.`);
   }
@@ -119,6 +123,7 @@ export class LanefoldClient {
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       redirect: 'error',
+      signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
     });
   }
 
@@ -137,6 +142,7 @@ export class LanefoldClient {
       headers: {...appHeaders(creds.deviceId), 'content-type': 'application/json'},
       body: JSON.stringify({refreshToken: creds.refreshToken}),
       redirect: 'error',
+      signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
     });
     const out = await json(res);
     if (res.ok && typeof out.accessToken === 'string' && typeof out.refreshToken === 'string') {

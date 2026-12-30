@@ -1,4 +1,4 @@
-import {appHeaders} from './client.js';
+import {appHeaders, CALL_TIMEOUT_MS} from './client.js';
 import {type Credentials, deleteCredentials, newDeviceId, readCredentials, writeCredentials} from './credentials.js';
 
 /**
@@ -17,6 +17,7 @@ async function post(fetchFn: Fetch, site: string, deviceId: string, path: string
     headers: {...appHeaders(deviceId), 'content-type': 'application/json'},
     body: JSON.stringify(body),
     redirect: 'error',
+    signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
   });
   const text = await res.text();
   let parsed: unknown = {};
