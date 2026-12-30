@@ -26,8 +26,13 @@ and not an agile hierarchy (no epics, D2).
 5. **Card panel**: a **Sub-cards** section on every card that is not itself a sub-card. Each row: a done toggle, the
    title, the list's name (and Archived), opens that card; **Add sub-card** makes a new card at the bottom of the
    parent's list with just a title; **Add existing card** picks a card of the same board (the workspace search, by title
-   or #number, filtered to this board); **Remove from parent** has Undo (the card stays where it is). A sub-card's
-   panel shows "Sub-card of <parent title>" linking to the parent, with its own Remove. Viewers see it all read-only.
+   or #number, filtered to this board); **Remove from parent** has Undo (the card stays where it is; Undo links it back
+   even when it is archived, since an archived sub-card stays linked). A sub-card's panel shows "Sub-card of <parent
+   title>" linking to the parent, with its own Remove. Viewers see it all read-only. While it loads it shows the kit's
+   loading state. Focus: after a remove, on the next row (else the first add button); after picking an existing card,
+   back in the search; closing the picker returns it to the button that opened it.
+   A new or converted sub-card goes in the parent's list, so a parent in an **archived list** refuses both with 409
+   `lane_archived` (restore the list first); the checklist item is kept.
 6. **Convert a checklist item to a sub-card** (the item's ⋯ menu): one transaction removes the item and makes a card
    with the item's text (cut to 200 characters) at the bottom of the parent's list, completed when the item was ticked.
    **No Undo**: cards are never deleted, only archived, so an Undo would leave an archived card behind and could only
@@ -44,7 +49,12 @@ and not an agile hierarchy (no epics, D2).
    changed card, read in its existing parallel round trip, so a sub-card completed, archived, restored or renamed by any
    path (card panel, bulk, Flows, recurring) moves its parent's badge on every open board without stamping the parent.
    A sub-card that leaves the parent (Remove, a move to another board) stamps the parent itself, because the delta can no
-   longer find it from the child. The open panel's Sub-cards section re-reads when the board's rev moves.
+   longer find it from the child. The open panel's Sub-cards section re-reads only when what it shows changes on the
+   board (this card's parent, progress or title; a listed card's title, list or done state), not on every rev.
+   The delta's 300-card cap counts only changed cards; the parents it adds never truncate it.
+   A **mirror** of a parent shows the progress badge too: `bumpMirrorBoards` also stamps the mirror boards of a changed
+   card's parent (same board and workspace). Mirror faces never carry a `parentId` (the parent isn't on the mirror's
+   board).
 9. **Routes** (below): read, add (new or existing), remove, convert. Write access on the parent's board, else the
    existing card refusals (no access 404, a viewer 403, an archived board or read-only workspace 409, an archived parent
    404); workspace and board in every WHERE; the read-only demo admin refused on every write (D11); a validator on every
@@ -64,16 +74,18 @@ and not an agile hierarchy (no epics, D2).
 - No dependency, ordering, roll-up of dates, points or time; a parent's own done state is never changed by its sub-cards.
 - No drag to make a sub-card, no sub-card list on the card face, no filter or search operator for sub-cards.
 - Not on the public share page, the iCal feed, exports or imports (the link isn't exported; a re-import makes plain
-  cards). Mirrors show their source's progress badge like any face; a mirror can't be a parent or a sub-card.
+  cards). Mirrors show their source's progress badge like any face (no parent mark); a mirror can't be a parent or a
+  sub-card.
 - No Undo for converting a checklist item (decision 6).
 
 ## Data
 
 | Migration | What |
 | --- | --- |
-| `20261230120000_sub_cards` | `cards.parent_card_id INTEGER NULL`; foreign key to `cards(id)` `ON DELETE SET NULL` and `CHECK (parent_card_id <> id)`, both NOT VALID (adding a nullable column with no default is instant; NOT VALID skips the scan of a big `cards`) |
-| `20261230120100_cards_parent_card_id_idx` | `cards(parent_card_id) WHERE parent_card_id IS NOT NULL`, CONCURRENTLY, alone: a parent's sub-cards (panel, progress, the foreign key's SET NULL) |
-| `20261230120200_sub_cards_validate` | validates the two constraints (SHARE UPDATE EXCLUSIVE: reads and writes go on) |
+| `20261230120000_sub_cards` | `cards.parent_card_id INTEGER NULL` only (a nullable column with no default is instant) |
+| `20261230120100_cards_parent_card_id_idx` | `cards(parent_card_id) WHERE parent_card_id IS NOT NULL`, CONCURRENTLY, alone: a parent's sub-cards (panel, progress, the foreign key's SET NULL); built before the foreign key so its SET NULL never scans `cards` |
+| `20261230120200_sub_cards_constraints` | foreign key to `cards(id)` `ON DELETE SET NULL` and `CHECK (parent_card_id <> id)`, both NOT VALID (skips the scan of a big `cards`) |
+| `20261230120300_sub_cards_validate` | validates the two constraints (SHARE UPDATE EXCLUSIVE: reads and writes go on) |
 
 Schema: `Card.parentCardId`, relations `parent` / `subCards` (`"subCards"`). The partial index lives in SQL only (the
 model says so).
@@ -89,11 +101,11 @@ model says so).
 | `POST /checklist-items/:id/to-sub-card` | write the item's card | 201 `{subCard, rev, checklistId, itemId}` |
 
 - Exactly one of `title` (1 to 200 characters) and `cardId` (a positive id). 422 `invalid_input` with the field for a bad
-  body, the card itself, or a card that isn't an open card of this board (one answer for "not there", "on another board"
+  body, the card itself, or a card that isn't a card of this board (one answer for "not there", "on another board"
   and "in another workspace": no oracle).
 - 409 `sub_card_limit` (50), `is_sub_card` (the parent has a parent), `has_sub_cards` (the picked card has sub-cards),
   `has_parent` (the picked card is already a sub-card, of this card or another), `lane_card_limit` (the parent's list
-  is full, new cards only).
+  is full, new cards only), `lane_archived` (the parent's list is archived, new and converted cards).
 - No access, another workspace or a private board without a seat: 404 (never 403). A viewer: 403. An archived board or a
   read-only workspace: 409. Signed out: 401. **The read-only demo admin is refused (403) on every write** (D11).
 - Each write is one transaction: the board lock (`bumpRev`) first, then the checks, the link, activity on both cards and
@@ -102,7 +114,8 @@ model says so).
   the same board), `subTotal` and `subDone`, from ONE more statement inside the card face read (`faceExtras`, in its
   existing parallel round trip). Round trips: board read 4 (access; star, watch, lanes, prefs, mirrors; cards; faces),
   delta 3 (access; lanes, cards, parents of changed cards, exits, mirrors; faces), both unchanged. The parents read takes
-  the changed cards off the `(board_id, updated_rev)` index (bounded), then their parents by primary key
+  the changed cards off the `(board_id, updated_rev)` index (bounded by the cap first, then filtered to those with a
+  parent), then their parents by primary key
   (`sub-cards.ts` `parentsOfChanged`; Prisma's relation filter planned it as a correlated EXISTS ordered by id, which
   can walk the table, so it is raw SQL).
 - Writes: the access read (with the demo check beside it) and one transaction. A new sub-card is BEGIN, the board lock,
