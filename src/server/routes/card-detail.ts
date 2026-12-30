@@ -525,7 +525,11 @@ const linkBody = body(v => {
   return {ok: true, value: {url: url.toString().slice(0, 500), name: name || url.hostname.slice(0, 200)}};
 });
 
-const uploadBody = body(v => {
+/**
+ * An attachment file as the server takes it (name, type, size), for an upload by hand and for an import's files
+ * (routes/import-files.ts, item 20): the same rules, one place.
+ */
+export function uploadInput(v: Record<string, unknown>) {
   const name = textField(v.name, 1, 200);
   if (!name.ok) return errAt('name', name.error);
   const type = typeof v.contentType === 'string' ? v.contentType.toLowerCase().slice(0, 127) : '';
@@ -534,8 +538,9 @@ const uploadBody = body(v => {
   }
   const size = intField(v.size, 1, FILE_CEILING_BYTES);
   if (!size.ok) return errAt('file', {code: 'E_FILE_TOO_LARGE', message: `Pick a file from 1 byte up to ${FILE_CEILING_LABEL}.`});
-  return {ok: true, value: {name: name.value.replace(/[\\/"\u0000-\u001f\u007f]/g, '_'), contentType: type, size: size.value}};
-});
+  return {ok: true as const, value: {name: name.value.replace(/[\\/"\u0000-\u001f\u007f]/g, '_'), contentType: type, size: size.value}};
+}
+const uploadBody = body(uploadInput);
 
 const renameBody = body(v => {
   const t = textField(v.name, 1, 200);

@@ -43,6 +43,8 @@ import {savedFilterRoutes} from './routes/saved-filters';
 import {importExportRoutes} from './routes/import-export';
 import {cardImportRoutes} from './routes/card-import';
 import {workspaceExportRoutes} from './routes/workspace-export';
+import {exportFileRoutes} from './routes/export-files';
+import {importFileRoutes} from './routes/import-files';
 import {searchRoutes} from './routes/search';
 import {mobileRoutes} from './mobile';
 import {siteRoutes} from './routes/site';
@@ -298,6 +300,8 @@ export const app = new Hono()
   .route('/', importExportRoutes)
   .route('/', cardImportRoutes)
   .route('/', workspaceExportRoutes)
+  .route('/', exportFileRoutes)
+  .route('/', importFileRoutes)
   .route('/', accountPreflightRoutes)
   .route('/', accountExportRoutes)
   .route('/', boardShareRoutes)
