@@ -27,6 +27,11 @@ export function tokenClientLimited(db: PrismaClient, userId: number, kind: 'read
 /** The store's read-only demo admin (ROADMAP D11): every token-client write refuses it, as the website's do. */
 export {isDemoViewer, refuseDemo};
 
+/** The website's input rules, so a token client's fields are checked exactly as the website's (validation.ts). */
+export {idOf, invalid, queryText, textField, type FieldError} from '../validation';
+export {parseSubCardBody} from '../sub-cards';
+export {LINK_KINDS, type LinkKind} from '../card-links';
+
 export type Named = {id: number; name: string};
 export type NameRef = string | number;
 /** The refusal for a name that matches nothing or more than one thing, with the choices to pick from (names only). */

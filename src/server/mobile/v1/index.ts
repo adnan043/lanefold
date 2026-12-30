@@ -1,11 +1,15 @@
 import {mobileVersion} from '../../../platform/mobile-api';
 import {requireAuth, withViewer} from '../../../platform/guards';
+import {boards} from './boards';
+import {cards} from './cards';
 
 /**
  * Version 1 of the phone app's API: `/site-api/mobile/v1/*`. Contract: `docs/api-contract-mobile-v1.md`.
  *
  *   GET /status   the app can reach this backend; echoes what it said about itself
  *   GET /me       the signed-in person (`Authorization: Bearer`, the platform's sign-in)
+ *   ./boards.ts   workspaces, boards, lists, search (reads)             roadmap item 21: the MCP server's API
+ *   ./cards.ts    a card: read it, make, change, move, archive it, comments, checklists, files, sub-cards, links
  *
  * Add a feature as `./<name>.ts` (a `new Hono<MobileEnv>()`) and one `.route('/<name>', …)` line below.
  * Reuse the website's code by importing it (a service in `src/server/services/`, a helper in `src/lib/`);
@@ -19,4 +23,6 @@ export const v1 = mobileVersion('v1')
   .get('/me', withViewer, requireAuth, c => {
     const {id, name, email, emailVerified} = c.var.viewer;
     return c.json({user: {id, name, email, emailVerified}});
-  });
+  })
+  .route('/', boards)
+  .route('/', cards);
