@@ -77,8 +77,8 @@ export is a Team feature (ROADMAP D6).
 - **The file**: one JSON file, `lanefold.workspace.v1`, uploaded to platform storage as a **private** file. No ZIP of
   per-board CSVs (the platform has no server-side zip helper; each board's CSV is still on its Export menu).
 - **Bounded**: the job pages boards and cards with a keyset cursor (250 cards per round trip, children side by side), encodes
-  as it goes, and stops at **50 MB** or **45 seconds** of work, whichever first: the file then ends cleanly with
-  `"truncated": true` and the counts, and Settings says so. Cards per board are capped at 20,000.
+  as it goes, and stops at **30 MB**, **50,000 cards** or **40 seconds** of work, whichever first: the file then ends cleanly with
+  `"truncated": true` and the counts, and Settings says so.
 - **The link**: the requester gets an email (platform `sendEmail()`, transactional, to **their own** sign-in address,
   key `workspace-export-<id>`) that points to Settings › Import and export; the **Download** button there redirects to a
   5-minute signed link. The download is for the requester only, for **7 days**. Then the hourly `old-data-cleanup` job

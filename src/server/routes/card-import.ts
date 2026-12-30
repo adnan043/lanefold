@@ -279,14 +279,14 @@ export const cardImportRoutes = new Hono()
     const userId = c.var.viewer.id!;
     const workspaceId = idOf(c.req.param('id'));
     if (!workspaceId) return notFound(c);
-    const [member, demo] = await Promise.all([membership(db, workspaceId, userId), isDemoViewer(c)]);
+    const body = c.req.valid('json') as StartBody;
+    // Side by side: the membership, the demo role, and this person's own record of this key (the actor is in its where).
+    const [member, demo, earlier] = await Promise.all([membership(db, workspaceId, userId), isDemoViewer(c), startRecord(db, userId, body.importId)]);
     if (!member) return notFound(c);
     if (rankOf(member.role) < 2) return forbidden(c);
     if (demo) return refuseDemo(c);
-    const body = c.req.valid('json') as StartBody;
 
     // A retry of a start that already worked answers the same board, without the checks that would now fail (rate, plan).
-    const earlier = await startRecord(db, userId, body.importId);
     if (earlier) {
       const resumed = readMeta(earlier.meta);
       if (!resumed || resumed.workspaceId !== workspaceId || resumed.source !== body.source) return c.json(problem('import_id_used', 'That import key belongs to another import.'), 409);
@@ -295,13 +295,9 @@ export const cardImportRoutes = new Hono()
       return c.json({board: {id: resumed.boardId}, lanes: resumed.lanes, labels: resumed.labels, resumed: true});
     }
 
-    let access: BoardAccess | null = null;
-    if (body.boardId) {
-      const t = await targetBoard(db, userId, workspaceId, body.boardId);
-      if ('status' in t) return c.json(t.body, t.status);
-      access = t.access;
-    }
-    const ent = await getEntitlements(db, workspaceId);
+    const [target, ent] = await Promise.all([body.boardId ? targetBoard(db, userId, workspaceId, body.boardId) : null, getEntitlements(db, workspaceId)]);
+    if (target && 'status' in target) return c.json(target.body, target.status);
+    const access: BoardAccess | null = target ? target.access : null;
     if (ent?.readOnly) return readOnly(c);
     const limited = access ? await softLimited(userId, 'import-start', STARTS_PER_HOUR, 3600) : (await recentBoards(db, workspaceId, userId)) >= BOARDS_PER_HOUR;
     if (limited) {
