@@ -60,7 +60,7 @@ describe('computeEntitlements', () => {
     expect(e.limits).toEqual({maxMembers: 10, maxBoards: 10, maxFileBytes: 10_000_000, flowRunsPerMonth: 250});
     expect(e.unlimited).toEqual({members: false, boards: false, flowRuns: false});
     expect([e.overLimit, e.inGrace, e.readOnly, e.upgradeUi]).toEqual([false, false, false, true]);
-    expect(e.features).toEqual({auditLog: false, flows: true, flowMetrics: false, webhooks: false});
+    expect(e.features).toEqual({auditLog: false, flows: true, flowMetrics: false, webhooks: false, workspaceExport: false});
   });
   it('over the member limit: grace until the date, read-only after (there is no storage limit)', () => {
     const members = computeEntitlements({limits: FREE, workspace: ws({memberCount: 11}), mode: 'PAID', now: NOW});
@@ -80,7 +80,7 @@ describe('computeEntitlements', () => {
     expect(e.limits).toEqual({...SAFETY_CAPS});
     expect(e.unlimited).toEqual({members: true, boards: true, flowRuns: true});
     expect([e.overLimit, e.readOnly, e.upgradeUi]).toEqual([false, false, false]);
-    expect(e.features).toEqual({auditLog: true, flows: true, flowMetrics: true, webhooks: true});
+    expect(e.features).toEqual({auditLog: true, flows: true, flowMetrics: true, webhooks: true, workspaceExport: true});
   });
   it('a missing plan row falls back to the strictest plan', () => {
     const e = computeEntitlements({limits: null, workspace: ws({plan: 'gone', memberCount: 11}), mode: 'PAID', now: NOW});
@@ -91,8 +91,10 @@ describe('computeEntitlements', () => {
   });
   it('flows and audit log follow the plan', () => {
     const e = computeEntitlements({limits: {...FREE, flowRunsPerMonth: 5, auditLog: true}, workspace: ws(), mode: 'PAID'});
-    expect(e.features).toEqual({auditLog: true, flows: true, flowMetrics: false, webhooks: false});
+    expect(e.features).toEqual({auditLog: true, flows: true, flowMetrics: false, webhooks: false, workspaceExport: false});
     expect(computeEntitlements({limits: {...FREE, webhooks: true}, workspace: ws(), mode: 'PAID'}).features.webhooks).toBe(true);
+    // Roadmap item 18 (D6): the workspace export follows the Team tier of the plan row.
+    expect(computeEntitlements({limits: {...FREE, workspaceExport: true}, workspace: ws(), mode: 'PAID'}).features.workspaceExport).toBe(true);
     const off = computeEntitlements({limits: {...FREE, flowRunsPerMonth: 0}, workspace: ws(), mode: 'PAID'});
     expect(off.features.flows).toBe(false);
   });

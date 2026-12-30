@@ -14,6 +14,7 @@ import {runAccessApprovedEmail} from './jobs/access-request-email';
 import {runBillingAlertEmail} from './jobs/billing-alert-email';
 import {runRecurringCards} from './jobs/recurring-cards';
 import {runWebhookDeliveries} from './webhooks/deliver';
+import {runWorkspaceExport} from './workspace-export';
 
 /**
  * This site's BACKGROUND JOBS: one handler per list (docs/agent/background-jobs.md).
@@ -101,6 +102,12 @@ export const background = defineBackground({
     const db = getDb();
     if (!db) throw new Error('The Site Database is off; trying again later.');
     await runWebhookDeliveries(db, config.siteUrl);
+  },
+  // Roadmap item 18: one workspace export (workspace-export.ts), sent by POST /workspaces/:id/export; not scheduled.
+  'workspace-export': async (data, job) => {
+    const db = getDb();
+    if (!db) throw new Error('The Site Database is off; trying again later.');
+    await runWorkspaceExport(db, data, job);
   },
   'old-data-cleanup': scheduledJobs['old-data-cleanup'],
   'file-cleanup': scheduledJobs['file-cleanup'],
