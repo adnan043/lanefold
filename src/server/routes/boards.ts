@@ -1101,8 +1101,9 @@ export const boardRoutes = new Hono()
     ]);
     const seen = new Set(changed.map(card => card.id));
     const cards = [...changed, ...parents.filter(card => !seen.has(card.id))];
-    // Too many changes for a delta: the client reloads the board instead.
-    const truncated = lanes.length > CHANGES_CAP || cards.length > CHANGES_CAP || exits.length > CHANGES_CAP;
+    // Too many changes for a delta: the client reloads the board instead. Only the changed cards count toward the cap
+    // (the parents ride along, bounded by the same cap in their own read).
+    const truncated = lanes.length > CHANGES_CAP || changed.length > CHANGES_CAP || exits.length > CHANGES_CAP;
     // A card that left and came back within the range is in `cards` (it is here now): never also removed.
     const here = new Set(cards.map(card => card.id));
     const removed = [...new Set(exits.map(e => e.cardId))].filter(id => !here.has(id));

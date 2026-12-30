@@ -4,7 +4,6 @@ import {generateKeyBetween} from 'fractional-indexing';
 import type {PrismaClient} from '../../generated/prisma/client';
 import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
 import {afterResponse} from '../after-response';
-import {reserveCardNumbers} from '../card-number';
 import {notifyWatchers} from '../card-watch';
 import {isForeignKeyViolation} from '../db-errors';
 import {isDemoViewer, refuseDemo} from '../demo-guard';
@@ -14,7 +13,7 @@ import {linkRefusal, linkState, parseSubCardBody, REFUSALS, SUB_CARDS_PER_PARENT
 import {idOf} from '../validation';
 import {webhooksAfterResponse} from '../webhooks/deliver';
 import {notFound} from '../workspaces';
-import {bumpRev, cardFinder, writeTx, type Tx} from './boards';
+import {bumpRev, writeTx, type Tx} from './boards';
 import {body, cardCtx, noStore, refused, send, type Ctx} from './card-detail';
 
 /**
@@ -50,6 +49,7 @@ const refusal = (why: LinkRefusal) => {
 };
 const gone = () => new Refuse(404, 'not_found', 'No such card.');
 const laneFull = () => new Refuse(409, 'lane_card_limit', `A list holds up to ${MAX_CARDS_PER_LANE} cards.`);
+const laneArchived = () => new Refuse(409, 'lane_archived', "This card's list is archived. Restore the list first.");
 
 /** Runs a write; a Refuse becomes its answer, a row that vanished (a foreign key) a 404. */
 async function attempt<T>(db: PrismaClient, fn: (tx: Tx) => Promise<T>): Promise<T | Refuse> {
@@ -70,14 +70,14 @@ const answer = (c: {json: (b: unknown, s: 404 | 409 | 422) => Response}, r: Refu
 const subCardBody = body(parseSubCardBody);
 
 /** A sub-card as the panel lists it (its number only while the board shows numbers). */
-const shown = (ctx: Ctx, r: Omit<SubCardOut, 'archived'>): SubCardOut => ({...r, number: ctx.access.cardNumbers ? r.number : null, archived: false});
+const shown = (ctx: Ctx, r: Omit<SubCardOut, 'archived'> & {archived?: boolean}): SubCardOut => ({...r, number: ctx.access.cardNumbers ? r.number : null, archived: r.archived === true});
 
 /**
  * Make a new card at the bottom of the parent's list, as its sub-card, inside the caller's transaction (after its
  * `bumpRev`). The parent's state is read under that lock: still open on this board, room for one more, one level. Then
- * ONE statement takes room in the list (a conditional update: the list composer's rule), reserves the card number on
- * the board row we already hold and reads the list's last key (every add to the list needs this lock, so none can slip
- * in); then the card. The caller finishes with `linkWritten` (activity, the parent's stamp, the maker following it).
+ * ONE statement takes room in the list (a conditional update: the list composer's rule; never an archived list),
+ * reserves the card number on the board row we already hold and reads the list's last key (every add to the list needs
+ * this lock, so none can slip in); then the card. A refusal rolls everything back (a converted item stays). The caller finishes with `linkWritten` (activity, the parent's stamp, the maker following it).
  */
 async function makeSubCard(tx: Tx, ctx: Ctx, userId: number, rev: bigint, title: string, completed: boolean) {
   const {workspaceId, boardId, cardId: parentId} = ctx;
@@ -86,22 +86,23 @@ async function makeSubCard(tx: Tx, ctx: Ctx, userId: number, rev: bigint, title:
   const why = linkRefusal({parentId, ...state});
   if (why) throw refusal(why);
   const laneId = state.parentLaneId;
-  const [room] = await tx.$queryRaw<{lane_name: string; number: number; last: string | null}[]>`
+  const [room] = await tx.$queryRaw<{lane_name: string | null; number: number | null; last: string | null; lane_archived: boolean}[]>`
     WITH l AS (
       UPDATE lanes SET card_count = card_count + 1, updated_rev = ${rev}::bigint
       WHERE id = ${laneId}::int AND board_id = ${boardId}::int AND workspace_id = ${workspaceId}::int
-        AND card_count + 1 <= ${MAX_CARDS_PER_LANE}::int
+        AND archived_at IS NULL AND card_count + 1 <= ${MAX_CARDS_PER_LANE}::int
       RETURNING name
     ), b AS (
       UPDATE boards SET next_card_number = next_card_number + 1
       WHERE id = ${boardId}::int AND workspace_id = ${workspaceId}::int AND EXISTS (SELECT 1 FROM l)
       RETURNING next_card_number - 1 AS number
     )
-    SELECT l.name AS lane_name, b.number,
+    SELECT (SELECT name FROM l) AS lane_name, (SELECT number FROM b) AS number,
            (SELECT position FROM cards WHERE workspace_id = ${workspaceId}::int AND lane_id = ${laneId}::int AND archived_at IS NULL
-            ORDER BY position COLLATE "C" DESC, id DESC LIMIT 1) AS last
-    FROM l, b`;
-  if (!room) throw laneFull();
+            ORDER BY position COLLATE "C" DESC, id DESC LIMIT 1) AS last,
+           EXISTS (SELECT 1 FROM lanes WHERE id = ${laneId}::int AND archived_at IS NOT NULL) AS lane_archived`;
+  if (!room || room.lane_archived) throw laneArchived();
+  if (room.lane_name === null || room.number === null) throw laneFull();
   const made = await tx.card.create({
     data: {
       number: room.number,
@@ -117,7 +118,7 @@ async function makeSubCard(tx: Tx, ctx: Ctx, userId: number, rev: bigint, title:
     },
     select: {id: true, number: true, title: true, laneId: true},
   });
-  return {...made, laneName: room.lane_name};
+  return {...made, laneName: room.lane_name ?? ''};
 }
 
 type ActivityIn = {cardId: number; kind: string; meta: object};
@@ -201,20 +202,21 @@ export const subCardRoutes = new Hono()
       if (state.parentLaneId === null) throw gone();
       const why = linkRefusal({parentId, ...state});
       if (why) throw refusal(why);
-      // ONE statement: the link, only for an open card of this board with no parent (what was just checked, under the lock).
-      const [linked] = await tx.$queryRaw<{id: number; number: number | null; title: string; lane_id: number; lane_name: string; completed: boolean}[]>`
+      // ONE statement: the link, only for a card of this board with no parent (what was just checked, under the lock).
+      // An archived card may be linked: that is how Undo puts back a removed archived sub-card (not counted while archived).
+      const [linked] = await tx.$queryRaw<{id: number; number: number | null; title: string; lane_id: number; lane_name: string; completed: boolean; archived: boolean}[]>`
         UPDATE cards c SET parent_card_id = ${parentId}::int, updated_rev = ${rev}::bigint
         FROM lanes l
         WHERE c.id = ${childId}::int AND c.board_id = ${boardId}::int AND c.workspace_id = ${workspaceId}::int
-          AND c.archived_at IS NULL AND c.parent_card_id IS NULL AND l.id = c.lane_id
-        RETURNING c.id, c.number, c.title, c.lane_id, l.name AS lane_name, (c.completed_at IS NOT NULL) AS completed`;
+          AND c.parent_card_id IS NULL AND l.id = c.lane_id
+        RETURNING c.id, c.number, c.title, c.lane_id, l.name AS lane_name, (c.completed_at IS NOT NULL) AS completed, (c.archived_at IS NOT NULL) AS archived`;
       if (!linked) throw refusal('not_on_board');
       await linkWritten(tx, ctx, userId, rev, childId, true);
       return {linked, rev};
     });
     if (out instanceof Refuse) return answer(c, out);
     const {linked} = out;
-    const subCard = shown(ctx, {id: linked.id, number: linked.number, title: linked.title, laneId: linked.lane_id, laneName: linked.lane_name, completed: linked.completed});
+    const subCard = shown(ctx, {id: linked.id, number: linked.number, title: linked.title, laneId: linked.lane_id, laneName: linked.lane_name, completed: linked.completed, archived: linked.archived});
     return c.json({subCard, rev: String(out.rev)}, 201);
   })
 
@@ -246,12 +248,13 @@ export const subCardRoutes = new Hono()
     const db = c.var.db;
     const userId = c.var.viewer.id!;
     const itemId = idOf(c.req.param('id'));
+    // The demo admin first, before anything is read: its answer never depends on whether the item exists.
+    if (await isDemoViewer(c)) return refuseDemo(c);
     if (!itemId) return notFound(c, 'item');
     // The item names its card; access is the card's (the same 404 for an item of a board the person can't see).
     const item = await db.checklistItem.findFirst({where: {id: itemId}, select: {id: true, workspaceId: true, checklist: {select: {id: true, cardId: true, workspaceId: true}}}});
     if (!item || item.checklist.workspaceId !== item.workspaceId) return notFound(c, 'item');
-    const [demo, ctx] = await Promise.all([isDemoViewer(c), cardCtx(db, userId, item.checklist.cardId, 'write')]);
-    if (demo) return refuseDemo(c);
+    const ctx = await cardCtx(db, userId, item.checklist.cardId, 'write');
     // A card the person can't reach answers exactly like a missing item (never "No such card": no oracle on item ids).
     if (refused(ctx)) return ctx.status === 404 ? notFound(c, 'item') : send(c, ctx);
     if (ctx.workspaceId !== item.workspaceId) return notFound(c, 'item');

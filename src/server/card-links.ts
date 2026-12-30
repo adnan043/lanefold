@@ -254,6 +254,8 @@ export function mirrorsOut(rows: MirrorRow[], faces: Map<number, FaceExtras>): M
           labels: [...extras.labels],
           members: [...extras.members],
           votedByMe: false,
+          // Its parent (sub-cards.md) is a card of the source's board: no "Sub-card" mark on the mirror (its progress shows).
+          parentId: null,
         },
       },
     };

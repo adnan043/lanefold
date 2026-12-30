@@ -42,7 +42,8 @@ export type LinkRefusal = 'self' | 'not_on_board' | 'is_sub_card' | 'has_sub_car
 /**
  * May this card (`child`, null for a card about to be made) become a sub-card of `parentId`? Read UNDER the board lock
  * (routes/sub-cards.ts), so the answer still holds at the insert. `onBoard`: an open card of the parent's board and
- * workspace (false for a missing card, another board or another workspace alike: one answer, no oracle).
+ * workspace (false for a missing card, another board or another workspace alike: one answer, no oracle). An archived
+ * card of the board is allowed (Undo of removing an archived sub-card puts it back); `archived` is informational.
  */
 export function linkRefusal(s: {
   parentId: number;
@@ -52,7 +53,8 @@ export function linkRefusal(s: {
 }): LinkRefusal | null {
   const c = s.child;
   if (c && c.id === s.parentId) return 'self';
-  if (c && (!c.onBoard || c.archived)) return 'not_on_board';
+  // An archived card of the board may be linked (Undo of removing an archived sub-card); it is not counted while archived.
+  if (c && !c.onBoard) return 'not_on_board';
   if (s.parentParentId !== null) return 'is_sub_card';
   if (c && c.parentId !== null) return 'has_parent';
   if (c && c.subCount > 0) return 'has_sub_cards';
@@ -63,7 +65,7 @@ export function linkRefusal(s: {
 /** The answer for each refusal: status, error code, words (and the field for a 422). */
 export const REFUSALS: Record<LinkRefusal, {status: 409 | 422; code: string; words: string; field?: string}> = {
   self: {status: 422, code: 'invalid', words: 'A card cannot be its own sub-card.', field: 'cardId'},
-  not_on_board: {status: 422, code: 'not_on_board', words: 'Choose an open card of this board.', field: 'cardId'},
+  not_on_board: {status: 422, code: 'not_on_board', words: 'Choose a card of this board.', field: 'cardId'},
   is_sub_card: {status: 409, code: 'is_sub_card', words: 'A sub-card cannot have sub-cards of its own.'},
   has_parent: {status: 409, code: 'has_parent', words: 'That card is already a sub-card. Remove it from its parent first.'},
   has_sub_cards: {status: 409, code: 'has_sub_cards', words: 'A card with sub-cards cannot become a sub-card.'},
@@ -138,7 +140,8 @@ export async function subCardsOf(db: PrismaClient, workspaceId: number, boardId:
        WHERE s.parent_card_id = ${cardId}::int AND s.board_id = ${boardId}::int AND s.workspace_id = ${workspaceId}::int
        ORDER BY l.position COLLATE "C", l.id, s.position COLLATE "C", s.id
        LIMIT ${SUB_CARDS_PER_PARENT})
-    ) t`;
+    ) t
+    ORDER BY t.kind = 'sub', t.lp COLLATE "C", t.lane_id, t.cp COLLATE "C", t.id`;
   const parentRow = rows.find(r => r.kind === 'parent');
   return {
     parent: parentRow ? {id: parentRow.id, number: parentRow.number, title: parentRow.title, completed: parentRow.completed, archived: parentRow.archived} : null,
@@ -172,8 +175,9 @@ export function subCardFaceRows(db: PrismaClient, workspaceId: number, list: Pri
 /**
  * The changes delta's part (boards.ts `GET /boards/:id/changes`): the parents, on board `boardId`, of the cards whose
  * `updated_rev` is in (since, upto], so a parent's progress follows a sub-card changed by ANY write path without that
- * path stamping the parent. The changed cards come off the (board_id, updated_rev) index first (bounded), then their
- * parents by primary key: never a walk of the board. Same columns and names as the delta's own card read.
+ * path stamping the parent. The changed cards come off the (board_id, updated_rev) index first, bounded to the same cap
+ * as the delta's own card read (beyond it the delta is truncated anyway), then their parents by primary key: never a
+ * walk of the board. Same columns and names as the delta's own card read.
  */
 export async function parentsOfChanged(db: PrismaClient, workspaceId: number, boardId: number, since: bigint, upto: bigint, cap: number) {
   const rows = await db.$queryRaw<
@@ -186,10 +190,13 @@ export async function parentsOfChanged(db: PrismaClient, workspaceId: number, bo
            p.lane_entered_at, p.vote_count
     FROM cards p
     WHERE p.workspace_id = ${workspaceId}::int AND p.board_id = ${boardId}::int AND p.id IN (
-      SELECT k.parent_card_id FROM cards k
-      WHERE k.workspace_id = ${workspaceId}::int AND k.board_id = ${boardId}::int AND k.updated_rev > ${since}::bigint AND k.updated_rev <= ${upto}::bigint
-        AND k.parent_card_id IS NOT NULL
-      LIMIT ${cap}::int)`;
+      SELECT k.parent_card_id FROM (
+        SELECT parent_card_id FROM cards
+        WHERE workspace_id = ${workspaceId}::int AND board_id = ${boardId}::int AND updated_rev > ${since}::bigint AND updated_rev <= ${upto}::bigint
+        ORDER BY updated_rev
+        LIMIT ${cap}::int
+      ) k
+      WHERE k.parent_card_id IS NOT NULL)`;
   return rows.map(r => ({
     id: r.id, number: r.number, laneId: r.lane_id, title: r.title, position: r.position, priority: r.priority, startDate: r.start_date, dueDate: r.due_date, dueAt: r.due_at,
     createdAt: r.created_at, completedAt: r.completed_at, checklistTotal: r.checklist_total, checklistDone: r.checklist_done, commentCount: r.comment_count,
