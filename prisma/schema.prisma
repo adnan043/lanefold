@@ -1619,6 +1619,10 @@ model Flow {
   /// Board buttons and schedules (flows-expansion.md): the running sweep's heartbeat; `resume_after` is its cursor.
   /// Null = no sweep running. A sweep silent for 10 minutes is treated as dead.
   sweepAt     DateTime? @map("sweep_at") @db.Timestamptz(3)
+  /// Schedules only: the UTC moment of the next slot (the hourly job reads `next_run_at <= now`). Null otherwise.
+  nextRunAt   DateTime? @map("next_run_at") @db.Timestamptz(3)
+  /// Whose authority the flow acts with: the person who last saved its settings (create, or a change of trigger,
+  /// conditions or actions). A move to another board is re-checked against them at run time.
   createdBy   Int?      @map("created_by")
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -1631,6 +1635,7 @@ model Flow {
   @@index([boardId, triggerKind, enabled])
   @@index([workspaceId, id])
   @@index([triggerKind, enabled, id])
+  @@index([triggerKind, nextRunAt, id])
   @@index([createdBy])
   @@map("flows")
 }
