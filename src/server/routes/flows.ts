@@ -8,6 +8,7 @@ import {BOARD_LOCK_TIMEOUT} from '../board-rev';
 import {boardReadable} from '../board-access-via';
 import {isDemoViewer} from '../demo-guard';
 import {getEntitlements} from '../entitlements';
+import {FIELD_LIMITS, FIELD_ORDER, fieldCols, fieldShape} from '../field-shapes';
 import {flowRunsUsed} from '../flows/runs';
 import {matches} from '../flows/conditions';
 import {
@@ -141,6 +142,9 @@ async function existing(db: PrismaClient, board: BoardCtx, refs: Ref[]): Promise
   };
 }
 
+/** Field types a `set_field` action can set. */
+const SETTABLE_FIELD_TYPES = ['text', 'number', 'checkbox', 'dropdown'] as const;
+
 /** Is a `set_field` value right for the field's type? (Types a flow can set: text, number, checkbox, dropdown; any can be cleared.) */
 function valueFits(type: string, value: string | number | boolean | null): boolean {
   if (value === null) return true;
@@ -269,10 +273,18 @@ export const flowRoutes = new Hono()
     const db = c.var.db;
     const ctx = await boardFor(db, c.var.viewer.id!, idOf(c.req.param('id')), false);
     if (refused(ctx)) return c.json(ctx.body, ctx.status);
-    const [rows, ent, used] = await Promise.all([
+    // The editor's pick lists come with the list (the board's labels and the fields a flow can set), in the same round trip.
+    const [rows, ent, used, labels, fields] = await Promise.all([
       db.flow.findMany({where: {boardId: ctx.boardId, workspaceId: ctx.workspaceId}, select: flowCols, orderBy: {id: 'asc'}, take: MAX_FLOWS_PER_BOARD}),
       getEntitlements(db, ctx.workspaceId),
       flowRunsUsed(db, ctx.workspaceId),
+      db.label.findMany({where: {boardId: ctx.boardId, workspaceId: ctx.workspaceId}, select: {id: true, name: true}, orderBy: [{name: 'asc'}, {id: 'asc'}], take: 50}),
+      db.customField.findMany({
+        where: {boardId: ctx.boardId, workspaceId: ctx.workspaceId, type: {in: [...SETTABLE_FIELD_TYPES]}},
+        select: fieldCols,
+        orderBy: [...FIELD_ORDER],
+        take: FIELD_LIMITS.perBoard,
+      }),
     ]);
     const configs = rows.map(r => readConfig(r.config));
     const found = await existing(db, ctx, configs.flatMap(cfg => (cfg ? refsOf(cfg) : [])));
@@ -281,6 +293,8 @@ export const flowRoutes = new Hono()
       // Flow runs this month (one flow on one card), like Trello's command runs; runsPerMonth null = unlimited.
       limit: {runsPerMonth: ent ? ent.limits.flowRunsPerMonth : 0, runsUsed: used, boardMax: MAX_FLOWS_PER_BOARD, buttonsMax: MAX_BUTTONS},
       enabled: !!ent?.features.flows,
+      labels,
+      fields: fields.map(fieldShape),
     });
   })
 
