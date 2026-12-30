@@ -25,6 +25,7 @@ import {
   parseName,
   parseTrigger,
   readConfig,
+  SETTABLE_FIELD_TYPES,
   SWEEP_KINDS,
   type Trigger,
 } from '../flows/config';
@@ -60,6 +61,13 @@ const refused = (r: object): r is Refusal => 'status' in r;
 
 type BoardCtx = {boardId: number; workspaceId: number; visibility: string};
 
+/** Why nothing may be written on this board now: archived, or its workspace is read-only (null: it may). */
+function closedFor(archived: boolean, ent: {readOnly: boolean} | null): Refusal | null {
+  if (archived) return refuse(409, 'board_archived', 'This board is archived.');
+  if (ent?.readOnly) return refuse(409, 'workspace_read_only', 'This workspace is read-only until its plan limits are fixed.');
+  return null;
+}
+
 /** The board and the right to manage its flows (`write`: also open, workspace not read-only). `need` = admin or write. */
 async function boardFor(
   db: PrismaClient, userId: number, boardId: number | undefined, write: boolean, need: 'admin' | 'write' = 'admin', what: 'board' | 'flow' = 'board',
@@ -69,9 +77,8 @@ async function boardFor(
   if (!boardId || !access || access.inbox) return refuse(404, 'not_found', what === 'flow' ? 'No such flow.' : 'No such board.');
   if (need === 'admin' ? !access.canAdmin : !access.canWrite) return refuse(403, 'forbidden', 'You do not have access to this.');
   if (write) {
-    if (access.archived) return refuse(409, 'board_archived', 'This board is archived.');
-    const ent = await getEntitlements(db, access.workspaceId);
-    if (ent?.readOnly) return refuse(409, 'workspace_read_only', 'This workspace is read-only until its plan limits are fixed.');
+    const closed = closedFor(access.archived, access.archived ? null : await getEntitlements(db, access.workspaceId));
+    if (closed) return closed;
   }
   return {boardId, workspaceId: access.workspaceId, visibility: access.visibility};
 }
@@ -149,9 +156,6 @@ async function existing(db: PrismaClient, board: BoardCtx, refs: Ref[], userId: 
     board: new Set(targets.map(r => r.boardId * 4_294_967_296 + r.id)),
   };
 }
-
-/** Field types a `set_field` action can set. */
-const SETTABLE_FIELD_TYPES = ['text', 'number', 'checkbox', 'dropdown'] as const;
 
 /** Is a `set_field` value right for the field's type? (Types a flow can set: text, number, checkbox, dropdown; any can be cleared.) */
 function valueFits(type: string, value: string | number | boolean | null): boolean {
@@ -487,8 +491,8 @@ export const flowRoutes = new Hono()
     const [access, ent, demo] = await Promise.all([boardAccess(db, found.boardId, userId), getEntitlements(db, found.workspaceId), isDemoViewer(c)]);
     if (!access || access.inbox || access.workspaceId !== found.workspaceId) return notFound(c, 'flow');
     if (!access.canWrite) return c.json(problem('forbidden', 'You do not have access to this.'), 403);
-    if (access.archived) return c.json(problem('board_archived', 'This board is archived.'), 409);
-    if (ent?.readOnly) return c.json(problem('workspace_read_only', 'This workspace is read-only until its plan limits are fixed.'), 409);
+    const closed = closedFor(access.archived, ent);
+    if (closed) return c.json(closed.body, closed.status);
     if (demo) return demoRefused(c);
     const config = readConfig(found.config);
     const kind = config?.trigger.kind;

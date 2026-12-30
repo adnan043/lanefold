@@ -22,6 +22,9 @@ const stubFetch: typeof fetch = async (input, init) => {
   return harnessFetch(input, init);
 };
 
+/** The start asks for the workspace's name, typed. */
+const NAMED = {confirmName: 'Alpha'};
+
 const EMAIL = /[^\s"@]+@[^\s"@]+\.[^\s"@]+/;
 
 /** Workspace export (roadmap item 18): access, Team plan, one at a time, 3 a day, the job's file (real Postgres). */
@@ -87,15 +90,15 @@ describe.skipIf(!DATABASE_URL)('workspace export (integration, real Postgres)', 
   it('owners and admins only: signed out 401, another workspace 404, a member or viewer 403, the demo admin 403', async () => {
     const anon = new Browser(app);
     expect((await anon.get(base())).status).toBe(401);
-    expect((await anon.post(base())).status).toBe(401);
+    expect((await anon.post(base(), NAMED)).status).toBe(401);
     expect((await bob.get(base())).status).toBe(404);
-    expect((await bob.post(base())).status).toBe(404);
+    expect((await bob.post(base(), NAMED)).status).toBe(404);
     expect((await meg.get(base())).status).toBe(403);
-    expect((await meg.post(base())).status).toBe(403);
-    expect((await vic.post(base())).status).toBe(403);
+    expect((await meg.post(base(), NAMED)).status).toBe(403);
+    expect((await vic.post(base(), NAMED)).status).toBe(403);
     const demo = await makeDemo();
     expect((await demo.get(base())).status).toBe(200);
-    expect((await demo.post(base())).status).toBe(403);
+    expect((await demo.post(base(), NAMED)).status).toBe(403);
     expect(await db.workspaceExport.count()).toBe(0);
   });
 
@@ -103,17 +106,17 @@ describe.skipIf(!DATABASE_URL)('workspace export (integration, real Postgres)', 
     await db.workspace.update({where: {id: wsA}, data: {plan: 'free'}});
     const status = await ann.get(base());
     expect(status.json).toMatchObject({available: false, max: 3, today: 0, running: false, latest: null});
-    const locked = await ann.post(base());
+    const locked = await ann.post(base(), NAMED);
     expect(locked.status).toBe(403);
     expect(locked.json.error).toBe('plan_feature');
     await db.workspace.update({where: {id: wsA}, data: {plan: 'pro'}});
-    expect((await ann.post(base())).status).toBe(403);
+    expect((await ann.post(base(), NAMED)).status).toBe(403);
     await db.appSettings.upsert({where: {id: 1}, create: {id: 1, billingMode: 'FREE_FOR_ALL'}, update: {billingMode: 'FREE_FOR_ALL'}});
     const {invalidateAppSettings} = await import('../../src/server/entitlements');
     await invalidateAppSettings();
     try {
       await db.workspace.update({where: {id: wsA}, data: {plan: 'free'}});
-      expect((await ann.post(base())).status).toBe(202);
+      expect((await ann.post(base(), NAMED)).status).toBe(202);
     } finally {
       await db.appSettings.update({where: {id: 1}, data: {billingMode: 'PAID'}});
       await invalidateAppSettings();
@@ -122,27 +125,27 @@ describe.skipIf(!DATABASE_URL)('workspace export (integration, real Postgres)', 
 
   it('one at a time, 3 a day, and 503 when storage is not set up', async () => {
     storageCode = 'E_STORAGE_OFF';
-    const off = await ann.post(base());
+    const off = await ann.post(base(), NAMED);
     expect(off.status).toBe(503);
     expect(off.json.error).toBe('export_unavailable');
     storageCode = null;
-    const first = await ann.post(base());
+    const first = await ann.post(base(), NAMED);
     expect(first.status).toBe(202);
     expect(first.json.export).toMatchObject({status: 'queued'});
-    expect((await ada.post(base())).status).toBe(409);
+    expect((await ada.post(base(), NAMED)).status).toBe(409);
     await db.workspaceExport.updateMany({where: {workspaceId: wsA}, data: {status: 'failed', error: 'x'}});
-    expect((await ada.post(base())).status).toBe(202);
+    expect((await ada.post(base(), NAMED)).status).toBe(202);
     await db.workspaceExport.updateMany({where: {workspaceId: wsA}, data: {status: 'failed', error: 'x'}});
-    expect((await ada.post(base())).status).toBe(202);
+    expect((await ada.post(base(), NAMED)).status).toBe(202);
     await db.workspaceExport.updateMany({where: {workspaceId: wsA}, data: {status: 'failed', error: 'x'}});
-    const daily = await ann.post(base());
+    const daily = await ann.post(base(), NAMED);
     expect(daily.status).toBe(429);
     expect(daily.json.error).toBe('export_daily_limit');
     // Another workspace's day is its own.
-    expect((await bob.post(base(wsB))).status).toBe(202);
+    expect((await bob.post(base(wsB), {confirmName: 'Beta'})).status).toBe(202);
     // A start long ago whose job was lost does not block forever.
     await db.workspaceExport.updateMany({where: {workspaceId: wsB}, data: {status: 'queued', createdAt: new Date(Date.now() - 3_600_000)}});
-    expect((await bob.post(base(wsB))).status).toBe(202);
+    expect((await bob.post(base(wsB), {confirmName: 'Beta'})).status).toBe(202);
   });
 
   /** A workspace with every kind of row the file covers. */
@@ -186,11 +189,12 @@ describe.skipIf(!DATABASE_URL)('workspace export (integration, real Postgres)', 
 
   it('the job writes one file of every shared board (archived too), with no email anywhere, and emails the requester', async () => {
     const s = await seed();
-    const start = await ann.post(base());
+    const start = await ann.post(base(), NAMED);
     expect(start.status).toBe(202);
     const id = start.json.export.id as number;
     let bytes = '';
     const sent: J[] = [];
+    const queued: number[] = [];
     const deps: ExportJobDeps = {
       siteUrl: 'https://site.example.test',
       upload: async (_url, name, parts, size, keep) => {
@@ -204,6 +208,7 @@ describe.skipIf(!DATABASE_URL)('workspace export (integration, real Postgres)', 
         sent.push(input);
         return {ok: true, test: true, messages: []};
       }) as never,
+      queueEmail: async (_url, e) => void queued.push(e),
     };
     await runWorkspaceExport(db, {e: id}, {attempt: 1, maxAttempts: 3}, deps);
     const file = JSON.parse(bytes) as J;
@@ -215,7 +220,7 @@ describe.skipIf(!DATABASE_URL)('workspace export (integration, real Postgres)', 
     const cards = Object.fromEntries((file.cards as J[]).map(c => [c.id, c]));
     expect(Object.keys(cards).map(Number).sort((a, b) => a - b)).toEqual([s.parent, s.child, s.archived].sort((a, b) => a - b));
     expect(cards[s.parent]).toMatchObject({
-      board: s.board, list: s.lane, title: 'Parent', priority: 'high', votes: 2, parent: null, labels: [s.label],
+      board: s.board, list: s.lane, title: 'Parent', priority: 'high', votes: 2, parent: null, labels: ['Bug'],
       links: [{kind: 'relates', card: s.archived}], mirrors: [{board: s.old, list: s.oldLane}],
       fields: [{field: s.field, value: {person: 'Ann Owner'}}],
       checklists: [{title: 'Steps', items: [{text: 'one', done: true, assignee: 'Member'}]}],
@@ -232,14 +237,21 @@ describe.skipIf(!DATABASE_URL)('workspace export (integration, real Postgres)', 
     expect(bytes).not.toContain('Theirs');
 
     const row = await db.workspaceExport.findUniqueOrThrow({where: {id}});
-    expect(row).toMatchObject({status: 'ready', fileId: 'file_bbbbbbbbbbbbbbbbbbbbbbbbbb', boards: 2, cards: 3, truncated: false, emailProblem: null});
+    expect(row).toMatchObject({status: 'ready', fileId: 'file_bbbbbbbbbbbbbbbbbbbbbbbbbb', boards: 2, cards: 3, truncated: false, emailProblem: 'pending'});
+    // The email is a job of its own; while it waits, Settings shows no problem.
+    expect([queued, sent]).toEqual([[id], []]);
+    expect((await ann.get(base())).json.latest).toMatchObject({status: 'ready', emailProblem: null});
+    const again: ExportJobDeps = {...deps, upload: async () => { throw new Error('must not run'); }};
+    await runWorkspaceExport(db, {e: id}, {attempt: 1, maxAttempts: 3}, again);
+    expect((await db.workspaceExport.findUniqueOrThrow({where: {id}})).emailProblem).toBeNull();
     expect(row.expiresAt!.getTime() - Date.now()).toBeGreaterThan(6.9 * 86_400_000);
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({to: 'ann@example.test', idempotencyKey: `workspace-export-${id}`});
     expect(String(sent[0]!.text)).toContain('/app/settings/import-export');
 
     // A second run of the same job changes nothing (at-least-once).
-    await runWorkspaceExport(db, {e: id}, {attempt: 2, maxAttempts: 3}, {...deps, upload: async () => { throw new Error('must not run'); }});
+    await runWorkspaceExport(db, {e: id}, {attempt: 2, maxAttempts: 3}, again);
+    expect(sent).toHaveLength(1);
 
     // Status and download: the requester only; another admin sees no link; another workspace 404.
     const status = await ann.get(base());
@@ -296,5 +308,43 @@ describe.skipIf(!DATABASE_URL)('workspace export (integration, real Postgres)', 
     await runWorkspaceExport(db, {e: id}, undefined, {siteUrl: 'https://site.example.test', upload: async () => ({ok: false, retry: false, code: 'storage_unavailable'})});
     expect(await db.workspaceExport.findUniqueOrThrow({where: {id}, select: {status: true, error: true}})).toEqual({status: 'failed', error: 'storage_unavailable'});
     await expect(runWorkspaceExport(db, {e: 'x'})).rejects.toThrow();
+  });
+
+  it('starting asks for a confirmed email and the workspace name, typed', async () => {
+    expect((await ann.post(base())).status).toBe(422);
+    const wrong = await ann.post(base(), {confirmName: 'alpha'});
+    expect(wrong.status).toBe(422);
+    expect(wrong.json.fields).toHaveProperty('confirmName');
+    await db.user.update({where: {id: annId}, data: {emailVerifiedAt: null}});
+    const unconfirmed = await ann.post(base(), NAMED);
+    expect([unconfirmed.status, unconfirmed.json.error]).toEqual([403, 'email_unverified']);
+    expect(await db.workspaceExport.count()).toBe(0);
+  });
+
+  it('a busy email is tried again with the same key, then given up on the row; the export stays ready', async () => {
+    const ready = async () =>
+      (await db.workspaceExport.create({data: {workspaceId: wsA, requestedBy: annId, status: 'ready', fileId: 'file_cccccccccccccccccccccccccc', emailProblem: 'pending', expiresAt: new Date(Date.now() + 86_400_000)}, select: {id: true}})).id;
+    const id = await ready();
+    const keys: string[] = [];
+    const busy: ExportJobDeps = {
+      siteUrl: 'https://site.example.test',
+      send: (async (_o: string, input: J) => {
+        keys.push(input.idempotencyKey as string);
+        return {ok: false, problem: 'try_later', code: 'X', status: 503, message: 'busy'};
+      }) as never,
+    };
+    const state = () => db.workspaceExport.findUniqueOrThrow({where: {id}, select: {status: true, emailProblem: true}});
+    await expect(runWorkspaceExport(db, {e: id}, {attempt: 1, maxAttempts: 3}, busy)).rejects.toThrow();
+    expect(await state()).toEqual({status: 'ready', emailProblem: 'pending'});
+    await runWorkspaceExport(db, {e: id}, {attempt: 3, maxAttempts: 3}, busy);
+    expect(await state()).toEqual({status: 'ready', emailProblem: 'try_later'});
+    expect(new Set(keys)).toEqual(new Set([`workspace-export-${id}`]));
+  });
+
+  it('stops at its time budget while it is still listing boards', async () => {
+    await seed();
+    let at = 0;
+    const built = await buildWorkspaceExport(db, wsA, {budgetMs: 10, now: () => (at += 6)});
+    expect(JSON.parse(Buffer.concat(built.parts.map(p => Buffer.from(p))).toString('utf8'))).toMatchObject({truncated: true, counts: {cards: 0}});
   });
 });

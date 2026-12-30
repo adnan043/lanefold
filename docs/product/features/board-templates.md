@@ -83,7 +83,9 @@ under the same advisory lock as card templates).
 - **Version 1** (lane names only: `{"lanes": ["To do", "Done"]}`, with or without `kind`/`version: 1`) still reads,
   as a version 2 payload with only those lists.
 - The payload is parsed in full on save **and** on every use (`parseBoardPayload`, `src/server/board-template.ts`);
-  a stored row that no longer parses is not listed and cannot be used (404).
+  a stored row that no longer parses cannot be used (404). The list never loads whole payloads, so it checks a row's version,
+  keys and array shapes in SQL and leaves out one that fails; damage deeper inside a card shows only when it is opened.
+- Saving and deleting a template write an audit event (`board_template.created`, `board_template.deleted`).
 
 ## Routes
 

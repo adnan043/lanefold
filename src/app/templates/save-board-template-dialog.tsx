@@ -3,7 +3,7 @@ import {useEffect, useState} from 'react';
 
 import {useI18n, useT} from '../../i18n';
 import {rules} from '../../lib/rules';
-import {Button, Checkbox, Field, Modal, Notice, Switch, useForm, useToast} from '../../portal/ui';
+import {Button, Checkbox, Field, Modal, Notice, useForm, useToast} from '../../portal/ui';
 import {ApiError, call} from '../api';
 import templatesCss from './templates.css?url';
 import {loadStyles} from '../styles';
@@ -46,7 +46,7 @@ export function SaveBoardTemplateDialog({open, boardId, workspaceId, defaultName
   const submit = form.submit(async values => {
     if (warn && !shareOk) {
       setShareError(t('btpl.privateConfirmRequired'));
-      document.querySelector<HTMLInputElement>('#btpl-share input')?.focus();
+      document.getElementById('btpl-share')?.focus();
       return;
     }
     setPending(true);
@@ -65,7 +65,7 @@ export function SaveBoardTemplateDialog({open, boardId, workspaceId, defaultName
     } catch (error) {
       if (error instanceof ApiError && error.code === 'template_private_board') {
         setServerPrivate(true);
-        setStatus(t('btpl.privateConfirmRequired'));
+        setShareError(t('btpl.privateConfirmRequired'));
       } else {
         form.noteError(error);
         form.setServerErrors(fieldErrors(error) as never);
@@ -100,28 +100,23 @@ export function SaveBoardTemplateDialog({open, boardId, workspaceId, defaultName
         <Field label={t('btpl.descriptionLabel')} id="btpl-save-description" error={form.error('description')} optional>
           <textarea className="input" rows={3} {...form.field('description', 'btpl-save-description')} />
         </Field>
-        <Switch label={t('btpl.includeCards')} description={t('btpl.includeCardsHint')} checked={cards} disabled={pending} onChange={setCards} />
+        <Checkbox label={t('btpl.includeCards')} description={t('btpl.includeCardsHint')} checked={cards} disabled={pending} onChange={setCards} />
         {warn && (
           <div className="ctpl-private">
             <Notice tone="warning" title={t('btpl.privateTitle')}>
               {t('btpl.privateBody')}
             </Notice>
-            <div id="btpl-share">
-              <Checkbox
-                label={t('ctpl.privateConfirm')}
-                checked={shareOk}
-                disabled={pending}
-                onChange={checked => {
-                  setShareOk(checked);
-                  if (checked) setShareError('');
-                }}
-              />
-            </div>
-            {shareError && (
-              <p id="btpl-share-error" className="field-error" role="alert">
-                {shareError}
-              </p>
-            )}
+            <Checkbox
+              id="btpl-share"
+              label={t('ctpl.privateConfirm')}
+              checked={shareOk}
+              disabled={pending}
+              error={shareError || undefined}
+              onChange={checked => {
+                setShareOk(checked);
+                if (checked) setShareError('');
+              }}
+            />
           </div>
         )}
         <p role="status" className="form-status">

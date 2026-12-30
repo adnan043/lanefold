@@ -423,21 +423,44 @@ export function Checkbox({
   checked,
   onChange,
   disabled,
+  id,
+  error,
 }: {
   label: ReactNode;
   description?: ReactNode;
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
+  /** With `error`: the input's id (focus it) and the base of the message's id. */
+  id?: string;
+  /** What is wrong, shown under the box and linked to it. */
+  error?: string;
 }) {
-  return (
+  const box = (
     <label className="checkbox" data-disabled={disabled ? '' : undefined}>
-      <input type="checkbox" checked={checked} disabled={disabled} onChange={event => onChange(event.target.checked)} />
+      <input
+        id={id}
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error && id ? `${id}-error` : undefined}
+        onChange={event => onChange(event.target.checked)}
+      />
       <span>
         <span className="checkbox-label">{label}</span>
         {description && <span className="checkbox-description">{description}</span>}
       </span>
     </label>
+  );
+  if (!error) return box;
+  return (
+    <div className="field" data-invalid="">
+      {box}
+      <p className="field-error" id={id ? `${id}-error` : undefined} role="alert">
+        {error}
+      </p>
+    </div>
   );
 }
 

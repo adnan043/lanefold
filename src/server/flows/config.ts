@@ -394,3 +394,6 @@ export function readConfig(raw: unknown): FlowConfig | null {
   if (!trigger || !actions || Object.keys(errors).length) return null;
   return {trigger, conditions, actions};
 }
+
+/** Field types a `set_field` action can set (routes/flows.ts; a template's flows too, board-template.ts). */
+export const SETTABLE_FIELD_TYPES: readonly string[] = ['text', 'number', 'checkbox', 'dropdown'];

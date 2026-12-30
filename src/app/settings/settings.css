@@ -135,6 +135,11 @@
 .lf-set-pad {
   padding: 1rem 1.25rem;
 }
+/* A status area with nothing to say yet: it stays in the page (aria-live), without a box of its own. */
+.lf-set-card > .lf-set-pad:empty {
+  padding: 0;
+  border: 0;
+}
 /* A line of small print at the foot of a box. */
 .lf-set-foot {
   display: flex;
@@ -1106,6 +1111,23 @@
 }
 .lf-io-flow p {
   margin: 0;
+}
+/* "Show more boards", under its select. */
+.lf-io-flow > .lf-form > .button {
+  justify-self: start;
+}
+.lf-io-mapping {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.lf-io-mapping legend {
+  padding: 0 0.25rem;
+  font-weight: 600;
 }
 
 /* ---- Audit log: the faded shape of the log behind the Team plan offer. ---- */

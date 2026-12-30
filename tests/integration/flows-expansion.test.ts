@@ -453,6 +453,20 @@ describe.skipIf(!DATABASE_URL)('flows expansion (integration, real Postgres)', (
     expect(await db.flow.findUniqueOrThrow({where: {id: button}, select: {resumeAfter: true, sweepAt: true}})).toEqual({resumeAfter: null, sweepAt: null});
   });
 
+  it('a sweep that ends exactly at its cap, with no card left, logs no cap', async () => {
+    const button = await made({trigger: {kind: 'board_button', laneId: lanes[0]}, actions: [{type: 'comment', body: 'Swept'}]});
+    for (let i = 0; i < 3; i++) await ann.post(`/site-api/lanes/${lanes[0]}/cards`, {titles: Array.from({length: i < 2 ? 20 : 10}, (_, j) => `x${i}-${j}`)});
+    const sweep = async (left: number) => {
+      await db.flow.update({where: {id: button}, data: {resumeAfter: 0, sweepAt: new Date()}});
+      return runSweepPage(db, {flowId: button, workspaceId: ws, after: 0, left, scanned: 0, page: 0, by: annId, token: `x${left}`});
+    };
+    const caps = () => db.flowRun.count({where: {flowId: button, reason: {in: ['cap', 'scan_cap']}}});
+    expect(await sweep(50)).toEqual({acted: 50, next: false});
+    expect(await caps()).toBe(0);
+    await sweep(49);
+    expect(await caps()).toBe(1);
+  });
+
   it('a board button counts its matching cards in one statement and logs no condition skips', async () => {
     const button = await made({trigger: {kind: 'board_button', laneId: lanes[0]}, conditions: [{type: 'priority', priority: 'high', is: true}], actions: [{type: 'comment', body: 'Hi'}]});
     const ids = ((await ann.post(`/site-api/lanes/${lanes[0]}/cards`, {titles: Array.from({length: 6}, (_, j) => `p${j}`)})).json.items as J[]).map(c => c.id as number);

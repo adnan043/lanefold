@@ -23,7 +23,7 @@ export const boardTemplatePreviewQuery = (id: number) =>
   });
 
 /** One create attempt's key: kept across its retries (a lost answer never makes a second board), new for the next attempt. */
-export const attemptKey = (): string => (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-key`).slice(0, 64);
+export const newAttemptKey = (): string => (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-key`).slice(0, 64);
 
 export type FromTemplate = {name: string; key: string; cards: boolean} & ({templateId: number} | {builtin: string; listNames?: string[]});
 

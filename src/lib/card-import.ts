@@ -17,6 +17,8 @@ export {checkLabels, checkLanes, isImportId};
 export const CARD_IMPORT_LIMITS = {
   /** Largest file the browser reads. */
   fileBytes: 10 * 1024 * 1024,
+  /** Columns read (Jira repeats Comment and Attachment, one column each). */
+  columns: 2000,
   cards: 2000,
   lanes: 50,
   labels: 50,
@@ -89,6 +91,8 @@ export type GenWarningCode =
   | 'people_email_skipped'
   | 'people_over_limit'
   | 'comments_dropped'
+  | 'comments_too_big'
+  | 'columns_over_limit'
   | 'subtask_depth'
   | 'parent_missing'
   | 'duplicate_keys'
@@ -289,11 +293,24 @@ class PlanBuilder {
   }
 }
 
-function finish(builder: PlanBuilder, cards: GenCard[], boardName: string, warn: Warnings): GenParseResult {
+/** What the file reader left out before the plan: rows and columns past its limits. */
+export type Unread = {rows: number; cols: number};
+
+/** `shortened`: the cards (by ext) whose text was already cut; a card that has to shrink to fit joins them. */
+function finish(builder: PlanBuilder, cards: GenCard[], boardName: string, warn: Warnings, shortened: Set<string>, unread?: Unread): GenParseResult {
   if (cards.length === 0) return {ok: false, error: 'empty'};
+  warn.bump('cards_over_limit', unread?.rows ?? 0);
+  warn.bump('columns_over_limit', unread?.cols ?? 0);
   // Parents before their sub-cards, so a chunk never names a parent the server has not made yet.
   const ordered = [...cards.filter(c => c.parent === null), ...cards.filter(c => c.parent !== null)];
-  const plan: GenPlan = {board: {name: cut(clean(boardName).trim(), CARD_IMPORT_LIMITS.name) || 'Imported board'}, lanes: builder.lanes, labels: builder.labels, cards: ordered.map(fitGenCard)};
+  const plan: GenPlan = {board: {name: cut(clean(boardName).trim(), CARD_IMPORT_LIMITS.name) || 'Imported board'}, lanes: builder.lanes, labels: builder.labels, cards: ordered.map(card => {
+    const {comments, desc} = card;
+    const fitted = fitGenCard({...card, comments: [...comments]});
+    warn.bump('comments_too_big', comments.length - fitted.comments.length);
+    if (fitted.desc.length < desc.length) shortened.add(card.ext);
+    return fitted;
+  })};
+  warn.bump('text_shortened', shortened.size);
   return {ok: true, plan, summary: summarizeGen(plan, builder.allPeople().length), warnings: warn.list(), people: builder.allPeople()};
 }
 
@@ -386,7 +403,7 @@ export function guessMapping(header: readonly string[]): CsvMapping {
 const splitList = (s: string): string[] => s.split(/[;,]/).map(x => x.trim()).filter(Boolean);
 
 /** `rows[0]` is the header. */
-export function planFromCsv(rows: readonly (readonly string[])[], mapping: CsvMapping, boardName: string): GenParseResult {
+export function planFromCsv(rows: readonly (readonly string[])[], mapping: CsvMapping, boardName: string, unread?: Unread): GenParseResult {
   if (mapping.title === null) return {ok: false, error: 'no_title'};
   const body = rows.slice(1);
   if (body.length === 0) return {ok: false, error: 'empty'};
@@ -397,7 +414,7 @@ export function planFromCsv(rows: readonly (readonly string[])[], mapping: CsvMa
   // An empty list cell goes to the first list the file names ("To do" when it names none).
   const firstList = body.map(r => cell(r, 'list').trim()).find(Boolean) ?? '';
   const cards: GenCard[] = [];
-  let shortened = 0;
+  const shortened = new Set<string>();
   for (let r = 0; r < body.length; r++) {
     const row = body[r]!;
     const rawTitle = clean(cell(row, 'title')).trim();
@@ -417,7 +434,7 @@ export function planFromCsv(rows: readonly (readonly string[])[], mapping: CsvMa
     const title = cut(rawTitle, CARD_IMPORT_LIMITS.title);
     const rawDesc = clean(cell(row, 'description'));
     const desc = cut(rawDesc, CARD_IMPORT_LIMITS.desc);
-    if (title.length < rawTitle.length || desc.length < rawDesc.length) shortened++;
+    if (title.length < rawTitle.length || desc.length < rawDesc.length) shortened.add(`r${r + 2}`);
     const dueRaw = cell(row, 'due').trim();
     const due = dueRaw ? parseDay(dueRaw, order) : null;
     if (dueRaw && !due) warn.bump('due_unreadable');
@@ -441,9 +458,8 @@ export function planFromCsv(rows: readonly (readonly string[])[], mapping: CsvMa
       comments: [],
     });
   }
-  warn.bump('text_shortened', shortened);
   if (cards.length === 0) return {ok: false, error: 'empty'};
-  return finish(builder, cards, boardName, warn);
+  return finish(builder, cards, boardName, warn, shortened, unread);
 }
 
 /* --------------------------------------------------------------------- Jira */
@@ -466,30 +482,31 @@ export function isJiraHeader(header: readonly string[]): boolean {
 /** Jira wiki markup to Markdown, only where simple (spec); everything else stays as it is. */
 export function jiraToMarkdown(text: string): string {
   const out: string[] = [];
-  let fenced = false;
-  for (const rawLine of text.replace(/\r\n?/g, '\n').split('\n')) {
-    let line = rawLine;
-    const fence = /^\s*\{(code|noformat)(?::[^}]*)?\}\s*(.*)$/.exec(line);
-    if (fence) {
-      const rest = fence[2] ?? '';
-      // `{code}text{code}` on one line: inline code.
-      const close = /^(.*)\{(code|noformat)\}\s*$/.exec(rest);
-      if (!fenced && close) {
-        out.push('```', close[1]!, '```');
+  /** The tag (`code` or `noformat`) of the block we are in. */
+  let fenced: string | null = null;
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i]!;
+    if (fenced) {
+      const end = line.indexOf(`{${fenced}}`);
+      if (end < 0) {
+        out.push(line);
         continue;
       }
+      if (line.slice(0, end).trim()) out.push(line.slice(0, end));
       out.push('```');
-      fenced = !fenced;
-      if (rest && fenced) out.push(rest);
-      continue;
+      const tail = line.slice(end + fenced.length + 2).trim();
+      fenced = null;
+      if (!tail) continue;
+      // What follows the block on its line is ordinary text again (it may open another block).
+      line = tail;
     }
-    if (fenced) {
-      const end = /^(.*)\{(code|noformat)\}\s*$/.exec(line);
-      if (end) {
-        if (end[1]) out.push(end[1]);
-        out.push('```');
-        fenced = false;
-      } else out.push(line);
+    const open = /^\s*\{(code|noformat)(?::[^}]*)?\}\s*(.*)$/.exec(line);
+    if (open) {
+      out.push('```');
+      fenced = open[1]!;
+      // The rest of the line is read inside the block: it may close it there.
+      if (open[2]) lines[i--] = open[2];
       continue;
     }
     line = line.replace(/\{color(?::[^}]*)?\}/g, '');
@@ -517,8 +534,12 @@ export function jiraAuthor(raw: string): string {
   return cut(v, CARD_IMPORT_LIMITS.author);
 }
 
+/** A comment's text at its limit; `cut` when it was longer (the card is then counted as shortened). */
+const shortText = (text: string): {text: string; cut?: true} =>
+  text.length > CARD_IMPORT_LIMITS.commentText ? {text: cut(text, CARD_IMPORT_LIMITS.commentText), cut: true} : {text};
+
 /** `date;author;text` (Jira's comment cells). The text may hold more semicolons. */
-export function parseJiraComment(cellText: string): ImpComment | null {
+export function parseJiraComment(cellText: string): (ImpComment & {cut?: true}) | null {
   const v = clean(cellText).trim();
   if (!v) return null;
   const parts = v.split(';');
@@ -526,15 +547,15 @@ export function parseJiraComment(cellText: string): ImpComment | null {
     const at = parseDay(parts[0]!, 'dmy');
     const text = parts.slice(2).join(';').trim();
     if (!text) return null;
-    return {by: jiraAuthor(parts[1]!), at: at ? `${at}T00:00:00.000Z` : '', text: cut(text, CARD_IMPORT_LIMITS.commentText)};
+    return {by: jiraAuthor(parts[1]!), at: at ? `${at}T00:00:00.000Z` : '', ...shortText(text)};
   }
-  return {by: 'a Jira user', at: '', text: cut(v, CARD_IMPORT_LIMITS.commentText)};
+  return {by: 'a Jira user', at: '', ...shortText(v)};
 }
 
 const DONE_STATUSES = new Set(['done', 'closed', 'resolved', 'complete', 'completed']);
 
 /** `rows[0]` is Jira's header. */
-export function planFromJira(rows: readonly (readonly string[])[], boardName: string): GenParseResult {
+export function planFromJira(rows: readonly (readonly string[])[], boardName: string, unread?: Unread): GenParseResult {
   const header = rows[0] ?? [];
   if (!isJiraHeader(header)) return {ok: false, error: 'not_jira'};
   const cols = columns(header);
@@ -551,7 +572,7 @@ export function planFromJira(rows: readonly (readonly string[])[], boardName: st
   const extOfIssue = new Map<string, string>();
   const parentRef = new Map<string, string>();
   const seen = new Set<string>();
-  let shortened = 0;
+  const shortened = new Set<string>();
   let attachments = 0;
   for (let r = 0; r < body.length; r++) {
     const row = body[r]!;
@@ -590,7 +611,7 @@ export function planFromJira(rows: readonly (readonly string[])[], boardName: st
     const rawDesc = jiraToMarkdown(clean(first(row, 'description')));
     const room = CARD_IMPORT_LIMITS.desc - (footer ? footer.length + 6 : 0);
     const mainDesc = cut(rawDesc, Math.max(0, room));
-    if (title.length < rawTitle.length || mainDesc.length < rawDesc.length) shortened++;
+    if (title.length < rawTitle.length || mainDesc.length < rawDesc.length) shortened.add(ext);
     const desc = footer ? (mainDesc ? `${mainDesc}\n\n---\n${footer}` : footer) : mainDesc;
 
     const dueRaw = first(row, 'due date', 'due').trim();
@@ -606,13 +627,14 @@ export function planFromJira(rows: readonly (readonly string[])[], boardName: st
     const status = first(row, 'status').trim().toLowerCase();
     const done = (resolution !== '' && resolution !== 'unresolved') || category === 'done' || DONE_STATUSES.has(status);
     const labels = [...new Set(all(row, 'labels').flatMap(v => v.split(/\s+/)).map(n => builder.labelFor(n)).filter((x): x is string => x !== null))];
-    const commentCells = all(row, 'comment').map(parseJiraComment).filter((c): c is ImpComment => c !== null);
+    const commentCells = all(row, 'comment').map(parseJiraComment).filter(c => c !== null);
     warn.bump('comments_dropped', Math.max(0, commentCells.length - CARD_IMPORT_LIMITS.comments));
+    const comments = commentCells.slice(0, CARD_IMPORT_LIMITS.comments);
+    if (comments.some(c => c.cut)) shortened.add(ext);
     attachments += all(row, 'attachment').length;
     // Jira names may hold a comma ("Lopez, Ana"): one assignee per cell, never split.
-    cards.push({ext, lane, title, desc, due, done, priority, labels, people: builder.people(all(row, 'assignee')), parent: null, comments: commentCells.slice(0, CARD_IMPORT_LIMITS.comments)});
+    cards.push({ext, lane, title, desc, due, done, priority, labels, people: builder.people(all(row, 'assignee')), parent: null, comments: comments.map(({by, at, text}) => ({by, at, text}))});
   }
-  warn.bump('text_shortened', shortened);
   warn.bump('attachments_skipped', attachments);
   // Sub-tasks: one level. A parent outside the file, or a parent that itself has a parent, leaves a plain card.
   const resolve = (ref: string) => extOfIssue.get(`id:${ref}`) ?? extOfIssue.get(`key:${ref.toLowerCase()}`);
@@ -629,7 +651,7 @@ export function planFromJira(rows: readonly (readonly string[])[], boardName: st
     else card.parent = p;
   }
   if (cards.length === 0) return {ok: false, error: 'empty'};
-  return finish(builder, cards, boardName, warn);
+  return finish(builder, cards, boardName, warn, shortened, unread);
 }
 
 /* ------------------------------------------------- strict check (the server) */

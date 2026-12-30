@@ -1,18 +1,9 @@
-import {generateKeyBetween} from 'fractional-indexing';
-
 import {Prisma} from '../generated/prisma/client';
 import {dayFrom, flowFromTemplate, type BoardPayload} from './board-template';
 import {startPeriod} from './flows/schedule';
+import {keysAtEnd} from './position-keys';
 
 type Tx = Prisma.TransactionClient;
-
-/** `n` fresh position keys in order (a new list: no neighbours). */
-function keys(n: number): string[] {
-  const out: string[] = [];
-  let prev: string | null = null;
-  for (let i = 0; i < n; i++) out.push((prev = generateKeyBetween(prev, null)));
-  return out;
-}
 
 /**
  * A new board from a PARSED payload (board-template.ts `parseBoardPayload`), inside the caller's transaction: the board,
@@ -40,7 +31,7 @@ export async function createBoardFromPayload(
 
   const perList = payload.lists.map(() => 0);
   for (const c of cards) perList[c.list] = (perList[c.list] ?? 0) + 1;
-  const laneKeys = keys(payload.lists.length);
+  const laneKeys = keysAtEnd(null, payload.lists.length);
   const laneRows = payload.lists.length
     ? await tx.lane.createManyAndReturn({
         data: payload.lists.map((l, i) => ({boardId, workspaceId, name: l.name, position: laneKeys[i]!, colorHex: l.color, wipLimit: l.wipLimit, cardCount: perList[i] ?? 0, updatedRev: 1n})),
@@ -66,7 +57,7 @@ export async function createBoardFromPayload(
   const optionIds = fieldIds.map(id => optionsByField.get(id) ?? []);
 
   if (cards.length) {
-    const perListKeys = payload.lists.map((_, i) => keys(perList[i] ?? 0));
+    const perListKeys = payload.lists.map((_, i) => keysAtEnd(null, perList[i] ?? 0));
     const used = payload.lists.map(() => 0);
     const created = await tx.card.createManyAndReturn({
       data: cards.map((c, i) => ({
@@ -124,7 +115,7 @@ export async function createBoardFromPayload(
     if (picks.length) await tx.cardFieldOption.createMany({data: picks, skipDuplicates: true});
 
     const lists = cards.flatMap((c, i) => {
-      const ks = keys(c.checklists.length);
+      const ks = keysAtEnd(null, c.checklists.length);
       return c.checklists.map((l, j) => ({cardId: cardIds[i]!, position: ks[j]!, source: l}));
     });
     if (lists.length) {
@@ -132,7 +123,7 @@ export async function createBoardFromPayload(
       const byKey = new Map(rows.map(r => [`${r.cardId}:${r.position}`, r.id]));
       const items = lists.flatMap(l => {
         const checklistId = byKey.get(`${l.cardId}:${l.position}`)!;
-        const ks = keys(l.source.items.length);
+        const ks = keysAtEnd(null, l.source.items.length);
         return l.source.items.map((it, j) => ({checklistId, workspaceId, text: it.text, position: ks[j]!, doneAt: it.done ? now : null}));
       });
       if (items.length) await tx.checklistItem.createMany({data: items});

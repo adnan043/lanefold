@@ -269,12 +269,14 @@ export async function runSweepPage(db: PrismaClient, sweep: Sweep, {budgetMs = S
     return {acted: 0, next: false};
   }
   const laneId = config.trigger.laneId;
-  const cards = await db.card.findMany({
+  // One more than a page: whether any card is left after this one (a full page alone does not say so).
+  const found = await db.card.findMany({
     where: {workspaceId: flow.workspaceId, boardId: board.id, archivedAt: null, id: {gt: sweep.after}, ...(laneId ? {laneId} : {})},
     select: {id: true},
     orderBy: {id: 'asc'},
-    take: SWEEP_PAGE,
+    take: SWEEP_PAGE + 1,
   });
+  const cards = found.slice(0, SWEEP_PAGE);
   if (cards.length === 0) {
     await endSweep(db, sweep, sweep.after);
     return {acted: 0, next: false};
@@ -303,7 +305,7 @@ export async function runSweepPage(db: PrismaClient, sweep: Sweep, {budgetMs = S
     const back = await db.flow.updateMany({where: {id: flow.id, workspaceId: flow.workspaceId, resumeAfter: last}, data: {resumeAfter: upTo, sweepAt: new Date()}});
     if (!back.count) return {acted, next: false};
   }
-  const more = cut || cards.length === SWEEP_PAGE;
+  const more = cut || found.length > SWEEP_PAGE;
   if (out.spent || out.capped || left <= 0 || scanned >= SWEEP_SCAN || !more) {
     // Stopped at a limit with more cards in scope: say which in the log (the runs_spent row is written by applyFlow).
     if (!out.spent && (out.capped || (left <= 0 && more))) await writeRunLog(db, board as BoardInfo, flow.id, [{cardId: null, status: 'skipped', reason: 'cap', actionsDone: 0}]);

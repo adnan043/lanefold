@@ -1,17 +1,18 @@
 import {Hono} from 'hono';
 import {createMiddleware} from 'hono/factory';
+import {validator} from 'hono/validator';
 
 import {Prisma} from '../../generated/prisma/client';
 import {audit} from '../../platform/auth';
 import {sendJob} from '../../platform/background';
 import {config} from '../../platform/config';
 import {storageUsage} from '../../platform/files';
-import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
+import {problem, requireAuth, requireVerified, withDb, withViewer} from '../../platform/guards';
 import {isDemoViewer, refuseDemo} from '../demo-guard';
 import {getEntitlements} from '../entitlements';
 import {fileUrl} from '../files';
-import {idOf} from '../validation';
-import {EXPORT_RULES, WORKSPACE_EXPORT_LIST, type ExportPayload} from '../workspace-export';
+import {idOf, invalid, objectOf, textField} from '../validation';
+import {EMAIL_PENDING, EXPORT_RULES, STORAGE_OFF, WORKSPACE_EXPORT_LIST, type ExportPayload} from '../workspace-export';
 import {notFound, requireWorkspaceRole} from '../workspaces';
 
 /**
@@ -19,11 +20,11 @@ import {notFound, requireWorkspaceRole} from '../workspaces';
  * a workspace's owners and admins only (as Settings › Webhooks and the audit log). Mounted ONCE at `/` in `app.ts`.
  *
  *   GET  /workspaces/:id/export                        {available, upgradeAvailable, max, today, running, latest}
- *   POST /workspaces/:id/export                        queues the `workspace-export` job          202 {export}
+ *   POST /workspaces/:id/export                        {confirmName} (the workspace's name, typed) queues the `workspace-export` job          202 {export}
  *   GET  /workspaces/:id/export/:exportId/download     the requester only: 302 to a 5-minute signed link
  *
- * Guards in order: sign-in, membership (not a member, another workspace: 404), admin or owner (403), then on the start:
- * the demo admin (403, D11), the plan (403 `plan_feature`), storage (503 `export_unavailable`), one at a time (409, the
+ * Guards in order: sign-in, a confirmed email (the start), membership (not a member, another workspace: 404), admin or owner (403), then on the start:
+ * the demo admin (403, D11), the plan (403 `plan_feature`), the typed name (422), storage (503 `export_unavailable`), one at a time (409, the
  * partial unique index decides), 3 a day per workspace (429). Allowed while the workspace is read-only: getting the
  * data out is never blocked (REQ-8). The file id never leaves the server; the link is made per download.
  */
@@ -51,7 +52,7 @@ const shape = (r: LatestRow, now: number) => ({
   cards: r.cards,
   truncated: r.truncated,
   error: r.error,
-  emailProblem: r.emailProblem,
+  emailProblem: r.emailProblem === EMAIL_PENDING ? null : r.emailProblem,
   createdAt: r.createdAt.toISOString(),
   finishedAt: r.finishedAt?.toISOString() ?? null,
   expiresAt: r.expiresAt?.toISOString() ?? null,
@@ -67,11 +68,16 @@ async function storageReady(url: string): Promise<boolean> {
   if (!config.siteKey) return false;
   try {
     const usage = await storageUsage(url);
-    return usage.ok || !['E_STORAGE_NEEDS_PACK', 'E_STORAGE_OFF', 'E_STORAGE_UNAVAILABLE'].includes(usage.code);
+    return usage.ok || !STORAGE_OFF.has(usage.code);
   } catch {
     return false;
   }
 }
+
+const startBody = validator('json', (value, c) => {
+  const name = textField(objectOf(value)?.confirmName, 1, 80);
+  return name.ok ? {confirmName: name.value} : invalid(c, {confirmName: name.error});
+});
 
 export const workspaceExportRoutes = new Hono()
   .use('/workspaces/:id/export', noStore)
@@ -98,14 +104,16 @@ export const workspaceExportRoutes = new Hono()
     });
   })
 
-  .post('/workspaces/:id/export', withViewer, requireAuth, withDb, requireWorkspaceRole('admin'), async c => {
+  .post('/workspaces/:id/export', startBody, withViewer, requireAuth, requireVerified, withDb, requireWorkspaceRole('admin'), async c => {
     const {db, workspaceId, viewer} = c.var;
     if (await isDemoViewer(c)) return refuseDemo(c);
-    const ent = await getEntitlements(db, workspaceId);
-    if (!ent) return notFound(c);
+    const [ent, ws] = await Promise.all([getEntitlements(db, workspaceId), db.workspace.findUnique({where: {id: workspaceId}, select: {name: true}})]);
+    if (!ent || !ws) return notFound(c);
     if (!ent.features.workspaceExport) {
       return c.json({...problem('plan_feature', 'Workspace export is part of the Team plan. Upgrade the plan to use it.'), upgradeAvailable: ent.upgradeAvailable}, 403);
     }
+    // A whole workspace leaves in one file: a dangerous action needs the name typed (docs/agent/security.md A07).
+    if (c.req.valid('json').confirmName.trim() !== ws.name.trim()) return invalid(c, {confirmName: {code: 'invalid', message: 'Type the workspace name exactly to confirm.'}});
     if (!(await storageReady(c.req.url))) return unavailable(c);
     const now = new Date();
     const since = new Date(now.getTime() - 86_400_000);

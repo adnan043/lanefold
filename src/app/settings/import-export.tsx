@@ -331,7 +331,7 @@ export function ImportExport() {
         </SettingsSection>
       )}
       {current && canImport && <ImportCards workspaceId={current.id} />}
-      {current && (current.role === 'owner' || current.role === 'admin') && <WorkspaceExport workspaceId={current.id} />}
+      {current && (current.role === 'owner' || current.role === 'admin') && <WorkspaceExport workspaceId={current.id} workspaceName={current.name} />}
       {current && (
         <SettingsSection title={t('importExport.export.title')}>
           <SettingsRow label={t('importExport.export.rowTitle')} description={t('importExport.export.body')}>

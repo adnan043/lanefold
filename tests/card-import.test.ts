@@ -44,9 +44,11 @@ describe('parseCsv', () => {
   });
 
   it('skips blank lines and caps rows', () => {
-    const {rows, cut} = parseCsv('a\n\n1\n2\n3\n', {maxRows: 2});
+    const {rows, cutRows, cutCols} = parseCsv('a\n\n1\n2\n\n3\n', {maxRows: 2});
     expect(rows).toEqual([['a'], ['1']]);
-    expect(cut).toBe(true);
+    // Every row past the cap is counted, blank lines are not.
+    expect([cutRows, cutCols]).toEqual([2, 0]);
+    expect(parseCsv('a,b,c\n1,2,3', {maxCols: 2})).toMatchObject({rows: [['a', 'b'], ['1', '2']], cutRows: 0, cutCols: 1});
   });
 });
 
@@ -189,6 +191,29 @@ describe('Jira import plan', () => {
     expect(res.ok && res.warnings).toEqual([{code: 'duplicate_keys', count: 1}]);
   });
 
+  it('reads a wide export (hundreds of repeated Comment columns) in full', () => {
+    const gap = Array.from({length: 320}, () => '');
+    const text = [
+      ['Summary', 'Issue key', 'Issue id', 'Status', ...gap.map(() => 'Comment'), 'Parent', 'Status Category'],
+      ['A', 'P-1', '1', 'Open', ...gap, '', 'Done'],
+      ['B', 'P-2', '2', 'Open', ...gap, '1', 'Done'],
+    ].map(r => r.join(',')).join('\n');
+    const res = planFromJira(parseCsv(text).rows, 'x');
+    expect(res.ok && res.summary.subCards).toBe(1);
+    expect(res.ok && res.plan.cards.every(c => c.done)).toBe(true);
+  });
+
+  it('counts what it leaves out or shortens: comments, unread rows and columns', () => {
+    const head = ['Summary', 'Issue key', 'Description', ...Array.from({length: 20}, () => 'Comment')];
+    const res = planFromJira([head, ['A', 'P-1', 'd'.repeat(9000), ...Array.from({length: 20}, () => `01/Jan/26;Bo;${'c'.repeat(5000)}`)]], 'x', {rows: 8000, cols: 3});
+    if (!res.ok) throw new Error('not ok');
+    const kept = res.plan.cards[0]!.comments;
+    expect(kept.length).toBeLessThan(20);
+    expect(kept.every(c => c.text.length === 2000 && !('cut' in c))).toBe(true);
+    const warnings = Object.fromEntries(res.warnings.map(w => [w.code, w.count]));
+    expect(warnings).toEqual({comments_too_big: 20 - kept.length, text_shortened: 1, cards_over_limit: 8000, columns_over_limit: 3});
+  });
+
   it('converts simple wiki markup and leaves code untouched', () => {
     expect(jiraToMarkdown('h1. Title\n* one\n** two\n# first\nbq. quote\nSee [docs|https://x.test/a] and [https://y.test]')).toBe(
       '# Title\n- one\n  - two\n1. first\n> quote\nSee [docs](https://x.test/a) and https://y.test'
@@ -196,6 +221,10 @@ describe('Jira import plan', () => {
     expect(jiraToMarkdown('{code:js}\nconst *a* = 1;\n{code}\n_it_')).toBe('```\nconst *a* = 1;\n```\n*it*');
     expect(jiraToMarkdown('{noformat}raw{noformat}')).toBe('```\nraw\n```');
     expect(jiraToMarkdown('{color:red}red{color} text')).toBe('red text');
+    // Text after a one-line block, or after its closing tag, is ordinary text again.
+    expect(jiraToMarkdown('{code}x{code} tail\n*bold*')).toBe('```\nx\n```\ntail\n**bold**');
+    expect(jiraToMarkdown('{code}\nx\n{code} after\n_it_')).toBe('```\nx\n```\nafter\n*it*');
+    expect(jiraToMarkdown('{code}a{code} {noformat}b{noformat}')).toBe('```\na\n```\n```\nb\n```');
     expect(jiraToMarkdown('[evil|javascript:alert(1)]')).toBe('[evil|javascript:alert(1)]');
   });
 

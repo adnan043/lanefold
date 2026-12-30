@@ -1,7 +1,6 @@
 import {Hono, type Context} from 'hono';
 import {createMiddleware} from 'hono/factory';
 import {validator} from 'hono/validator';
-import {generateKeyBetween} from 'fractional-indexing';
 
 import {Prisma, type PrismaClient} from '../../generated/prisma/client';
 import {bumpRev} from '../board-rev';
@@ -24,7 +23,9 @@ import {softCheck, softLimited} from '../soft-limit';
 import {CSV_COLUMNS, csvRow, safeFileBase} from '../export-format';
 import {invalid, idOf, intField, objectOf, textField, type FieldError} from '../validation';
 import {boardAccess, membership, notFound, rankOf} from '../workspaces';
-import {writeTx} from './boards';
+import {createImportBoard, IMPORT_START, own, readMeta, startRecord, StartRefused, startRefusal, type StartMeta} from '../import-start';
+import {keysAtEnd} from '../position-keys';
+import {boardCapReached, BOARDS_PER_HOUR, recentBoards, writeTx} from './boards';
 
 /**
  * Phase 8: import from a Trello export, export to JSON and CSV (docs/product/SPEC.md §5b). Mounted ONCE at `/` in `app.ts`.
@@ -49,8 +50,6 @@ import {writeTx} from './boards';
  * their query (not a member: 404). Export asks `canAdmin` (board admins and workspace owners/admins); a seat below: 403.
  */
 
-export const IMPORT_START = 'board.import_started';
-export const BOARDS_PER_HOUR = 20;
 const EXPORTS_PER_HOUR = 20;
 /**
  * Largest export in ONE answer without a cursor: more cards stop the stream and say `truncated` (the browser then pages
@@ -75,27 +74,6 @@ const readOnly = (c: {json: (b: unknown, s: 409) => Response}) =>
   c.json(problem('workspace_read_only', 'This workspace is read-only until its plan limits are fixed.'), 409);
 
 type Tx = Parameters<Parameters<PrismaClient['$transaction']>[0]>[0];
-
-
-export function keysAtEnd(last: string | null, n: number): string[] {
-  const keys: string[] = [];
-  let prev = last;
-  for (let i = 0; i < n; i++) {
-    prev = generateKeyBetween(prev, null);
-    keys.push(prev);
-  }
-  return keys;
-}
-
-/** Boards this person created in this workspace in the last hour (bounded read). */
-export async function recentBoards(db: PrismaClient, workspaceId: number, userId: number): Promise<number> {
-  const rows = await db.board.findMany({
-    where: {workspaceId, createdBy: userId, createdAt: {gt: new Date(Date.now() - 3_600_000)}},
-    select: {id: true},
-    take: BOARDS_PER_HOUR,
-  });
-  return rows.length;
-}
 
 /* ------------------------------------------------------------- validators */
 
@@ -157,31 +135,6 @@ const chunkBody = validator('json', (value, c) => {
   }
   return {importId: v.importId as string, cards} satisfies ChunkBody;
 });
-
-/* ---------------------------------------------------------- import record */
-
-export type StartMeta = {source?: string; workspaceId: number; boardId: number; totalCards: number; lanes: Record<string, number>; labels: Record<string, number>};
-
-/** A map lookup that only sees the map's OWN keys: an export can name a lane `constructor` or `__proto__`. */
-export const own = (map: Record<string, number>, key: string): number | undefined => (Object.hasOwn(map, key) ? map[key] : undefined);
-
-const isIdMap = (v: unknown): v is Record<string, number> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v) && Object.values(v).every(n => Number.isSafeInteger(n));
-
-export function readMeta(meta: unknown): StartMeta | null {
-  const m = objectOf(meta);
-  if (!m || !Number.isSafeInteger(m.workspaceId) || !Number.isSafeInteger(m.boardId) || !Number.isSafeInteger(m.totalCards)) return null;
-  if (!isIdMap(m.lanes) || !isIdMap(m.labels)) return null;
-  return m as unknown as StartMeta;
-}
-
-/** The start record of ONE import of THIS user (the actor is IN the where: nobody reads another person's import). */
-export const startRecord = (db: PrismaClient | Tx, userId: number, importId: string) =>
-  db.auditEvent.findFirst({
-    where: {actorUserId: userId, action: IMPORT_START, targetType: 'import', targetId: importId},
-    orderBy: {id: 'asc'},
-    select: {meta: true},
-  });
 
 class TooManyCards extends Error {}
 class LaneFull extends Error {}
@@ -659,55 +612,30 @@ export const importExportRoutes = new Hono()
 
     const ent = await getEntitlements(db, workspaceId);
     if (ent?.readOnly) return readOnly(c);
-    if ((await recentBoards(db, workspaceId, userId)) >= BOARDS_PER_HOUR) {
-      c.header('Retry-After', '600');
-      return c.json(problem('board_rate_limited', 'You created many boards in the last hour. Try again later.'), 429);
+    try {
+      const out = await writeTx(db, async tx => {
+        // Two parallel starts with one key queue here; the second finds the first one's record.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${userId}::int, hashtext(${body.importId}))`;
+        const again = await startRecord(tx, userId, body.importId);
+        const againMeta = again ? readMeta(again.meta) : null;
+        if (againMeta) return {meta: againMeta, resumed: true};
+        // The hourly board cap, decided under the per-user lock; then the plan's open-board limit under the workspace row lock.
+        if (await boardCapReached(tx, workspaceId, userId)) throw new StartRefused('rate');
+        if (ent && (await boardLimitReached(tx, workspaceId, ent.limits.maxBoards))) throw new StartRefused('board_limit');
+        const made = await createImportBoard(tx, {workspaceId, userId, name: body.name, lanes: body.lanes, labels: body.labels});
+        const meta: StartMeta = {workspaceId, boardId: made.boardId, totalCards: body.totalCards, lanes: made.lanes, labels: made.labels};
+        await tx.auditEvent.create({
+          data: {actorUserId: userId, action: IMPORT_START, targetType: 'import', targetId: body.importId, meta: meta as unknown as Prisma.InputJsonObject},
+          select: {id: true},
+        });
+        await tx.activity.create({data: {workspaceId, boardId: made.boardId, actorId: userId, kind: 'board.created', meta: {name: body.name, imported: true}}});
+        return {meta, resumed: false};
+      });
+      return c.json({board: {id: out.meta.boardId}, lanes: out.meta.lanes, labels: out.meta.labels, resumed: out.resumed}, out.resumed ? 200 : 201);
+    } catch (error) {
+      if (error instanceof StartRefused) return startRefusal(c, error.reason, ent?.limits.maxBoards ?? 0);
+      throw error;
     }
-
-    const laneKeys = keysAtEnd(null, body.lanes.length);
-    const out = await writeTx(db, async tx => {
-      // Two parallel starts with one key queue here; the second finds the first one's record.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${userId}::int, hashtext(${body.importId}))`;
-      const again = await startRecord(tx, userId, body.importId);
-      const againMeta = again ? readMeta(again.meta) : null;
-      if (againMeta) return {meta: againMeta, resumed: true};
-      // The plan's open-board limit (Free: 10), decided under the workspace row lock.
-      if (ent && (await boardLimitReached(tx, workspaceId, ent.limits.maxBoards))) return 'board_limit' as const;
-      const board = await tx.board.create({
-        data: {workspaceId, name: body.name, visibility: 'private', bgKind: 'color', rev: 1n, createdBy: userId},
-        select: {id: true},
-      });
-      // The importer is a board admin, like the creator of any board.
-      await tx.boardMember.create({data: {boardId: board.id, workspaceId, userId, role: 'admin'}});
-      const lanes = body.lanes.length
-        ? await tx.lane.createManyAndReturn({
-            data: body.lanes.map((l, i) => ({boardId: board.id, workspaceId, name: l.name, position: laneKeys[i]!, updatedRev: 1n})),
-            select: {id: true, position: true},
-          })
-        : [];
-      const labels = body.labels.length
-        ? await tx.label.createManyAndReturn({
-            data: body.labels.map(l => ({boardId: board.id, workspaceId, name: l.name, colorHex: l.color})),
-            select: {id: true, name: true},
-          })
-        : [];
-      // Lanes are matched by their (unique) key; labels by id order, which is the order of `data` (one multi-row INSERT).
-      const laneByKey = new Map(lanes.map(l => [l.position, l.id]));
-      const laneMap: Record<string, number> = Object.create(null);
-      body.lanes.forEach((l, i) => (laneMap[l.ext] = laneByKey.get(laneKeys[i]!)!));
-      const labelIds = labels.map(l => l.id).sort((a, b) => a - b);
-      const labelMap: Record<string, number> = Object.create(null);
-      body.labels.forEach((l, i) => (labelMap[l.ext] = labelIds[i]!));
-      const meta: StartMeta = {workspaceId, boardId: board.id, totalCards: body.totalCards, lanes: laneMap, labels: labelMap};
-      await tx.auditEvent.create({
-        data: {actorUserId: userId, action: IMPORT_START, targetType: 'import', targetId: body.importId, meta: meta as unknown as Prisma.InputJsonObject},
-        select: {id: true},
-      });
-      await tx.activity.create({data: {workspaceId, boardId: board.id, actorId: userId, kind: 'board.created', meta: {name: body.name, imported: true}}});
-      return {meta, resumed: false};
-    });
-    if (out === 'board_limit') return c.json(problem('board_limit_reached', boardLimitMessage(ent?.limits.maxBoards ?? 0)), 409);
-    return c.json({board: {id: out.meta.boardId}, lanes: out.meta.lanes, labels: out.meta.labels, resumed: out.resumed}, out.resumed ? 200 : 201);
   })
 
   /* -------------------------------------------------------------- chunk */

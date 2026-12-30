@@ -190,4 +190,46 @@ describe.skipIf(!DATABASE_URL)('CSV and Jira import (integration, real Postgres)
     await db.boardMember.create({data: {boardId: board.id, workspaceId: wsA, userId: megId, role: 'viewer'}});
     expect((await meg.post(`/site-api/boards/${board.id}/import/cards`, {importId: k, cards: [card('r4')]})).status).toBe(403);
   });
+
+  it('a name two members share stays ambiguous on a new board, even when only one of them can see it', async () => {
+    const twin = await userId('twin1@example.test');
+    // An admin sees the private board without a seat; the other Sam does not.
+    await db.workspaceMember.update({where: {workspaceId_userId: {workspaceId: wsA, userId: twin}}, data: {role: 'admin'}});
+    const k = key();
+    const boardId = (await startNew(meg, k, {people: ['Sam Twin', 'Ana Lopez']})).json.board.id as number;
+    expect((await meg.post(`/site-api/boards/${boardId}/import/cards`, {importId: k, cards: [card('r1', {people: ['Sam Twin', 'Ana Lopez']})]})).status).toBe(200);
+    expect(await db.cardMember.findMany({where: {card: {boardId}}, select: {userId: true}})).toEqual([{userId: zoeId}]);
+  });
+
+  it('parallel starts cannot pass the hourly board cap together (CSV and Trello)', async () => {
+    await db.workspace.update({where: {id: wsA}, data: {plan: 'pro'}});
+    const csv = await Promise.all(Array.from({length: 12}, () => startNew(meg, key())));
+    const trello = await Promise.all(
+      Array.from({length: 12}, () => meg.post(`/site-api/workspaces/${wsA}/import/trello/start`, {importId: key(), name: 'T', lanes: [{ext: 'l1', name: 'Todo'}], labels: [], totalCards: 1}))
+    );
+    expect(csv.map(r => r.status)).toEqual(Array(12).fill(201));
+    expect(trello.map(r => r.status).sort()).toEqual([...Array(8).fill(201), ...Array(4).fill(429)]);
+    expect(await db.board.count({where: {createdBy: megId}})).toBe(20);
+  });
+
+  it('an existing board: a refused start changes nothing, the dry run says so first, new lists and labels leave activity', async () => {
+    const board = await db.board.create({data: {workspaceId: wsA, name: 'Full', visibility: 'workspace', createdBy: annId}, select: {id: true, rev: true}});
+    await db.label.createMany({data: Array.from({length: 45}, (_, i) => ({boardId: board.id, workspaceId: wsA, name: `L${i}`, colorHex: '#FF0000'}))});
+    const names = (n: number) => [...Array.from({length: n}, (_, i) => `New ${i}`), 'l1'];
+    const dry = (n: number) => meg.post(`/site-api/workspaces/${wsA}/import/cards/dry-run`, {source: 'csv', boardId: board.id, counts: {...counts, labels: n + 1}, laneCards: [{name: 'Todo', cards: 2}], labelNames: names(n), people: []});
+    const start = (n: number) => startNew(meg, key(), {boardId: board.id, labels: names(n).map((name, i) => ({ext: `b${i}`, name, color: '#8B8F97'}))});
+    const rev = async () => (await db.board.findUniqueOrThrow({where: {id: board.id}, select: {rev: true}})).rev;
+    expect((await dry(6)).json).toMatchObject({canImport: false, problems: [{code: 'too_many_labels', limit: 50, value: 51}]});
+    expect((await start(6)).status).toBe(409);
+    expect(await rev()).toBe(board.rev);
+    expect(await db.activity.count({where: {boardId: board.id}})).toBe(0);
+    expect((await dry(5)).json.canImport).toBe(true);
+    expect((await start(5)).status).toBe(201);
+    expect(await rev()).toBe(board.rev + 1n);
+    const kinds = (await db.activity.findMany({where: {boardId: board.id}, select: {kind: true}})).map(a => a.kind).sort();
+    expect(kinds).toEqual([...Array(5).fill('label.created'), 'lane.created']);
+    // Nothing new to make: the board does not change.
+    expect((await start(5)).status).toBe(201);
+    expect(await rev()).toBe(board.rev + 1n);
+  });
 });

@@ -1922,9 +1922,10 @@ model WorkspaceExport {
   truncated    Boolean   @default(false)
   /// Why it failed (a short code shown in Settings), else null.
   error        String?   @db.VarChar(32)
-  /// Why the email did not go (`not_set_up`, `no_address`…), else null. The link is in Settings either way.
+  /// `pending` until the email job ran; then why the email did not go (`not_set_up`, `no_address`…), or null. The link is in Settings either way.
   emailProblem String?   @map("email_problem") @db.VarChar(32)
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   startedAt    DateTime? @map("started_at") @db.Timestamptz(3)
   finishedAt   DateTime? @map("finished_at") @db.Timestamptz(3)
   /// The download stops and the hourly cleanup deletes the row (and so the file) after this time.

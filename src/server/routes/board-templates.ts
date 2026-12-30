@@ -2,6 +2,7 @@ import {Hono, type Context} from 'hono';
 import {validator} from 'hono/validator';
 
 import {Prisma, type PrismaClient} from '../../generated/prisma/client';
+import {audit} from '../../platform/auth';
 import {can, problem, requireAuth, withDb, withViewer} from '../../platform/guards';
 import {IdempotencyConflict, IDEMPOTENCY_KEY, idempotent} from '../../platform/idempotency';
 import {STARTERS, starterById} from '../../content/templates';
@@ -30,9 +31,15 @@ import {boardCapReached, noStore} from './boards';
  *                                                   same board); the hourly board cap and the plan's board limit
  *
  * The workspace is IN every `where` (membership first): another workspace's template or board answers 404. The stored
- * payload is parsed in full on every use; a row that no longer parses is not listed and cannot be used. Every write
+ * payload is parsed in full on every use: a row that no longer parses cannot be used (404). The list checks a row's version and
+ * outer shape in SQL and leaves out one that fails. Every write
  * refuses the read-only demo admin (ROADMAP D11).
  */
+
+/** The payload's own keys (board-template.ts `parseBoardPayload`): a row with any other shape is not listed. */
+const V1_KEYS = ['kind', 'version', 'lanes'];
+const V2_LISTS = ['lists', 'labels', 'fields', 'cards', 'flows'];
+const V2_KEYS = ['kind', 'version', 'description', ...V2_LISTS];
 
 const BUILTINS = STARTERS.map(s => s.id) as string[];
 
@@ -134,7 +141,17 @@ export const boardTemplateRoutes = new Hono()
              WHEN jsonb_typeof(payload->'lanes') = 'array' THEN jsonb_array_length(payload->'lanes') ELSE 0 END AS lists,
         CASE WHEN jsonb_typeof(payload->'cards') = 'array' THEN jsonb_array_length(payload->'cards') ELSE 0 END AS cards
       FROM card_templates
-      WHERE workspace_id = ${workspaceId} AND kind = 'board'
+      WHERE workspace_id = ${workspaceId} AND kind = 'board' AND CASE
+        WHEN jsonb_typeof(payload) <> 'object' THEN false
+        WHEN payload->'version' = '2'::jsonb THEN
+          payload->>'kind' = 'board' AND payload - ${V2_KEYS}::text[] = '{}'::jsonb
+          AND NOT EXISTS (SELECT 1 FROM unnest(${V2_LISTS}::text[]) k WHERE payload ? k AND jsonb_typeof(payload->k) <> 'array')
+          AND NOT (jsonb_array_length(CASE WHEN jsonb_typeof(payload->'cards') = 'array' THEN payload->'cards' ELSE '[]' END) > 0
+                   AND jsonb_array_length(CASE WHEN jsonb_typeof(payload->'lists') = 'array' THEN payload->'lists' ELSE '[]' END) = 0)
+        WHEN NOT (payload ? 'version') OR payload->'version' = '1'::jsonb THEN
+          payload - ${V1_KEYS}::text[] = '{}'::jsonb AND COALESCE(payload->>'kind', 'board') = 'board'
+          AND (NOT (payload ? 'lanes') OR jsonb_typeof(payload->'lanes') = 'array')
+        ELSE false END
       ORDER BY id DESC
       LIMIT ${MAX_BOARD_TEMPLATES}`;
     return c.json({items: rows.map(r => itemOf(r, userId)), max: MAX_BOARD_TEMPLATES, canCreate: member.rank >= rankOf('member'), canManage: member.rank >= rankOf('admin')});
@@ -235,6 +252,7 @@ export const boardTemplateRoutes = new Hono()
     });
     if (!created) return c.json(problem('limit_reached', `A workspace keeps up to ${MAX_BOARD_TEMPLATES} board templates.`), 409);
     const p = parsed.value;
+    await audit(db, {actorUserId: userId, action: 'board_template.created', target: ['board_template', created.id], meta: {workspaceId, boardId, cards: p.cards.length, private: access.visibility === 'private'}});
     return c.json(
       {
         item: itemOf({id: created.id, name: created.name, created_by: created.createdBy, created_at: created.createdAt, description: p.description, lists: p.lists.length, cards: p.cards.length}, userId),
@@ -256,7 +274,9 @@ export const boardTemplateRoutes = new Hono()
     if (demo) return refuseDemo(c);
     // Deleting frees room, so it is allowed in a read-only workspace.
     const {count} = await db.cardTemplate.deleteMany({where: {id, workspaceId: row.workspaceId, kind: 'board'}});
-    return count ? c.json({ok: true}) : notFound(c, 'template');
+    if (!count) return notFound(c, 'template');
+    await audit(db, {actorUserId: userId, action: 'board_template.deleted', target: ['board_template', id], meta: {workspaceId: row.workspaceId, own: row.createdBy === userId}});
+    return c.json({ok: true});
   })
 
   .post('/workspaces/:id/boards/from-template', fromBody, withViewer, requireAuth, withDb, noStore, async c => {

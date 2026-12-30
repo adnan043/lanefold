@@ -31,7 +31,7 @@ monthly Flow runs (`plan_limits.flow_runs_per_month`), one run per flow per card
   mark done → card completed, comment, set due, archive, move): before, only `move` chained. The same depth, memory and
   budget stop loops.
 - **Due hours and schedules are UTC** (the zone of the daily due-date flows). The editor says "(UTC)" and shows the
-  viewer's own equivalent next to each hour ("Your time: Tuesday 07:00").
+  viewer's own equivalent next to each hour ("Your time: Tuesday 07:00"), read on the slot's coming date (summer time).
 - **"In N days" counts from the presser's day for buttons.** A card or board button's `set_due` counts from the day in
   the presser's profile time zone (`user_profiles.timezone`), so "due in 0 days" pressed at 07:00 in Sydney is that
   Sydney day, not yesterday's UTC day. Event flows and schedules count from the UTC day; conditions always use the UTC day.

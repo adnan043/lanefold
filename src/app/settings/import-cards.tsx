@@ -15,6 +15,7 @@ import {
   type CsvMapping,
   type GenParseResult,
   type ImportSource,
+  type Unread,
 } from '../../lib/card-import';
 import {parseCsv} from '../../lib/csv';
 import {Button, buttonClass, DataTable, Field, Icon, Notice, ProgressBar, Select, useToast} from '../../portal/ui';
@@ -30,7 +31,7 @@ type DryRun = {
   people: {total: number; matched: number; ambiguous: number; unmatched: number};
 };
 type Parsed = Extract<GenParseResult, {ok: true}>;
-type Loaded = {fileName: string; source: ImportSource; rows: string[][]};
+type Loaded = {fileName: string; source: ImportSource; rows: string[][]; unread: Unread};
 type Checked = {parsed: Parsed; dry: DryRun; importId: string; boardId: number | null; name: string; workspaceId: number};
 type Stage = 'idle' | 'reading' | 'setup' | 'checking' | 'ready' | 'importing' | 'failed' | 'done';
 type Row = {key: string; label: string; count: number};
@@ -59,6 +60,7 @@ export function ImportCards({workspaceId}: {workspaceId: number}) {
   const [target, setTarget] = useState<string>(NEW_BOARD);
   const [boardName, setBoardName] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
+  const [titleError, setTitleError] = useState<string | null>(null);
   const [checked, setChecked] = useState<Checked | null>(null);
   const [progress, setProgress] = useState({done: 0, total: 0, starting: false});
   const [failure, setFailure] = useState<string | null>(null);
@@ -89,6 +91,8 @@ export function ImportCards({workspaceId}: {workspaceId: number}) {
 
   const reset = () => {
     setFileError(null);
+    setNameError(null);
+    setTitleError(null);
     setFailure(null);
     setResult(null);
     setChecked(null);
@@ -101,6 +105,7 @@ export function ImportCards({workspaceId}: {workspaceId: number}) {
     setLoaded(null);
     if (file.size > CARD_IMPORT_LIMITS.fileBytes) {
       setFileError(t('cardImport.file.tooBig'));
+      setStage('idle');
       return;
     }
     setStage('reading');
@@ -112,7 +117,7 @@ export function ImportCards({workspaceId}: {workspaceId: number}) {
       setStage('idle');
       return;
     }
-    const {rows} = parseCsv(text, {maxRows: CARD_IMPORT_LIMITS.cards * 2 + 1});
+    const {rows, cutRows, cutCols} = parseCsv(text, {maxRows: CARD_IMPORT_LIMITS.cards * 2 + 1, maxCols: CARD_IMPORT_LIMITS.columns});
     const header = rows[0] ?? [];
     if (rows.length < 2 || header.length === 0) {
       setFileError(t('cardImport.file.empty'));
@@ -120,7 +125,7 @@ export function ImportCards({workspaceId}: {workspaceId: number}) {
       return;
     }
     const source: ImportSource = isJiraHeader(header) ? 'jira' : 'csv';
-    setLoaded({fileName: file.name, source, rows});
+    setLoaded({fileName: file.name, source, rows, unread: {rows: cutRows, cols: cutCols}});
     setMapping(source === 'csv' ? guessMapping(header) : null);
     setBoardName(file.name.replace(/\.[^.]+$/, '').slice(0, CARD_IMPORT_LIMITS.name) || t('cardImport.defaultName'));
     setTarget(NEW_BOARD);
@@ -149,18 +154,18 @@ export function ImportCards({workspaceId}: {workspaceId: number}) {
     if (!loaded || busy) return;
     const boardId = target === NEW_BOARD ? null : Number(target);
     const name = boardName.trim();
-    if (boardId === null && !name) {
-      setNameError(t('cardImport.target.nameRequired'));
-      nameRef.current?.focus();
-      return;
-    }
-    setNameError(null);
-    if (loaded.source === 'csv' && mapping?.title == null) {
-      setFileError(t('cardImport.mapping.titleRequired'));
+    // Every field is checked, each error under its own field; the first wrong one (in the form's order) gets the focus.
+    const noTitle = loaded.source === 'csv' && mapping?.title == null;
+    const noName = boardId === null && !name;
+    setTitleError(noTitle ? t('cardImport.mapping.titleRequired') : null);
+    setNameError(noName ? t('cardImport.target.nameRequired') : null);
+    if (noTitle || noName) {
+      if (noTitle) document.getElementById('f-map-title')?.focus();
+      else nameRef.current?.focus();
       return;
     }
     setFileError(null);
-    const parsed = loaded.source === 'jira' ? planFromJira(loaded.rows, name) : planFromCsv(loaded.rows, mapping!, name);
+    const parsed = loaded.source === 'jira' ? planFromJira(loaded.rows, name, loaded.unread) : planFromCsv(loaded.rows, mapping!, name, loaded.unread);
     if (!parsed.ok) {
       setFileError(t(parsed.error === 'no_title' ? 'cardImport.mapping.titleRequired' : 'cardImport.file.empty'));
       return;
@@ -173,6 +178,7 @@ export function ImportCards({workspaceId}: {workspaceId: number}) {
         boardId,
         counts: {cards: s.cards, lanes: s.lanes, labels: s.labels, maxLaneCards: s.maxLaneCards, comments: s.comments, subCards: s.subCards},
         laneCards: laneCards(parsed.plan),
+        labelNames: parsed.plan.labels.map(l => l.name),
         people: parsed.people,
       });
       setChecked({parsed, dry, importId: crypto.randomUUID(), boardId, name, workspaceId});
@@ -241,7 +247,10 @@ export function ImportCards({workspaceId}: {workspaceId: number}) {
 
   const header = loaded?.rows[0] ?? [];
   const columnOptions = [{value: '', label: t('cardImport.mapping.unused')}, ...header.map((h, i) => ({value: String(i), label: h.trim() || t('cardImport.mapping.column', {n: i + 1})}))];
-  const setField = (field: CsvField, value: string) => setMapping(m => (m ? {...m, [field]: value === '' ? null : Number(value)} : m));
+  const setField = (field: CsvField, value: string) => {
+    setMapping(m => (m ? {...m, [field]: value === '' ? null : Number(value)} : m));
+    if (field === 'title') setTitleError(value === '' ? t('cardImport.mapping.titleRequired') : null);
+  };
 
   const summary = checked?.parsed.summary;
   const rows: Row[] = summary
@@ -305,18 +314,19 @@ export function ImportCards({workspaceId}: {workspaceId: number}) {
       <div className="lf-set-pad lf-io-flow" hidden={idle}>
         {loaded && setup && (
           <form
+            className="lf-form"
             noValidate
             onSubmit={event => {
               event.preventDefault();
               void check();
             }}>
-            <p>{t(loaded.source === 'jira' ? 'cardImport.detected.jira' : 'cardImport.detected.csv', {name: loaded.fileName, rows: formatNumber(loaded.rows.length - 1)})}</p>
+            <p>{t(loaded.source === 'jira' ? 'cardImport.detected.jira' : 'cardImport.detected.csv', {name: loaded.fileName, rows: formatNumber(loaded.rows.length - 1 + loaded.unread.rows)})}</p>
             {loaded.source === 'csv' && mapping && (
               <fieldset className="lf-io-mapping">
                 <legend>{t('cardImport.mapping.title')}</legend>
                 {CSV_FIELDS.map(field => (
-                  <Field key={field} id={`f-map-${field}`} label={t(`cardImport.field.${field}` as MessageKey)} optional={field !== 'title'}>
-                    <Select id={`f-map-${field}`} value={mapping[field] === null ? '' : String(mapping[field])} onChange={event => setField(field, event.target.value)} options={columnOptions} />
+                  <Field key={field} id={`f-map-${field}`} label={t(`cardImport.field.${field}` as MessageKey)} optional={field !== 'title'} error={field === 'title' ? (titleError ?? undefined) : undefined}>
+                    <Select value={mapping[field] === null ? '' : String(mapping[field])} onChange={event => setField(field, event.target.value)} options={columnOptions} />
                   </Field>
                 ))}
                 <p className="muted">{t('cardImport.mapping.peopleNote')}</p>
@@ -330,9 +340,29 @@ export function ImportCards({workspaceId}: {workspaceId: number}) {
                 options={[{value: NEW_BOARD, label: t('cardImport.target.new')}, ...writable.map(b => ({value: String(b.id), label: b.name}))]}
               />
             </Field>
+            {/* Boards come a page at a time: the rest is one press away, so any board can be the target. */}
+            {boards.hasNextPage && (
+              <Button type="button" variant="ghost" size="sm" pending={boards.isFetchingNextPage} pendingLabel={t('common.loading')} onClick={() => void boards.fetchNextPage()}>
+                {t('boards.loadMore')}
+              </Button>
+            )}
+            {boards.isError && (
+              <p className="field-error" role="alert">
+                {errorMessage(boards.error)}
+              </p>
+            )}
             {target === NEW_BOARD && (
               <Field id="f-import-name" label={t('cardImport.target.name')} error={nameError ?? undefined}>
-                <input ref={nameRef} type="text" maxLength={CARD_IMPORT_LIMITS.name} value={boardName} onChange={event => setBoardName(event.target.value)} />
+                <input
+                  ref={nameRef}
+                  type="text"
+                  maxLength={CARD_IMPORT_LIMITS.name}
+                  value={boardName}
+                  onChange={event => {
+                    setBoardName(event.target.value);
+                    if (event.target.value.trim()) setNameError(null);
+                  }}
+                />
               </Field>
             )}
             {fileError && (

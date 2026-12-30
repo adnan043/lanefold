@@ -285,6 +285,18 @@ describe.skipIf(!DATABASE_URL)('board templates (integration, real Postgres)', (
     expect((await db.lane.findMany({where: {boardId: made.json.board.id}, orderBy: {position: 'asc'}})).map(l => l.name)).toEqual(['Now', 'Later']);
     expect((await fromTemplate(ann, {templateId: bad.id})).status).toBe(404);
     expect((await ann.get(`/site-api/board-templates/${bad.id}`)).status).toBe(404);
+    // Neither is a row of an unknown version or shape listed; a version 1 row is.
+    const {id: old} = v1;
+    await db.cardTemplate.createMany({
+      data: [
+        {payload: {kind: 'board', version: 3, lists: []}},
+        {payload: {kind: 'board', version: 2, lists: [], people: []}},
+        {payload: {kind: 'board', version: 2, lists: {}}},
+        {payload: {lanes: 'A'}},
+        {payload: ['A']},
+      ].map((r, i) => ({...r, workspaceId: wsA, kind: 'board', name: `Bad ${i}`})),
+    });
+    expect(((await ann.get(`/site-api/workspaces/${wsA}/board-templates`)).json.items as J[]).map(i => i.id)).toEqual([old]);
   });
 
   it('refuses the read-only demo admin on every write (D11)', async () => {
@@ -303,5 +315,13 @@ describe.skipIf(!DATABASE_URL)('board templates (integration, real Postgres)', (
     expect((await demo.request('DELETE', `/site-api/board-templates/${templateId}`)).status).toBe(403);
     expect((await fromTemplate(demo, {builtin: 'sprint'})).status).toBe(403);
     expect(await db.cardTemplate.count({where: {workspaceId: wsA}})).toBe(1);
+  });
+
+  it('audits saving and deleting a template (ids and counts only)', async () => {
+    const id = (await save(ann)).json.item.id as number;
+    expect((await ann.request('DELETE', `/site-api/board-templates/${id}`)).status).toBe(200);
+    const events = await db.auditEvent.findMany({where: {targetType: 'board_template', targetId: String(id)}, orderBy: {id: 'asc'}, select: {action: true, meta: true}});
+    expect(events.map(e => e.action)).toEqual(['board_template.created', 'board_template.deleted']);
+    expect(events[1]!.meta).toEqual({workspaceId: wsA, own: true});
   });
 });

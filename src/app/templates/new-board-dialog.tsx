@@ -4,11 +4,11 @@ import {useEffect, useRef, useState} from 'react';
 import {starterById} from '../../content/templates';
 import {useI18n, useT} from '../../i18n';
 import {rules} from '../../lib/rules';
-import {Button, ErrorNote, Field, LoadingBlock, Modal, Switch, useConfirm, useForm, useToast} from '../../portal/ui';
+import {Button, Checkbox, ErrorNote, Field, LoadingBlock, Modal, useConfirm, useForm, useToast} from '../../portal/ui';
 import {call} from '../api';
 import {useNavigate} from '../nav';
 import {TEMPLATES, type TemplateId} from '../templates';
-import {attemptKey, boardTemplatePreviewQuery, type BoardTemplatePreview, createFromTemplate} from './board-templates';
+import {newAttemptKey, boardTemplatePreviewQuery, type BoardTemplatePreview, createFromTemplate} from './board-templates';
 import templatesCss from './templates.css?url';
 import {loadStyles} from '../styles';
 
@@ -20,10 +20,11 @@ export type TemplateChoice = {kind: 'builtin'; id: TemplateId} | {kind: 'workspa
 /** A starter's preview from repo content, its lists in the person's language. */
 function starterPreview(id: TemplateId, t: ReturnType<typeof useT>): BoardTemplatePreview {
   const s = starterById(id);
-  const lanes = TEMPLATES.find(x => x.id === id)?.lanes ?? [];
+  const starter = TEMPLATES.find(x => x.id === id);
+  const lanes = starter?.lanes ?? [];
   const perList = (s?.lists ?? []).map((_, i) => s!.cards.filter(c => c.list === i).length);
   return {
-    description: s?.summary ?? '',
+    description: starter ? t(starter.description) : '',
     lists: lanes.map((key, i) => ({name: t(key), cards: perList[i] ?? 0})),
     cards: s?.cards.length ?? 0,
     labels: s?.labels.length ?? 0,
@@ -51,7 +52,7 @@ export function NewBoardFromTemplateDialog({workspaceId, choice, onClose}: {work
   const [keepCards, setKeepCards] = useState(true);
   const [pending, setPending] = useState(false);
   const [status, setStatus] = useState('');
-  const key = useRef(attemptKey());
+  const key = useRef(newAttemptKey());
   const remote = useQuery({...boardTemplatePreviewQuery(choice?.kind === 'workspace' ? choice.id : 0), enabled: choice?.kind === 'workspace'});
   const preview = !choice ? null : choice.kind === 'builtin' ? starterPreview(choice.id, t) : (remote.data ?? null);
 
@@ -60,7 +61,7 @@ export function NewBoardFromTemplateDialog({workspaceId, choice, onClose}: {work
     form.reset({name: defaultName.slice(0, 80)});
     setKeepCards(true);
     setStatus('');
-    key.current = attemptKey();
+    key.current = newAttemptKey();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, choice?.kind, choice?.id]);
 
@@ -158,7 +159,7 @@ export function NewBoardFromTemplateDialog({workspaceId, choice, onClose}: {work
             <p className="lf-settings-sub">{t('btpl.noLists')}</p>
           )}
         </section>
-        {hasCards && <Switch label={t('btpl.keepCards')} description={t('btpl.keepCardsHint')} checked={keepCards} disabled={pending} onChange={setKeepCards} />}
+        {hasCards && <Checkbox label={t('btpl.keepCards')} description={t('btpl.keepCardsHint')} checked={keepCards} disabled={pending} onChange={setKeepCards} />}
         <p role="status" className="form-status">
           {status}
         </p>

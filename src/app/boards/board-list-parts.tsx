@@ -69,7 +69,7 @@ export function TemplatesStrip({workspaceId}: {workspaceId: number}) {
           </li>
         ))}
       </ul>
-      <WorkspaceTemplates workspaceId={workspaceId} query={saved} items={items} onPick={setChoice} />
+      <WorkspaceTemplates query={saved} items={items} onPick={setChoice} />
       <NewBoardFromTemplateDialog workspaceId={workspaceId} choice={choice} onClose={() => setChoice(null)} />
     </section>
   );

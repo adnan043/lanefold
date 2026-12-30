@@ -1,21 +1,23 @@
 import {Prisma, type PrismaClient} from '../generated/prisma/client';
-import {DontRetry, type JobInfo} from '../platform/background';
+import {DontRetry, type JobInfo, sendJob} from '../platform/background';
 import {config} from '../platform/config';
-import {sendEmail} from '../platform/email';
 import {looksLikeEmail} from '../lib/card-import';
 import {forgetEntitlements, getEntitlements} from './entitlements';
 import {completeUpload, createUpload} from './files';
+import {deliver, EmailHealth, type Send} from './mail/deliver';
 import {escapeHtml} from './mail/templates';
 import {membership} from './workspaces';
 
 /**
  * Workspace export (roadmap item 18, docs/product/features/import-export.md): the `workspace-export` job writes ONE JSON
- * file of a workspace (format `lanefold.workspace.v1`) to platform storage, private, and emails the requester a link to
- * Settings › Import and export, where the Download button makes a 5-minute signed link. Kept 7 days (the hourly
+ * file of a workspace (format `lanefold.workspace.v1`) to platform storage, private; a second job of the same list then
+ * emails the requester a link to Settings › Import and export, where the Download button makes a 5-minute signed link.
+ * Kept 7 days (the hourly
  * `old-data-cleanup` deletes the row; a trigger queues the file for `file-cleanup`).
  *
  * Bounded (performance.md, the 128 MB Worker): boards are read in pages of BOARD_PAGE, cards with a keyset over
- * `cards (workspace_id, id)` in batches of CARD_BATCH with their children side by side; text is encoded as it goes. The
+ * `cards (workspace_id, id)` in batches of CARD_BATCH with their children side by side (fewer cards at a time when they
+ * hold many comments or checklist items: GROUP_CHARS); text is encoded as it goes. The
  * file stops cleanly at MAX_BYTES, MAX_CARDS or BUDGET_MS (`"truncated": true`).
  *
  * Never in the file: anyone's email address (people appear by NAME; a name that looks like an address is `Member`),
@@ -32,8 +34,11 @@ export const EXPORT_RULES = {
   maxBytes: 30 * 1024 * 1024,
   maxCards: 50_000,
   maxBoards: 1000,
-  /** Work time inside the platform's 60 s per run (the upload and the email come after). */
-  budgetMs: 40_000,
+  /**
+   * Work time inside the platform's 60 s per run: the upload after it may take 31 s (grant 8, PUT 15, confirm 8). The
+   * email is a job of its own.
+   */
+  budgetMs: 22_000,
   /** A `queued`/`running` export older than this is treated as dead (its job was lost), so a new one may start. */
   staleMinutes: 30,
 } as const;
@@ -41,6 +46,13 @@ export const EXPORT_RULES = {
 const BOARD_PAGE = 50;
 const CARD_BATCH = 250;
 const COMMENTS_PER_CARD = 200;
+const COMMENT_CHARS = 5000;
+const ITEMS_PER_CARD = 2000;
+const ITEM_CHARS = 300;
+/** Comment and checklist text loaded at once, at most (one card alone may hold 1.6 million characters). */
+const GROUP_CHARS = 4_000_000;
+/** `email_problem` while the email job has not run yet. */
+export const EMAIL_PENDING = 'pending';
 
 export type ExportPayload = {e: number};
 
@@ -81,11 +93,29 @@ class Writer {
 type CardRow = {
   id: number; board_id: number; lane_id: number; number: number | null; title: string; description_md: string; priority: string;
   start_date: Date | null; due_date: Date | null; completed_at: Date | null; archived_at: Date | null; created_at: Date;
-  parent_card_id: number | null; vote_count: number;
+  parent_card_id: number | null; vote_count: number; comment_count: number; checklist_total: number;
 };
 
 export type BuildOptions = {maxBytes?: number; maxCards?: number; budgetMs?: number; now?: () => number};
 export type Built = {parts: Uint8Array[]; bytes: number; boards: number; cards: number; truncated: boolean};
+
+/** Cards in order, split so that the children of one group hold at most `max` characters (a heavier card goes alone). */
+export function groupByWeight<T extends {comment_count: number; checklist_total: number}>(rows: T[], max = GROUP_CHARS): T[][] {
+  const groups: T[][] = [];
+  let weight = 0;
+  for (const r of rows) {
+    const w = Math.min(r.comment_count, COMMENTS_PER_CARD) * COMMENT_CHARS + Math.min(r.checklist_total, ITEMS_PER_CARD) * ITEM_CHARS;
+    const last = groups[groups.length - 1];
+    if (last && weight + w <= max) {
+      last.push(r);
+      weight += w;
+    } else {
+      groups.push([r]);
+      weight = w;
+    }
+  }
+  return groups;
+}
 
 /** The whole file of one workspace. Every query has the workspace in its `where`. */
 export async function buildWorkspaceExport(db: PrismaClient, workspaceId: number, options: BuildOptions = {}): Promise<Built> {
@@ -103,6 +133,10 @@ export async function buildWorkspaceExport(db: PrismaClient, workspaceId: number
   let after = 0;
   let truncated = false;
   for (;;) {
+    if (now() - started > budget) {
+      truncated = true;
+      break;
+    }
     const boards = await db.board.findMany({
       where: {workspaceId, inboxOf: null, id: {gt: after}},
       orderBy: {id: 'asc'},
@@ -173,24 +207,30 @@ export async function buildWorkspaceExport(db: PrismaClient, workspaceId: number
       const take = Math.min(CARD_BATCH, maxCards - cards);
       const rows = await db.$queryRaw<CardRow[]>`
         SELECT c.id, c.board_id, c.lane_id, c.number, c.title, c.description_md, c.priority, c.start_date, c.due_date,
-               c.completed_at, c.archived_at, c.created_at, c.parent_card_id, c.vote_count
+               c.completed_at, c.archived_at, c.created_at, c.parent_card_id, c.vote_count,
+               c.comment_count, c.checklist_total
         FROM cards c
         WHERE c.workspace_id = ${workspaceId} AND c.id > ${cursor} AND c.board_id = ANY(${boardIds}::int[])
         ORDER BY c.id
         LIMIT ${take}::int`;
       if (!rows.length) break;
       cursor = rows[rows.length - 1]!.id;
-      const kids = await children(db, workspaceId, rows.map(r => r.id), boardIds);
       let stop = false;
-      for (const r of rows) {
-        const text = JSON.stringify(cardJson(r, kids));
-        // Room for the closing brackets and counts.
-        if (out.size() + text.length * 3 + 1024 > maxBytes) {
-          stop = true;
-          break;
+      for (const group of groupByWeight(rows)) {
+        // The size of what comes is checked card by card, the time group by group.
+        if (now() - started > budget) stop = true;
+        if (stop) break;
+        const kids = await children(db, workspaceId, group.map(r => r.id), boardIds);
+        for (const r of group) {
+          const text = JSON.stringify(cardJson(r, kids));
+          // Room for the closing brackets and counts.
+          if (out.size() + text.length * 3 + 1024 > maxBytes) {
+            stop = true;
+            break;
+          }
+          out.write(`${cards ? ',' : ''}${text}`);
+          cards++;
         }
-        out.write(`${cards ? ',' : ''}${text}`);
-        cards++;
       }
       if (stop) {
         truncated = true;
@@ -210,7 +250,7 @@ type Kids = Awaited<ReturnType<typeof children>>;
 async function children(db: PrismaClient, workspaceId: number, ids: number[], boardIds: number[]) {
   const list = Prisma.join(ids);
   const [cardLabels, members, checklists, comments, attachments, links, mirrors, values, picks, users] = await Promise.all([
-    db.cardLabel.findMany({where: {cardId: {in: ids}}, select: {cardId: true, labelId: true}, take: ids.length * 50}),
+    db.cardLabel.findMany({where: {cardId: {in: ids}}, select: {cardId: true, label: {select: {name: true}}}, orderBy: {labelId: 'asc'}, take: ids.length * 50}),
     db.cardMember.findMany({where: {workspaceId, cardId: {in: ids}}, select: {cardId: true, userId: true}, take: ids.length * 50}),
     db.checklist.findMany({
       where: {workspaceId, cardId: {in: ids}},
@@ -301,7 +341,7 @@ function cardJson(r: CardRow, k: Kids) {
     archived: r.archived_at !== null,
     createdAt: r.created_at.toISOString(),
     parent: r.parent_card_id,
-    labels: (k.labels.get(r.id) ?? []).map(l => l.labelId),
+    labels: (k.labels.get(r.id) ?? []).map(l => l.label.name),
     assignees: (k.members.get(r.id) ?? []).map(m => name(m.userId)),
     votes: r.vote_count,
     links: (k.links.get(r.id) ?? []).map(l => ({kind: l.kind, card: l.linked_card_id})),
@@ -319,7 +359,8 @@ function cardJson(r: CardRow, k: Kids) {
 
 /* --------------------------------------------------------------------- job */
 
-const STORAGE_OFF = new Set(['E_STORAGE_NEEDS_PACK', 'E_STORAGE_OFF', 'E_STORAGE_UNAVAILABLE']);
+/** The files API's answers for "storage is not set up for this app". */
+export const STORAGE_OFF: ReadonlySet<string> = new Set(['E_STORAGE_NEEDS_PACK', 'E_STORAGE_OFF', 'E_STORAGE_UNAVAILABLE']);
 
 type Upload = (siteUrl: string, name: string, parts: Uint8Array[], size: number, keep: (fileId: string) => Promise<void>) => Promise<{ok: true; fileId: string} | {ok: false; retry: boolean; code: string}>;
 
@@ -334,12 +375,15 @@ const platformUpload: Upload = async (siteUrl, name, parts, size, keep) => {
   const fileId = grant.data.file.id;
   // Kept on the row BEFORE the bytes go: a run that dies after this leaves a file the cleanup can find.
   await keep(fileId);
+  // The Blob holds its own copy: the parts are let go, so the file is in memory once while it is sent.
+  const file = new Blob(parts as BlobPart[], {type: 'application/json'});
+  parts.length = 0;
   let res: Response;
   try {
     res = await fetch(new URL(grant.data.upload.url, siteUrl), {
       method: 'PUT',
       headers: grant.data.upload.headers,
-      body: new Blob(parts as BlobPart[], {type: 'application/json'}),
+      body: file,
       signal: AbortSignal.timeout(15_000),
     });
   } catch {
@@ -351,7 +395,10 @@ const platformUpload: Upload = async (siteUrl, name, parts, size, keep) => {
   return {ok: true, fileId};
 };
 
-export type ExportJobDeps = {upload?: Upload; send?: typeof sendEmail; siteUrl?: string | null; build?: BuildOptions};
+export type ExportJobDeps = {upload?: Upload; send?: Send; queueEmail?: (siteUrl: string, id: number) => Promise<unknown>; siteUrl?: string | null; build?: BuildOptions};
+
+const queueEmailJob = (siteUrl: string, id: number) =>
+  sendJob(siteUrl, WORKSPACE_EXPORT_LIST, {e: id} satisfies ExportPayload, {key: `workspace-export-email-${id}`, label: `Workspace export #${id} · email`});
 
 /** The email: a link to Settings (the download needs the requester's session there). Names no other person. */
 export function exportEmail(workspaceName: string, origin: string, keepDays: number) {
@@ -369,8 +416,9 @@ const fail = (db: PrismaClient, id: number, error: string) =>
   db.workspaceExport.updateMany({where: {id, status: {in: ['queued', 'running']}}, data: {status: 'failed', error, finishedAt: new Date()}});
 
 /**
- * One export. Safe to repeat: a row that is already `ready` or `failed` (or gone) is left alone; a `running` row is taken
- * over (the run before died). The requester must still be an owner or admin of the workspace, and the plan must still
+ * One export, then (as a second job of this list) its email. Safe to repeat: a `ready` row only gets the email it still
+ * waits for (`email_problem` = pending), a `failed` one (or gone) is left alone; a `running` row is taken over (the run
+ * before died). The requester must still be an owner or admin of the workspace, and the plan must still
  * have the feature. A failure that retrying cannot fix ends the row `failed` with a short code; the last try does too.
  */
 export async function runWorkspaceExport(db: PrismaClient, data: unknown, job?: Pick<JobInfo, 'attempt' | 'maxAttempts'>, deps: ExportJobDeps = {}): Promise<void> {
@@ -378,11 +426,11 @@ export async function runWorkspaceExport(db: PrismaClient, data: unknown, job?: 
   if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1 || id > 2_147_483_647) throw new DontRetry('Bad payload.');
   const siteUrl = 'siteUrl' in deps ? deps.siteUrl : config.siteUrl;
   const claimed = await db.$queryRaw<{workspace_id: number; requested_by: number | null; file_id: string | null}[]>`
-    UPDATE workspace_exports SET status = 'running', started_at = now()
+    UPDATE workspace_exports SET status = 'running', started_at = now(), updated_at = now()
     WHERE id = ${id} AND status IN ('queued', 'running')
     RETURNING workspace_id, requested_by, file_id`;
   const row = claimed[0];
-  if (!row) return;
+  if (!row) return emailRequester(db, id, siteUrl ?? null, job, deps.send);
   const {workspace_id: workspaceId, requested_by: requester} = row;
   try {
     // Read the plan now, never a memo from earlier on this client (a job may share one for a long time).
@@ -408,30 +456,43 @@ export async function runWorkspaceExport(db: PrismaClient, data: unknown, job?: 
     const expiresAt = new Date(Date.now() + EXPORT_RULES.keepDays * 86_400_000);
     await db.workspaceExport.updateMany({
       where: {id},
-      data: {status: 'ready', fileId: up.fileId, sizeBytes: built.bytes, boards: built.boards, cards: built.cards, truncated: built.truncated, error: null, finishedAt: new Date(), expiresAt},
+      data: {status: 'ready', fileId: up.fileId, sizeBytes: built.bytes, boards: built.boards, cards: built.cards, truncated: built.truncated, error: null, emailProblem: EMAIL_PENDING, finishedAt: new Date(), expiresAt},
     });
-    await emailRequester(db, id, requester!, ws?.name ?? '', siteUrl, deps.send ?? sendEmail);
+    // Its own run, with its own 60 seconds and retries. Not accepted: this job runs again and finds the email waiting.
+    await (deps.queueEmail ?? queueEmailJob)(siteUrl, id);
   } catch (error) {
-    if (error instanceof DontRetry || (job && job.attempt >= job.maxAttempts)) await fail(db, id, 'failed');
+    if (error instanceof DontRetry || (job && isLastTry(job))) {
+      await fail(db, id, 'failed');
+      await settleEmail(db, id, 'try_later');
+    }
     throw error;
   }
 }
 
-/** To the requester's OWN sign-in address only. A send that does not go is kept on the row; it never fails the export. */
-async function emailRequester(db: PrismaClient, id: number, userId: number, workspaceName: string, origin: string, send: typeof sendEmail) {
-  const user = await db.user.findUnique({where: {id: userId}, select: {email: true, status: true}});
-  if (!user?.email || user.status !== 'active') {
-    await db.workspaceExport.updateMany({where: {id}, data: {emailProblem: 'no_address'}});
-    return;
-  }
-  let problemCode: string | null = null;
-  try {
-    const sent = await send(origin, {to: user.email, ...exportEmail(workspaceName, origin, EXPORT_RULES.keepDays), idempotencyKey: `workspace-export-${id}`, tags: ['workspace-export']});
-    if (!sent.ok) problemCode = String(sent.problem).slice(0, 32);
-  } catch {
-    problemCode = 'not_set_up';
-  }
-  if (problemCode) await db.workspaceExport.updateMany({where: {id}, data: {emailProblem: problemCode}});
+const isLastTry = (job?: Pick<JobInfo, 'attempt' | 'maxAttempts'>) => !job || job.attempt >= job.maxAttempts;
+
+/** The email's end: null when it went, else why not (Settings then says to download the file there). */
+const settleEmail = (db: PrismaClient, id: number, emailProblem: string | null) =>
+  db.workspaceExport.updateMany({where: {id, status: 'ready', emailProblem: EMAIL_PENDING}, data: {emailProblem}});
+
+/**
+ * The email of a finished export that still waits for one, to the requester's OWN sign-in address only. Busy: thrown, so
+ * the job tries again with the same key; anything else is settled on the row. It never fails the export.
+ */
+async function emailRequester(db: PrismaClient, id: number, origin: string | null, job?: Pick<JobInfo, 'attempt' | 'maxAttempts'>, send?: Send) {
+  const row = await db.workspaceExport.findFirst({
+    where: {id, status: 'ready', emailProblem: EMAIL_PENDING},
+    select: {workspace: {select: {name: true}}, requester: {select: {email: true, status: true}}},
+  });
+  if (!row) return;
+  if (!row.requester?.email || row.requester.status !== 'active') return void (await settleEmail(db, id, 'no_address'));
+  if (!origin) return void (await settleEmail(db, id, 'not_set_up'));
+  const sent = await deliver({to: row.requester.email, ...exportEmail(row.workspace.name, origin, EXPORT_RULES.keepDays), idempotencyKey: `workspace-export-${id}`, tag: 'workspace-export'}, send);
+  const health = new EmailHealth();
+  health.see(sent);
+  await health.flush(db);
+  if (sent.outcome === 'retry' && !isLastTry(job)) throw new Error('Email is busy; trying again later.');
+  await settleEmail(db, id, sent.outcome === 'sent' ? null : (sent.problem ?? 'failed').slice(0, 32));
 }
 
 /** Hourly (old-data-cleanup): expired exports are deleted; the trigger hands each file to `file-cleanup`. Never throws. */

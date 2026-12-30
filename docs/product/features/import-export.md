@@ -27,7 +27,10 @@ export is a Team feature (ROADMAP D6).
 
 - Into a **new board** (private, the importer is its admin, like the Trello import) or an **existing board** the person
   can write (lists and labels are matched by name first, then created at the end).
-- Up to **2,000 cards** per file.
+- Up to **2,000 cards** per file, **10 MB**, 2,000 columns, 10 people per card and 500 different names. What is over a limit
+  is left out and counted (every row past the card limit too, however long the file).
+- Also read: `Task`, `Subject`, `Item`, `Stage`, `State`, `Bucket`, `Category`, `Deadline`, `Importance` and similar header
+  names; `y`, `complete` and `completed` as done.
 
 ### Jira import (all plans)
 
@@ -38,15 +41,15 @@ export is a Team feature (ROADMAP D6).
 | Jira column | Lanefold |
 | --- | --- |
 | Summary | title |
-| Description | description; Jira wiki markup becomes Markdown where simple (headings `h1.`–`h6.`, `*bold*`, `_italic_`, `{{mono}}`, `{code}`/`{noformat}` blocks, `*`/`#` lists, `[text\|url]` links); everything else stays as text |
+| Description | description; Jira wiki markup becomes Markdown where simple (headings `h1.`–`h6.`, `*bold*`, `_italic_`, `{{mono}}`, `{code}`/`{noformat}` blocks, `*`/`#` lists, `[text\|url]` links, `bq.` quotes; `{color}` marks are dropped); text after a block on its line stays text; everything else stays as text |
 | Status | list, in first-seen order |
 | Labels (repeated columns) | labels |
-| Priority | Highest/Blocker → urgent, High/Critical → high, Medium → medium, Low/Lowest/Trivial/Minor → low |
+| Priority | Highest/Blocker → urgent, High/Critical/Major → high, Medium/Normal → medium, Low/Lowest/Trivial/Minor → low |
 | Due date / Due Date | due date |
 | Issue key | the card's external id; shown at the end of the description: `Imported from Jira: PROJ-12` |
 | Resolution (not empty, not `Unresolved`), Status Category `Done`, or Status Done/Closed/Resolved | completed |
 | Parent id / Parent (the parent's Issue id or key) | **sub-card** of that card (same board, one level; item 10). A grandchild becomes a plain card and is counted. A parent outside the file: plain card, counted. |
-| Comment (repeated columns, `date;author;text`) | comments written as the importing user: `Originally by <name> on <date>:` then the text (the Trello rule: nobody is impersonated). An author that is a Jira account id or an email is written as `a Jira user`. At most 20 per card. |
+| Comment (repeated columns, `date;author;text`) | comments written as the importing user: `Originally by <name> on <date>:` then the text (the Trello rule: nobody is impersonated). An author that is a Jira account id or an email is written as `a Jira user`. At most 20 per card, 2,000 characters each; a card is at most 40 KB, so its last comments may be left out. Every comment left out and every card with shortened text is counted. |
 | Assignee | people, by display name, as in the CSV import |
 | Reporter | written in the description footer (`Reporter: <name>`), never matched to a person; dropped when it looks like an email |
 
@@ -59,7 +62,8 @@ export is a Team feature (ROADMAP D6).
 - **Plan**: `features.workspaceExport`, from the plan rule (`TEAM_TIER_SQL`: a plan ranked at least as high as Team).
   `FREE_FOR_ALL` gives it to everyone, like the other features. Below Team: `403 plan_feature` and a locked state with
   an upgrade link.
-- **Start** in Settings › Import and export › Export the workspace. It runs as a background job (`workspace-export`
+- **Start** in Settings › Import and export › Export the workspace. The whole workspace leaves in one file, so the person
+  needs a confirmed email address and types the workspace's name (security.md A07). It runs as a background job (`workspace-export`
   list), never in the request.
 - **One at a time per workspace** (a partial unique index: one row `queued`/`running` per workspace), and at most
   **3 a day** per workspace (rolling 24 hours). Allowed while the workspace is read-only (getting your data out is never
@@ -76,10 +80,12 @@ export is a Team feature (ROADMAP D6).
   run; the board activity feed stays in the app).
 - **The file**: one JSON file, `lanefold.workspace.v1`, uploaded to platform storage as a **private** file. No ZIP of
   per-board CSVs (the platform has no server-side zip helper; each board's CSV is still on its Export menu).
-- **Bounded**: the job pages boards and cards with a keyset cursor (250 cards per round trip, children side by side), encodes
-  as it goes, and stops at **30 MB**, **50,000 cards** or **40 seconds** of work, whichever first: the file then ends cleanly with
+- **Bounded**: the job pages boards and cards with a keyset cursor (250 cards per round trip, children side by side; fewer when they hold much comment or checklist text, at most 4 million
+  characters at once), encodes
+  as it goes, and stops at **30 MB**, **50,000 cards** or **22 seconds** of work (the upload may take 31 s more, inside the
+  platform's 60 s), whichever first: the file then ends cleanly with
   `"truncated": true` and the counts, and Settings says so.
-- **The link**: the requester gets an email (platform `sendEmail()`, transactional, to **their own** sign-in address,
+- **The link**: a second job of the same list emails the requester (`deliver()`; busy: tried again with the same key; transactional, to **their own** sign-in address,
   key `workspace-export-<id>`) that points to Settings › Import and export; the **Download** button there redirects to a
   5-minute signed link. The download is for the requester only, for **7 days**. Then the hourly `old-data-cleanup` job
   deletes the row and a database trigger queues the file for the `file-cleanup` job. An owner signed in through "View as
@@ -103,7 +109,8 @@ export is a Team feature (ROADMAP D6).
   `cards (board_id, import_id, external_id)` is unique, so a retried chunk skips cards it already made.
 - **Export**: `workspace_exports` (migration `20261230150000_workspace_exports`): `id`, `workspace_id` (cascade),
   `requested_by` (users, set null), `status` (`queued`, `running`, `ready`, `failed`), `file_id`, `size_bytes`, `boards`,
-  `cards`, `truncated`, `error`, `email_problem`, `created_at`, `started_at`, `finished_at`, `expires_at`. Indexes:
+  `cards`, `truncated`, `error`, `email_problem` (`pending` until the email job ran), `created_at`, `updated_at`
+  (migration `20261230150100_workspace_exports_updated_at`), `started_at`, `finished_at`, `expires_at`. Indexes:
   `(workspace_id, created_at)`, `(requested_by)`, `(expires_at)`, and the partial unique `(workspace_id) WHERE status IN
   ('queued','running')`. A trigger `AFTER DELETE` queues `file_id` in `file_deletions` (the existing outbox).
 
@@ -111,11 +118,11 @@ export is a Team feature (ROADMAP D6).
 
 | Route | Who | What |
 | --- | --- | --- |
-| `POST /workspaces/:id/import/cards/dry-run` | member+ (existing board: write on it) | `{source, boardId?, counts, people: names[]}` → problems, people matched / not matched (counts only). Writes nothing. |
-| `POST /workspaces/:id/import/cards/start` | member+, demo admin refused | `{importId, source, boardId? \| name, lanes, labels, people, totalCards}` → board id, list and label maps. Idempotent per `importId`. New board: limit 20 boards an hour; existing board: 20 starts an hour. |
+| `POST /workspaces/:id/import/cards/dry-run` | member+ (existing board: write on it) | `{source, boardId?, counts, laneCards, labelNames?, people: names[]}` → problems, people matched / not matched (counts only). Writes nothing. |
+| `POST /workspaces/:id/import/cards/start` | member+, demo admin refused | `{importId, source, boardId? \| name, lanes, labels, people, totalCards}` → board id, list and label maps. Idempotent per `importId`. New board: limit 20 boards an hour; existing board: 20 starts an hour; its rev goes up, with one activity row per list and label made, only when something is made. |
 | `POST /boards/:id/import/cards` | board write, demo admin refused | one chunk: 1–40 cards, ≤ 48 KB, every card re-validated (`checkGenCard`); people resolved on the server by name among the board's people; sub-cards linked to a parent of the same import. Idempotent. |
 | `GET /workspaces/:id/export` | admin+ | `{available, max, today, running, latest}` (latest = the viewer's own newest export, without the file id) |
-| `POST /workspaces/:id/export` | admin+, demo admin refused, Team | queues the job. 202 `{export}`; 409 `export_running`; 429 `export_daily_limit`; 503 `export_unavailable`; 403 `plan_feature` |
+| `POST /workspaces/:id/export` | admin+ with a confirmed email, demo admin refused, Team | `{confirmName}` (422 when it is not the workspace's name) queues the job. 202 `{export}`; 409 `export_running`; 429 `export_daily_limit`; 503 `export_unavailable`; 403 `plan_feature` |
 | `GET /workspaces/:id/export/:exportId/download` | the requester, admin+ | 302 to a 5-minute signed link; 404 when not theirs, gone or expired |
 
 Order in every route: validator → `withViewer` → `requireAuth` → `withDb` → membership / board access (not a member:
@@ -140,7 +147,8 @@ Order in every route: validator → `withViewer` → `requireAuth` → `withDb` 
 2. People: the browser sends names; the server matches them (lower-cased, trimmed, exact) among the people the card
    may name (`nameable`: active workspace members who can see the board, and guests seated on it). A NEW board is private,
    so at start the matched workspace members are seated on it (`member`, or `viewer` for a workspace viewer); an
-   existing board seats nobody new. Names two people share are never guessed.
+   existing board seats nobody new. Names two people share are never guessed: a new board's cards are matched against the
+   whole workspace again, so a name stays ambiguous even when only one of its two people can see the private board.
 3. Reporter goes to the description footer, not to the card's people (a card has assignees only).
 4. Jira comment authors are account ids in Jira Cloud exports; they are not resolved (no Jira API call): written as
    `a Jira user` unless the field is a readable name.

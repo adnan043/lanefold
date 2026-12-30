@@ -130,23 +130,32 @@
   padding: 0.375rem 0.5rem;
   font-size: 0.75rem;
 }
+/* The card's cover: a block of colour inside the card, as on the app's board. */
+.tpl-cover {
+  display: block;
+  height: 1.5rem;
+  border-radius: var(--radius-sm, 4px);
+}
+.tpl-board-compact .tpl-cover {
+  height: 0.75rem;
+}
 .tpl-cover-red {
-  border-top: 6px solid var(--danger);
+  background: var(--danger);
 }
 .tpl-cover-green,
 .tpl-cover-lime {
-  border-top: 6px solid var(--success);
+  background: var(--success);
 }
 .tpl-cover-yellow,
 .tpl-cover-orange {
-  border-top: 6px solid var(--warning);
+  background: var(--warning);
 }
 .tpl-cover-blue,
 .tpl-cover-sky,
 .tpl-cover-purple,
 .tpl-cover-pink,
 .tpl-cover-grey {
-  border-top: 6px solid var(--info);
+  background: var(--info);
 }
 .tpl-labels,
 .tpl-badges {

@@ -2,7 +2,7 @@ import {starterById} from '../content/templates';
 import {isCoverColor} from '../lib/card-cover';
 import {FIELD_VALUE_LIMITS, parseFieldUrl} from '../lib/field-values';
 import {FIELD_LIMITS, FIELD_TYPES, OPTION_TYPES, type FieldType} from './field-shapes';
-import {crossRules, MAX_BUTTONS, MAX_FLOWS_PER_BOARD, parseName, readConfig, type Condition, type FlowAction, type FlowConfig, type Trigger} from './flows/config';
+import {crossRules, MAX_BUTTONS, MAX_FLOWS_PER_BOARD, parseName, readConfig, SETTABLE_FIELD_TYPES, type Condition, type FlowAction, type FlowConfig, type Trigger} from './flows/config';
 import {hasUnstorableChars, HEX_RE, type FieldError} from './validation';
 
 /**
@@ -52,8 +52,6 @@ const PRIORITIES = ['none', 'low', 'medium', 'high', 'urgent'] as const;
 type Priority = (typeof PRIORITIES)[number];
 /** Field types a template's field value may carry (a person value never travels; a person field's definition does). */
 const VALUE_TYPES: readonly FieldType[] = ['text', 'number', 'date', 'checkbox', 'dropdown', 'multi', 'url'];
-/** Field types a flow's `set_field` may set (routes/flows.ts SETTABLE_FIELD_TYPES). */
-const SETTABLE = ['text', 'number', 'checkbox', 'dropdown'];
 
 export type TplList = {name: string; color: string | null; wipLimit: number | null};
 export type TplLabel = {name: string; color: string};
@@ -374,7 +372,7 @@ export function templateFlowFits(config: FlowConfig, counts: Counts): boolean {
       case 'set_field': {
         if (!ref(a.fieldId, counts.fields.length)) return false;
         const field = counts.fields[a.fieldId - 1]!;
-        if (!SETTABLE.includes(field.type)) return false;
+        if (!SETTABLE_FIELD_TYPES.includes(field.type)) return false;
         if (a.value === null) break;
         if (field.type === 'dropdown' && !(typeof a.value === 'number' && Number.isSafeInteger(a.value) && ref(a.value, field.options.length))) return false;
         if (field.type === 'text' && typeof a.value !== 'string') return false;
@@ -480,7 +478,7 @@ function actionToTemplate(
     }
     case 'set_field': {
       const f = maps.fields.get(a.fieldId);
-      if (!f || !SETTABLE.includes(f.type)) return null;
+      if (!f || !SETTABLE_FIELD_TYPES.includes(f.type)) return null;
       if (f.type === 'dropdown' && typeof a.value === 'number') {
         const o = f.options.get(a.value);
         return o === undefined ? null : {type: 'set_field', fieldId: f.index + 1, value: o + 1};

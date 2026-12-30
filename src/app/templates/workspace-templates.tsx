@@ -12,7 +12,7 @@ export const previewColumns = (lists: number): number => Math.max(1, Math.min(6,
  * The workspace's own board templates, under the starters of "Start a new board". Nothing while loading or when the
  * workspace has none (the starters stay the way in); an error says so with Retry. Picking one opens the New board dialog.
  */
-export function WorkspaceTemplates({query, items, onPick}: {workspaceId: number; query: UseQueryResult<BoardTemplateList>; items: BoardTemplateItem[]; onPick: (choice: TemplateChoice) => void}) {
+export function WorkspaceTemplates({query, items, onPick}: {query: UseQueryResult<BoardTemplateList>; items: BoardTemplateItem[]; onPick: (choice: TemplateChoice) => void}) {
   const t = useT();
   if (query.error) {
     return (

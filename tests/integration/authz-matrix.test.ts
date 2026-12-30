@@ -415,7 +415,7 @@ const TABLE: Row[] = [
   }),
   // ---- workspace-export.ts (roadmap item 18): owners and admins; a Team feature (the Free fixture answers 403 plan_feature) ---
   row('GET /workspaces/:id/export', 'resource', {path: r => `/workspaces/${r.ws}/export`, min: 'admin'}),
-  row('POST /workspaces/:id/export', 'resource', {path: r => `/workspaces/${r.ws}/export`, min: 'admin', note: 'Team plan: workspace-export.test.ts checks the allowed start'}),
+  row('POST /workspaces/:id/export', 'resource', {path: r => `/workspaces/${r.ws}/export`, body: () => ({confirmName: 'zqx-not-the-name'}), min: 'admin', note: 'Team plan: workspace-export.test.ts checks the allowed start'}),
   row('GET /workspaces/:id/export/:exportId/download', 'resource', {path: r => `/workspaces/${r.ws}/export/999999/download`, min: 'admin', noPositive: true}),
   row('GET /boards/:id/export.json', 'resource', {path: r => `/boards/${r.board}/export.json`, min: 'admin', priv: true, noPositive: true}),
   row('GET /boards/:id/export.csv', 'resource', {path: r => `/boards/${r.board}/export.csv`, min: 'admin', priv: true, noPositive: true}),

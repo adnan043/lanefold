@@ -1,7 +1,8 @@
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
+import {useState, type FormEvent} from 'react';
 
 import {useI18n, useT, type MessageKey} from '../../i18n';
-import {Button, buttonClass, Icon, LoadingBlock, Notice, useToast} from '../../portal/ui';
+import {Button, buttonClass, Field, Icon, LoadingBlock, Modal, Notice, useToast} from '../../portal/ui';
 import {call} from '../api';
 import {bytesLabel} from '../cards/parts';
 import {Link} from '../nav';
@@ -30,13 +31,11 @@ const statusKey = (workspaceId: number) => ['workspace-export', workspaceId];
  * Settings › Import and export › Export the workspace (roadmap item 18, docs/product/features/import-export.md). Owners and
  * admins only (the parent mounts it for them); Team plan. The file is made by a background job: this section shows its
  * state (polled while it runs) and, when ready, a Download link to the route that checks access and redirects to a
- * short-lived link. Nothing here holds a file id or a link to storage.
+ * short-lived link. Starting one asks for the workspace's name, typed (security.md A07). Nothing here holds a file id or a link to storage.
  */
-export function WorkspaceExport({workspaceId}: {workspaceId: number}) {
+export function WorkspaceExport({workspaceId, workspaceName}: {workspaceId: number; workspaceName: string}) {
   const t = useT();
   const {errorMessage, formatDateTime, formatNumber} = useI18n();
-  const toast = useToast();
-  const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: statusKey(workspaceId),
     queryFn: () => call<ExportStatus>('GET', `/workspaces/${workspaceId}/export`),
@@ -45,14 +44,7 @@ export function WorkspaceExport({workspaceId}: {workspaceId: number}) {
       return s === 'queued' || s === 'running' ? 5000 : false;
     },
   });
-  const start = useMutation({
-    mutationFn: () => call<{export: ExportRow}>('POST', `/workspaces/${workspaceId}/export`),
-    onSuccess: () => {
-      toast.success(t('workspaceExport.started'));
-      void queryClient.invalidateQueries({queryKey: statusKey(workspaceId)});
-    },
-  });
-
+  const [asking, setAsking] = useState(false);
   const data = query.data;
   const latest = data?.latest ?? null;
   const busy = latest?.status === 'queued' || latest?.status === 'running' || !!data?.running;
@@ -92,19 +84,13 @@ export function WorkspaceExport({workspaceId}: {workspaceId: number}) {
           <SettingsRow label={t('workspaceExport.rowTitle')} description={t('workspaceExport.rowBody', {max: data.max})}>
             <Button
               icon="download"
-              pending={start.isPending}
-              pendingLabel={t('workspaceExport.starting')}
               disabled={busy || atLimit}
-              onClick={() => start.mutate()}>
+              onClick={() => setAsking(true)}>
               {t('workspaceExport.start')}
             </Button>
           </SettingsRow>
+          <ConfirmExport open={asking} onClose={() => setAsking(false)} workspaceId={workspaceId} workspaceName={workspaceName} days={data.keepDays} />
           <div className="lf-set-pad" aria-live="polite">
-            {start.isError && (
-              <p className="field-error" role="alert">
-                {errorMessage(start.error)}
-              </p>
-            )}
             {atLimit && !busy && <Notice tone="info">{t('workspaceExport.dailyLimit', {max: data.max})}</Notice>}
             {!latest && data.running && <p className="muted">{t('workspaceExport.otherRunning')}</p>}
             {latest && (latest.status === 'queued' || latest.status === 'running') && (
@@ -142,5 +128,81 @@ export function WorkspaceExport({workspaceId}: {workspaceId: number}) {
         </>
       )}
     </SettingsSection>
+  );
+}
+
+/** Everything in the workspace leaves in one file: the name is typed first, as for archiving (settings/workspace.tsx). */
+function ConfirmExport({open, onClose, workspaceId, workspaceName, days}: {open: boolean; onClose: () => void; workspaceId: number; workspaceName: string; days: number}) {
+  const t = useT();
+  const {errorMessage} = useI18n();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const [typed, setTyped] = useState('');
+  const [mismatch, setMismatch] = useState(false);
+  const start = useMutation({
+    mutationFn: (confirmName: string) => call<{export: ExportRow}>('POST', `/workspaces/${workspaceId}/export`, {confirmName}),
+  });
+  const matches = typed.trim() === workspaceName.trim();
+  const finish = () => {
+    setTyped('');
+    setMismatch(false);
+    start.reset();
+    onClose();
+  };
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (start.isPending) return;
+    setMismatch(!matches);
+    if (!matches) {
+      document.getElementById('f-export-confirm')?.focus();
+      return;
+    }
+    try {
+      await start.mutateAsync(typed.trim());
+    } catch {
+      return; // Shown in the form below.
+    }
+    toast.success(t('workspaceExport.started'));
+    void queryClient.invalidateQueries({queryKey: statusKey(workspaceId)});
+    finish();
+  };
+  return (
+    <Modal
+      open={open}
+      onClose={finish}
+      dismissible={!start.isPending}
+      title={t('workspaceExport.title')}
+      description={t('workspaceExport.description', {days})}
+      footer={
+        <>
+          <Button variant="secondary" onClick={finish} disabled={start.isPending}>
+            {t('common.cancel')}
+          </Button>
+          <Button type="submit" form="export-form" pending={start.isPending} pendingLabel={t('workspaceExport.starting')}>
+            {t('workspaceExport.start')}
+          </Button>
+        </>
+      }>
+      <form id="export-form" noValidate className="lf-form" onSubmit={event => void submit(event)}>
+        <Field id="f-export-confirm" label={t('workspaceSettings.archive.confirmLabel', {name: workspaceName})} error={mismatch ? t('workspaceSettings.archive.mismatch') : undefined}>
+          <input
+            type="text"
+            value={typed}
+            placeholder={workspaceName}
+            autoComplete="off"
+            disabled={start.isPending}
+            onChange={event => {
+              setTyped(event.target.value);
+              if (event.target.value.trim() === workspaceName.trim()) setMismatch(false);
+            }}
+          />
+        </Field>
+        {start.isError && (
+          <p className="field-error" role="alert">
+            {errorMessage(start.error)}
+          </p>
+        )}
+      </form>
+    </Modal>
   );
 }

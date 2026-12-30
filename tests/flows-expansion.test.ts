@@ -309,6 +309,12 @@ describe('review fixes', () => {
   it('shows a UTC slot in the viewer\'s zone for the editor\'s hints', () => {
     expect(localSlot('en-GB', 'UTC', 9)).toBeNull();
     expect(localSlot('en-GB', 'Asia/Kolkata', 9)).toBe('14:30');
-    expect(localSlot('en-GB', 'Australia/Sydney', 20, {every: 'week', day: 1})).toBe('Tuesday 07:00');
+    expect(localSlot('en-GB', 'Australia/Sydney', 20, {every: 'week', day: 1}, day('2026-12-30'))).toBe('Tuesday 07:00');
+    // Summer time: the hour is read on the slot's coming date, not on a fixed winter day.
+    expect(localSlot('en-GB', 'America/New_York', 14, undefined, day('2026-07-15'))).toBe('10:00');
+    expect(localSlot('en-GB', 'America/New_York', 14, undefined, day('2026-01-15'))).toBe('09:00');
+    expect(localSlot('en-GB', 'America/New_York', 14, {every: 'week', day: 7}, day('2026-07-15'))).toBe('Sunday 10:00');
+    // Day 1 of the next month (the 1st has passed): November 1st 2026 is after the clocks went back.
+    expect(localSlot('en-GB', 'America/New_York', 14, {every: 'month', day: 1}, day('2026-10-15'))).toBe('09:00');
   });
 });

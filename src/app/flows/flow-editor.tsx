@@ -74,13 +74,17 @@ const fieldId = (name: string) => `flow-${name.replace(/\./g, '-')}`;
 
 /**
  * A UTC slot in the viewer's own zone ("Monday 19:00"), for the hints next to the UTC hour pickers; null when the viewer
- * is on UTC or the hour is not a number. `day`: 1..7 (ISO week day) for a weekly slot, 1..28 for a monthly one.
+ * is on UTC or the hour is not a number. `day`: 1..7 (ISO week day) for a weekly slot, 1..28 for a monthly one. Read on
+ * the slot's coming date (`now`), so summer time counts.
  */
-export function localSlot(locale: string, timeZone: string, hour: number, day?: {every: 'week' | 'month'; day: number}): string | null {
+export function localSlot(locale: string, timeZone: string, hour: number, day?: {every: 'week' | 'month'; day: number}, now: Date = new Date()): string | null {
   if (!Number.isInteger(hour) || hour < 0 || hour > 23 || !timeZone || timeZone === 'UTC') return null;
   try {
-    // January 2024 began on a Monday: day N of it is ISO week day N for N = 1..7.
-    const date = new Date(Date.UTC(2024, 0, day?.day ?? 1, hour));
+    const [year, month, today] = [now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()];
+    const slot = (date: number, inMonth = month) => new Date(Date.UTC(year, inMonth, date, hour));
+    let date = slot(today);
+    if (day?.every === 'week') date = slot(today + ((day.day - (now.getUTCDay() || 7) + 7) % 7));
+    else if (day?.every === 'month') date = slot(day.day, day.day < today ? month + 1 : month);
     const time: Intl.DateTimeFormatOptions = {hour: '2-digit', minute: '2-digit', timeZone};
     if (day?.every === 'week') return new Intl.DateTimeFormat(locale, {...time, weekday: 'long'}).format(date);
     const sameDay = new Intl.DateTimeFormat('en-CA', {day: 'numeric', timeZone}).format(date) === String(date.getUTCDate());

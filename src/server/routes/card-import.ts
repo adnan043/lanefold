@@ -17,17 +17,18 @@ import {
 } from '../../lib/card-import';
 import type {ImpLabel, ImpLane} from '../../lib/trello-import';
 import {problem, requireAuth, withDb, withViewer} from '../../platform/guards';
-import {bumpRev} from '../board-rev';
+import {BOARD_LOCK_TIMEOUT, BoardGone, bumpRev} from '../board-rev';
 import {seatFilter} from '../card-board-move';
 import {reserveCardNumbers} from '../card-number';
 import {isDemoViewer, refuseDemo} from '../demo-guard';
-import {boardLimitMessage, boardLimitReached, getEntitlements, MAX_CARDS_PER_LANE} from '../entitlements';
+import {boardLimitReached, getEntitlements, MAX_CARDS_PER_LANE} from '../entitlements';
 import {softCheck, softLimited} from '../soft-limit';
 import {SUB_CARDS_PER_PARENT} from '../sub-cards';
 import {idOf, intField, invalid, objectOf, textField, type FieldError} from '../validation';
 import {boardAccess, membership, notFound, rankOf, type BoardAccess} from '../workspaces';
-import {MAX_LANES, writeTx} from './boards';
-import {BOARDS_PER_HOUR, IMPORT_START, keysAtEnd, own, readMeta, recentBoards, startRecord, type StartMeta} from './import-export';
+import {createImportBoard, IMPORT_START, type ImportMaps, own, readMeta, startRecord, StartRefused, startRefusal, type StartMeta} from '../import-start';
+import {keysAtEnd} from '../position-keys';
+import {boardCapReached, BOARDS_PER_HOUR, MAX_LANES, recentBoards, writeTx} from './boards';
 
 /**
  * CSV and Jira import (roadmap item 18, docs/product/features/import-export.md). Mounted ONCE at `/` in `app.ts`.
@@ -78,7 +79,7 @@ function boardIdOf(v: unknown): number | null | false {
 /* ------------------------------------------------------------- validators */
 
 type Counts = {cards: number; lanes: number; labels: number; maxLaneCards: number; comments: number; subCards: number};
-type DryBody = {source: ImportSource; boardId: number | null; counts: Counts; laneCards: {name: string; cards: number}[]; people: string[]};
+type DryBody = {source: ImportSource; boardId: number | null; counts: Counts; laneCards: {name: string; cards: number}[]; labelNames: string[] | null; people: string[]};
 
 const dryRunBody = validator('json', (value, c) => {
   const v = objectOf(value);
@@ -107,10 +108,17 @@ const dryRunBody = validator('json', (value, c) => {
     laneCards.push({name: name.value, cards: n.value});
   }
   if (!lanes) errors.laneCards = {code: 'invalid', message: 'The lists are not valid.'};
+  // Optional (a tab opened before this field existed sends counts only): the names decide what an existing board lacks.
+  let labelNames: string[] | null = null;
+  if (v?.labelNames !== undefined) {
+    const parsed = Array.isArray(v.labelNames) && v.labelNames.length <= CARD_IMPORT_LIMITS.labels ? v.labelNames.map(n => textField(n, 1, CARD_IMPORT_LIMITS.labelName)) : null;
+    if (parsed?.every(n => n.ok)) labelNames = parsed.map(n => (n as {value: string}).value);
+    else errors.labelNames = {code: 'invalid', message: 'The labels are not valid.'};
+  }
   const people = checkPeople(v?.people);
   if (!people.ok) errors.people = {code: 'invalid', message: 'The people names are not valid.'};
   if (Object.keys(errors).length) return invalid(c, errors);
-  return {source: v!.source as ImportSource, boardId: boardId as number | null, counts: counts as Counts, laneCards, people: (people as {value: string[]}).value} satisfies DryBody;
+  return {source: v!.source as ImportSource, boardId: boardId as number | null, counts: counts as Counts, labelNames, laneCards, people: (people as {value: string[]}).value} satisfies DryBody;
 });
 
 type StartBody = {importId: string; source: ImportSource; boardId: number | null; name: string; lanes: ImpLane[]; labels: ImpLabel[]; people: string[]; totalCards: number};
@@ -183,23 +191,28 @@ const boardPeople = (access: BoardAccess, boardId: number, viewerId: number) =>
 /** SQL: everyone in the workspace (a NEW private board seats the ones matched). */
 const workspacePeople = (workspaceId: number) => Prisma.sql`SELECT m.user_id FROM workspace_members m WHERE m.workspace_id = ${workspaceId}`;
 
-type Match = {key: string; id: number; n: number; role: string | null};
+type Match = {key: string; id: number; n: number; role: string | null; allowed: boolean};
 
-/** Name keys → the ONE active person with that name among `people` (ambiguous names are left out). One query. */
-async function matchNames(db: PrismaClient | Tx, people: Prisma.Sql, workspaceId: number, names: readonly string[]) {
+/**
+ * Name keys → the ONE active person with that name among `people` (ambiguous names are left out). One query. `allowed`:
+ * only these may be named, but the name must still be the only one among ALL of `people` (a new board's chunk: a name
+ * two members share stays ambiguous even when only one of them can see the private board).
+ */
+async function matchNames(db: PrismaClient | Tx, people: Prisma.Sql, workspaceId: number, names: readonly string[], allowed?: Prisma.Sql) {
   const keys = [...new Set(names.map(nameKey))];
   const out = {ids: new Map<string, number>(), roles: new Map<number, string>(), ambiguous: 0};
   if (keys.length === 0) return out;
   const rows = await db.$queryRaw<Match[]>`
     SELECT lower(btrim(u.name)) AS key, min(u.id)::int AS id, count(*)::int AS n,
-           min((SELECT wm.role FROM workspace_members wm WHERE wm.workspace_id = ${workspaceId} AND wm.user_id = u.id)) AS role
+           min((SELECT wm.role FROM workspace_members wm WHERE wm.workspace_id = ${workspaceId} AND wm.user_id = u.id)) AS role,
+           bool_and(${allowed ? Prisma.sql`u.id IN (${allowed})` : Prisma.sql`true`}) AS allowed
     FROM (${people}) p JOIN users u ON u.id = p.user_id
     WHERE u.status = 'active' AND lower(btrim(u.name)) = ANY(${keys}::text[])
     GROUP BY 1
     LIMIT ${keys.length}::int`;
   for (const r of rows) {
     if (r.n > 1) out.ambiguous++;
-    else {
+    else if (r.allowed) {
       out.ids.set(r.key, r.id);
       if (r.role) out.roles.set(r.id, r.role);
     }
@@ -258,8 +271,10 @@ export const cardImportRoutes = new Hono()
     const laneByName = new Map(lanes.map(l => [nameKey(l.name), l.cardCount]));
     const newLanes = access ? body.laneCards.filter(l => !laneByName.has(nameKey(l.name))).length : n.lanes;
     if (lanes.length + newLanes > CARD_IMPORT_LIMITS.lanes) problems.push({code: 'too_many_lanes', limit: CARD_IMPORT_LIMITS.lanes, value: lanes.length + newLanes});
-    // An existing board's labels are matched by name at start (which decides exactly); here only a board already full.
-    if (access ? n.labels > 0 && labels.length >= LABELS_PER_BOARD : n.labels > LABELS_PER_BOARD) problems.push({code: 'too_many_labels', limit: LABELS_PER_BOARD, value: labels.length + n.labels});
+    // An existing board's labels are matched by name, as at start; without the names, only a board already full is known.
+    const haveLabels = new Set(labels.map(l => nameKey(l.name)));
+    const newLabels = !access ? n.labels : body.labelNames ? new Set(body.labelNames.map(nameKey).filter(k => !haveLabels.has(k))).size : labels.length >= LABELS_PER_BOARD ? n.labels : 0;
+    if (newLabels > 0 && labels.length + newLabels > LABELS_PER_BOARD) problems.push({code: 'too_many_labels', limit: LABELS_PER_BOARD, value: labels.length + newLabels});
     const laneList = body.laneCards;
     const fullest = access ? Math.max(0, ...laneList.map(l => (laneByName.get(nameKey(l.name)) ?? 0) + l.cards)) : n.maxLaneCards;
     if (fullest > MAX_CARDS_PER_LANE) problems.push({code: 'lane_full', limit: MAX_CARDS_PER_LANE, value: fullest});
@@ -299,36 +314,36 @@ export const cardImportRoutes = new Hono()
     if (target && 'status' in target) return c.json(target.body, target.status);
     const access: BoardAccess | null = target ? target.access : null;
     if (ent?.readOnly) return readOnly(c);
-    const limited = access ? await softLimited(userId, 'import-start', STARTS_PER_HOUR, 3600) : (await recentBoards(db, workspaceId, userId)) >= BOARDS_PER_HOUR;
-    if (limited) {
+    // A new board's hourly cap is decided inside the transaction, under the per-user lock.
+    if (access && (await softLimited(userId, 'import-start', STARTS_PER_HOUR, 3600))) {
       c.header('Retry-After', '600');
-      return c.json(problem(access ? 'rate_limited' : 'board_rate_limited', access ? 'You started many imports in the last hour. Try again later.' : 'You created many boards in the last hour. Try again later.'), 429);
+      return c.json(problem('rate_limited', 'You started many imports in the last hour. Try again later.'), 429);
     }
     // The people of a new board are matched among the whole workspace (they get a seat); of an existing board, among its people.
     const matched = await matchNames(db, access ? boardPeople(access, body.boardId!, userId) : workspacePeople(workspaceId), workspaceId, body.people);
 
-    const out = await writeTx(db, async tx => {
-      // An existing board's row lock first (every write to a board takes it), then this import's key.
-      const rev = access ? await bumpRev(tx, body.boardId!, workspaceId) : 1n;
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${userId}::int, hashtext(${body.importId}))`;
-      const again = await startRecord(tx, userId, body.importId);
-      const againMeta = again ? readMeta(again.meta) : null;
-      if (againMeta) return {meta: againMeta, resumed: true};
-      const made = access ? await intoBoard(tx, workspaceId, body.boardId!, body, rev) : await newBoard(tx, workspaceId, userId, body, ent?.limits.maxBoards ?? null, matched);
-      if (typeof made === 'string') return made;
-      const meta: StartMeta = {source: body.source, workspaceId, boardId: made.boardId, totalCards: body.totalCards, lanes: made.lanes, labels: made.labels};
-      await tx.auditEvent.create({
-        data: {actorUserId: userId, action: IMPORT_START, targetType: 'import', targetId: body.importId, meta: meta as unknown as Prisma.InputJsonObject},
-        select: {id: true},
+    try {
+      const out = await writeTx(db, async tx => {
+        // Two starts with one key queue here; the second finds the first one's record and changes nothing.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${userId}::int, hashtext(${body.importId}))`;
+        const again = await startRecord(tx, userId, body.importId);
+        const againMeta = again ? readMeta(again.meta) : null;
+        if (againMeta) return {meta: againMeta, resumed: true};
+        const made = access ? await intoBoard(tx, workspaceId, userId, body.boardId!, body) : await newBoard(tx, workspaceId, userId, body, ent?.limits.maxBoards ?? null, matched);
+        const meta: StartMeta = {source: body.source, workspaceId, boardId: made.boardId, totalCards: body.totalCards, lanes: made.lanes, labels: made.labels, ...(access ? {} : {newBoard: true})};
+        await tx.auditEvent.create({
+          data: {actorUserId: userId, action: IMPORT_START, targetType: 'import', targetId: body.importId, meta: meta as unknown as Prisma.InputJsonObject},
+          select: {id: true},
+        });
+        // A new board's own activity row, as the Trello import; an existing board gets one `card.created` per card (chunks).
+        if (!access) await tx.activity.create({data: {workspaceId, boardId: made.boardId, actorId: userId, kind: 'board.created', meta: {name: body.name, imported: true}}});
+        return {meta, resumed: false};
       });
-      // A new board's own activity row, as the Trello import; an existing board gets one `card.created` per card (chunks).
-      if (!access) await tx.activity.create({data: {workspaceId, boardId: made.boardId, actorId: userId, kind: 'board.created', meta: {name: body.name, imported: true}}});
-      return {meta, resumed: false};
-    });
-    if (out === 'board_limit') return c.json(problem('board_limit_reached', boardLimitMessage(ent?.limits.maxBoards ?? 0)), 409);
-    if (out === 'lane_limit') return c.json(problem('limit_reached', `A board holds up to ${MAX_LANES} lists.`), 409);
-    if (out === 'label_limit') return c.json(problem('limit_reached', `A board holds up to ${LABELS_PER_BOARD} labels.`), 409);
-    return c.json({board: {id: out.meta.boardId}, lanes: out.meta.lanes, labels: out.meta.labels, resumed: out.resumed}, out.resumed ? 200 : 201);
+      return c.json({board: {id: out.meta.boardId}, lanes: out.meta.lanes, labels: out.meta.labels, resumed: out.resumed}, out.resumed ? 200 : 201);
+    } catch (error) {
+      if (error instanceof StartRefused) return startRefusal(c, error.reason, ent?.limits.maxBoards ?? 0, {lanes: MAX_LANES, labels: LABELS_PER_BOARD});
+      throw error;
+    }
   })
 
   /* -------------------------------------------------------------- chunk */
@@ -354,7 +369,11 @@ export const cardImportRoutes = new Hono()
     const meta = record ? readMeta(record.meta) : null;
     if (!meta || meta.boardId !== boardId || meta.workspaceId !== workspaceId || !isSource(meta.source)) return notFound(c, 'import');
     const names = body.cards.flatMap(card => card.people);
-    const people = names.length ? await matchNames(db, boardPeople(access, boardId, userId), workspaceId, names) : null;
+    const nameable = boardPeople(access, boardId, userId);
+    // A new board's names were matched among the whole workspace at start: the same people decide here who is ambiguous.
+    const people = !names.length ? null
+      : meta.newBoard ? await matchNames(db, Prisma.sql`${workspacePeople(workspaceId)} UNION ${nameable}`, workspaceId, names, nameable)
+      : await matchNames(db, nameable, workspaceId, names);
 
     let result: {created: number; skipped: number; unlinked: number; rev: bigint};
     try {
@@ -467,44 +486,28 @@ export const cardImportRoutes = new Hono()
 
 /* ---------------------------------------------------------------- helpers */
 
-/** A new private board with the import's lists and labels; the matched workspace members get a seat. */
+/** A new private board; the matched workspace members get a seat (owners and admins see every board already). */
 async function newBoard(
   tx: Tx, workspaceId: number, userId: number, body: StartBody, maxBoards: number | null,
   matched: {ids: Map<string, number>; roles: Map<number, string>}
-): Promise<{boardId: number; lanes: Record<string, number>; labels: Record<string, number>} | 'board_limit'> {
-  if (maxBoards !== null && (await boardLimitReached(tx, workspaceId, maxBoards))) return 'board_limit';
-  const board = await tx.board.create({
-    data: {workspaceId, name: body.name, visibility: 'private', bgKind: 'color', rev: 1n, createdBy: userId},
-    select: {id: true},
-  });
-  // The importer is a board admin; the people the file names get a seat (owners and admins see every board already).
+): Promise<ImportMaps> {
+  if (await boardCapReached(tx, workspaceId, userId)) throw new StartRefused('rate');
+  if (maxBoards !== null && (await boardLimitReached(tx, workspaceId, maxBoards))) throw new StartRefused('board_limit');
   const seats = [...new Set(matched.ids.values())]
     .filter(id => id !== userId && matched.roles.has(id) && matched.roles.get(id) !== 'owner' && matched.roles.get(id) !== 'admin')
-    .map(id => ({boardId: board.id, workspaceId, userId: id, role: matched.roles.get(id) === 'viewer' ? 'viewer' : 'member'}));
-  await tx.boardMember.createMany({data: [{boardId: board.id, workspaceId, userId, role: 'admin'}, ...seats], skipDuplicates: true});
-  const laneKeys = keysAtEnd(null, body.lanes.length);
-  const lanes = body.lanes.length
-    ? await tx.lane.createManyAndReturn({
-        data: body.lanes.map((l, i) => ({boardId: board.id, workspaceId, name: l.name, position: laneKeys[i]!, updatedRev: 1n})),
-        select: {id: true, position: true},
-      })
-    : [];
-  const labels = body.labels.length
-    ? await tx.label.createManyAndReturn({data: body.labels.map(l => ({boardId: board.id, workspaceId, name: l.name, colorHex: l.color})), select: {id: true}})
-    : [];
-  const laneByKey = new Map(lanes.map(l => [l.position, l.id]));
-  const laneMap: Record<string, number> = Object.create(null);
-  body.lanes.forEach((l, i) => (laneMap[l.ext] = laneByKey.get(laneKeys[i]!)!));
-  const labelIds = labels.map(l => l.id).sort((a, b) => a - b);
-  const labelMap: Record<string, number> = Object.create(null);
-  body.labels.forEach((l, i) => (labelMap[l.ext] = labelIds[i]!));
-  return {boardId: board.id, lanes: laneMap, labels: labelMap};
+    .map(id => ({userId: id, role: matched.roles.get(id) === 'viewer' ? 'viewer' : 'member'}));
+  return createImportBoard(tx, {workspaceId, userId, name: body.name, lanes: body.lanes, labels: body.labels, seats});
 }
 
-/** An existing board: lists and labels matched by name (open lists only), the rest made at the end. Under the board lock. */
-async function intoBoard(
-  tx: Tx, workspaceId: number, boardId: number, body: StartBody, rev: bigint
-): Promise<{boardId: number; lanes: Record<string, number>; labels: Record<string, number>} | 'lane_limit' | 'label_limit'> {
+/**
+ * An existing board: lists and labels matched by name (open lists only), the rest made at the end, each with its
+ * activity row. The board's row is locked first; its rev goes up only when something is made.
+ */
+async function intoBoard(tx: Tx, workspaceId: number, userId: number, boardId: number, body: StartBody): Promise<ImportMaps> {
+  const live = await tx.$queryRaw<{id: number}[]>`
+    WITH lt AS (SELECT set_config('lock_timeout', ${BOARD_LOCK_TIMEOUT}, true))
+    SELECT id FROM boards WHERE id = ${boardId} AND workspace_id = ${workspaceId} AND EXISTS (SELECT 1 FROM lt) FOR UPDATE`;
+  if (!live.length) throw new BoardGone();
   const [lanes, labels] = await Promise.all([
     tx.lane.findMany({where: {workspaceId, boardId, archivedAt: null}, orderBy: [{position: 'asc'}, {id: 'asc'}], take: MAX_LANES, select: {id: true, name: true, position: true}}),
     tx.label.findMany({where: {workspaceId, boardId}, orderBy: {id: 'asc'}, take: LABELS_PER_BOARD, select: {id: true, name: true}}),
@@ -515,21 +518,32 @@ async function intoBoard(
   for (const l of labels) if (!labelByName.has(nameKey(l.name))) labelByName.set(nameKey(l.name), l.id);
   const newLanes = body.lanes.filter(l => !laneByName.has(nameKey(l.name)));
   const newLabels = body.labels.filter(l => !labelByName.has(nameKey(l.name)));
-  if (lanes.length + newLanes.length > MAX_LANES) return 'lane_limit';
-  if (labels.length + newLabels.length > LABELS_PER_BOARD) return 'label_limit';
-  const keys = keysAtEnd(lanes[lanes.length - 1]?.position ?? null, newLanes.length);
-  if (newLanes.length) {
-    const made = await tx.lane.createManyAndReturn({
-      data: newLanes.map((l, i) => ({boardId, workspaceId, name: l.name, position: keys[i]!, updatedRev: rev})),
-      select: {id: true, position: true},
-    });
-    const byKey = new Map(made.map(l => [l.position, l.id]));
-    newLanes.forEach((l, i) => laneByName.set(nameKey(l.name), byKey.get(keys[i]!)!));
-  }
-  if (newLabels.length) {
-    const made = await tx.label.createManyAndReturn({data: newLabels.map(l => ({boardId, workspaceId, name: l.name, colorHex: l.color})), select: {id: true}});
-    const ids = made.map(l => l.id).sort((a, b) => a - b);
-    newLabels.forEach((l, i) => labelByName.set(nameKey(l.name), ids[i]!));
+  if (lanes.length + newLanes.length > MAX_LANES) throw new StartRefused('lane_limit');
+  if (labels.length + newLabels.length > LABELS_PER_BOARD) throw new StartRefused('label_limit');
+  if (newLanes.length || newLabels.length) {
+    const rev = await bumpRev(tx, boardId, workspaceId);
+    const activity: Prisma.ActivityCreateManyInput[] = [];
+    if (newLanes.length) {
+      const keys = keysAtEnd(lanes[lanes.length - 1]?.position ?? null, newLanes.length);
+      const made = await tx.lane.createManyAndReturn({
+        data: newLanes.map((l, i) => ({boardId, workspaceId, name: l.name, position: keys[i]!, updatedRev: rev})),
+        select: {id: true, position: true},
+      });
+      const byKey = new Map(made.map(l => [l.position, l.id]));
+      newLanes.forEach((l, i) => {
+        laneByName.set(nameKey(l.name), byKey.get(keys[i]!)!);
+        activity.push({workspaceId, boardId, actorId: userId, kind: 'lane.created', meta: {name: l.name}});
+      });
+    }
+    if (newLabels.length) {
+      const made = await tx.label.createManyAndReturn({data: newLabels.map(l => ({boardId, workspaceId, name: l.name, colorHex: l.color})), select: {id: true}});
+      const ids = made.map(l => l.id).sort((a, b) => a - b);
+      newLabels.forEach((l, i) => {
+        labelByName.set(nameKey(l.name), ids[i]!);
+        activity.push({workspaceId, boardId, actorId: userId, kind: 'label.created', meta: {labelId: ids[i]!}});
+      });
+    }
+    await tx.activity.createMany({data: activity});
   }
   const laneMap: Record<string, number> = Object.create(null);
   for (const l of body.lanes) laneMap[l.ext] = laneByName.get(nameKey(l.name))!;

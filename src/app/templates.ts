@@ -1,5 +1,5 @@
 import type {MessageKey} from '../i18n';
-import {attemptKey, createFromTemplate} from './templates/board-templates';
+import {newAttemptKey, createFromTemplate} from './templates/board-templates';
 
 /**
  * Starter boards. Their content (labels, sample cards, a flow) is repo content (`src/content/templates.ts`) the server
@@ -24,7 +24,7 @@ export async function createBoardFromTemplate(
   id: TemplateId,
   name: string,
   t: (key: MessageKey) => string,
-  {cards = true, key = attemptKey()}: {cards?: boolean; key?: string} = {}
+  {cards = true, key = newAttemptKey()}: {cards?: boolean; key?: string} = {}
 ): Promise<number> {
   const template = TEMPLATES.find(item => item.id === id) ?? TEMPLATES[0]!;
   const lanes = template.lanes.map(lane => t(lane).slice(0, 80));
