@@ -18,10 +18,12 @@ import {useWriteCooldown} from '../write-cooldown';
 import {useWorkspace} from '../workspace';
 import {SettingsPage, SettingsRow, SettingsSection} from './parts';
 import {ImportCards} from './import-cards';
+import {AttachmentZipField, FilesProgress, useFileUploads, type FilesPlan} from './import-files';
+import {dropReplacedLinks, trelloFileRefs, type FileRef} from '../../lib/import-files';
 import {WorkspaceExport} from './workspace-export';
 
 type DryRun = {canImport: boolean; problems: {code: string; limit?: number; value?: number}[]};
-type Loaded = {workspaceId: number; fileName: string; plan: ImportPlan; summary: ImportSummary; warnings: ImportWarning[]; dry: DryRun; importId: string};
+type Loaded = {workspaceId: number; fileName: string; plan: ImportPlan; summary: ImportSummary; warnings: ImportWarning[]; dry: DryRun; importId: string; fileRefs: FileRef[]};
 type Stage = 'idle' | 'checking' | 'ready' | 'importing' | 'failed' | 'done';
 type Row = {key: string; label: string; count: number};
 
@@ -47,6 +49,9 @@ export function ImportExport() {
   const [progress, setProgress] = useState({done: 0, total: 0, starting: false});
   const [failure, setFailure] = useState<string | null>(null);
   const [result, setResult] = useState<{boardId: number; cards: number} | null>(null);
+  // Item 20: the optional ZIP of attachment files, matched to the cards by file name, uploaded after the cards.
+  const [files, setFiles] = useState<FilesPlan | null>(null);
+  const uploads = useFileUploads();
   // The board made by this import, kept so a retry resumes it (the server also remembers it by `importId`).
   const boardOf = useRef<{id: number; lanes: Record<string, number>} | null>(null);
   // Chunks the server confirmed for that board: a retry goes on from the next one instead of resending them all.
@@ -92,6 +97,8 @@ export function ImportExport() {
     setFailure(null);
     setResult(null);
     setLoaded(null);
+    setFiles(null);
+    uploads.reset();
     boardOf.current = null;
     confirmed.current = 0;
     if (file.size > IMPORT_LIMITS.fileBytes) {
@@ -124,7 +131,8 @@ export function ImportExport() {
         checklists: s.checklists,
         comments: s.comments,
       });
-      setLoaded({workspaceId: current.id, fileName: file.name, plan: parsed.plan, summary: s, warnings: parsed.warnings, dry, importId: newImportId()});
+      const fileRefs = trelloFileRefs(json, new Set(parsed.plan.cards.map(c => c.ext)));
+      setLoaded({workspaceId: current.id, fileName: file.name, plan: parsed.plan, summary: s, warnings: parsed.warnings, dry, importId: newImportId(), fileRefs});
       setStage('ready');
     } catch (error) {
       setFileError(errorMessage(error));
@@ -148,7 +156,8 @@ export function ImportExport() {
   const run = async () => {
     if (!loaded || !current || stage === 'importing' || !dryRunMatches(loaded, current.id)) return;
     const {plan, importId} = loaded;
-    const chunks = chunkCards(plan.cards);
+    // A matched file replaces the link Trello would otherwise get (the link needs a Trello sign-in).
+    const chunks = chunkCards(dropReplacedLinks(plan.cards, files?.match.matched ?? []));
     setStage('importing');
     setFailure(null);
     setProgress(p => ({done: p.done, total: plan.cards.length, starting: boardOf.current === null}));
@@ -177,6 +186,7 @@ export function ImportExport() {
         done += chunk.length;
         setProgress({done, total: plan.cards.length, starting: false});
       }
+      if (files?.match.matched.length) await uploads.run(boardId, importId, files);
       setResult({boardId, cards: plan.cards.length});
       setStage('done');
       void queryClient.invalidateQueries({queryKey: ['boards']});
@@ -283,6 +293,9 @@ export function ImportExport() {
                   </Notice>
                 )}
                 {loaded.summary.comments > 0 && <p className="muted">{t('importExport.comments.note')}</p>}
+                {loaded.fileRefs.length > 0 && (
+                  <AttachmentZipField id="f-trello-zip" workspaceId={current.id} refs={loaded.fileRefs} value={files} onChange={setFiles} disabled={stage === 'importing' || boardOf.current !== null} />
+                )}
               </>
             )}
 
@@ -294,6 +307,8 @@ export function ImportExport() {
                 </p>
               </div>
             )}
+
+            {(stage === 'importing' || stage === 'done' || stage === 'failed') && <FilesProgress progress={uploads.progress} />}
 
             {stage === 'failed' && failure && (
               <p className="field-error" role="alert">

@@ -82,6 +82,21 @@ export async function realtimeUsable(): Promise<boolean> {
   }
 }
 
+/**
+ * Item 20 ("Download with files"): reads a short storage link the server just handed out (export-files.ts). A plain
+ * `fetch` on purpose: NO credentials and NO headers, so neither the session cookie nor the Preview's session header
+ * (`siteFetch`) ever reaches the storage host. Only for links from the Site API; never for anything else.
+ */
+export async function fetchStorageLink(url: string, signal?: AbortSignal): Promise<Response> {
+  if (!/^https:\/\//.test(url) && !url.startsWith('/site-api/dev-files/')) throw new ApiError('That link is not a storage link.', 0, 'network');
+  try {
+    return await fetch(url, {credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal});
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new ApiError('We could not reach the file storage.', 0, 'network');
+  }
+}
+
 /** Wire shapes (`src/server/routes/boards.ts`). Revisions are strings (bigint). */
 export type WorkspaceT = {
   id: number;

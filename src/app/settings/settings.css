@@ -1359,3 +1359,23 @@
   font-size: var(--set-small);
   overflow-wrap: anywhere;
 }
+
+/* Item 20: attachment files in import and export (import-files.tsx, files-download.tsx). */
+.lf-io-files {
+  display: grid;
+  gap: var(--space-2, 0.5rem);
+  margin-block: var(--space-3, 0.75rem);
+}
+.lf-io-skipped summary {
+  cursor: pointer;
+}
+.lf-io-skipped ul {
+  max-height: 16rem;
+  overflow: auto;
+  margin: 0.5rem 0 0;
+  padding-inline-start: 1.25rem;
+}
+.lf-io-skipped-path {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  word-break: break-all;
+}

@@ -1,5 +1,5 @@
 import {useInfiniteQuery, useQueryClient} from '@tanstack/react-query';
-import {useEffect, useRef, useState, type ChangeEvent, type DragEvent} from 'react';
+import {useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent} from 'react';
 
 import {useI18n, useT, type MessageKey} from '../../i18n';
 import {
@@ -18,6 +18,10 @@ import {
   type Unread,
 } from '../../lib/card-import';
 import {parseCsv} from '../../lib/csv';
+import {jiraFileRefs} from '../../lib/import-files';
+import {planFromLanefold, readWorkspace, WORKSPACE_JSON_MAX, WORKSPACE_JSON_PATH, type Workspace} from '../../lib/lanefold-import';
+import {AttachmentZipField, FilesProgress, FilesSummary, openZip, planFiles, useFileUploads, ZipRefused, type FilesPlan} from './import-files';
+import {readEntry, type ZipIndex} from './zip-browser';
 import {Button, buttonClass, DataTable, Field, Icon, Notice, ProgressBar, Select, useToast} from '../../portal/ui';
 import {ApiError, call} from '../api';
 import {Link} from '../nav';
@@ -31,8 +35,9 @@ type DryRun = {
   people: {total: number; matched: number; ambiguous: number; unmatched: number};
 };
 type Parsed = Extract<GenParseResult, {ok: true}>;
-type Loaded = {fileName: string; source: ImportSource; rows: string[][]; unread: Unread};
-type Checked = {parsed: Parsed; dry: DryRun; importId: string; boardId: number | null; name: string; workspaceId: number};
+/** `ws` and `zip`: a Lanefold "Download with files" ZIP (item 20), imported one board at a time. */
+type Loaded = {fileName: string; source: ImportSource; rows: string[][]; unread: Unread; ws?: Workspace; zip?: ZipIndex};
+type Checked = {parsed: Parsed; dry: DryRun; importId: string; boardId: number | null; name: string; workspaceId: number; files: FilesPlan | null};
 type Stage = 'idle' | 'reading' | 'setup' | 'checking' | 'ready' | 'importing' | 'failed' | 'done';
 type Row = {key: string; label: string; count: number};
 
@@ -66,6 +71,10 @@ export function ImportCards({workspaceId}: {workspaceId: number}) {
   const [failure, setFailure] = useState<string | null>(null);
   const [result, setResult] = useState<{boardId: number; cards: number} | null>(null);
   const [dragging, setDragging] = useState(false);
+  // Item 20: the board of a Lanefold ZIP to import, the optional ZIP of attachment files next to a Jira CSV, and the uploads.
+  const [lanefoldBoard, setLanefoldBoard] = useState<string>('');
+  const [jiraFiles, setJiraFiles] = useState<FilesPlan | null>(null);
+  const uploads = useFileUploads();
   const boardOf = useRef<number | null>(null);
   const confirmed = useRef(0);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -96,13 +105,48 @@ export function ImportCards({workspaceId}: {workspaceId: number}) {
     setFailure(null);
     setResult(null);
     setChecked(null);
+    setJiraFiles(null);
+    uploads.reset();
     boardOf.current = null;
     confirmed.current = 0;
+  };
+
+  /** A Lanefold "Download with files" ZIP: its workspace.json lists the boards; one is imported at a time. */
+  const loadZip = async (file: File) => {
+    setStage('reading');
+    try {
+      const zip = await openZip(file);
+      const entry = zip.files.find(f => f.path === WORKSPACE_JSON_PATH);
+      if (!entry) throw new ZipRefused('zipImport.notLanefold');
+      if (entry.size > WORKSPACE_JSON_MAX) throw new ZipRefused('zipImport.jsonTooBig');
+      const text = await (await readEntry(file, entry, 'application/json')).text();
+      let ws: Workspace | null = null;
+      try {
+        ws = readWorkspace(JSON.parse(text) as unknown);
+      } catch {
+        ws = null;
+      }
+      if (!ws || ws.boards.length === 0) throw new ZipRefused('zipImport.notLanefold');
+      const first = ws.boards.find(b => b.cards > 0) ?? ws.boards[0]!;
+      setLoaded({fileName: file.name, source: 'lanefold', rows: [], unread: {rows: 0, cols: 0}, ws, zip});
+      setMapping(null);
+      setLanefoldBoard(String(first.id));
+      setBoardName(first.name.slice(0, CARD_IMPORT_LIMITS.name));
+      setTarget(NEW_BOARD);
+      setStage('setup');
+    } catch (error) {
+      setFileError(error instanceof ZipRefused ? t(error.key) : errorMessage(error));
+      setStage('idle');
+    }
   };
 
   const load = async (file: File) => {
     reset();
     setLoaded(null);
+    if (/\.zip$/i.test(file.name) || file.type === 'application/zip' || file.type === 'application/x-zip-compressed') {
+      await loadZip(file);
+      return;
+    }
     if (file.size > CARD_IMPORT_LIMITS.fileBytes) {
       setFileError(t('cardImport.file.tooBig'));
       setStage('idle');
@@ -165,13 +209,16 @@ export function ImportCards({workspaceId}: {workspaceId: number}) {
       return;
     }
     setFileError(null);
-    const parsed = loaded.source === 'jira' ? planFromJira(loaded.rows, name, loaded.unread) : planFromCsv(loaded.rows, mapping!, name, loaded.unread);
+    const lanefold = loaded.source === 'lanefold' && loaded.ws ? planFromLanefold(loaded.ws, Number(lanefoldBoard), name) : null;
+    const parsed = lanefold ?? (loaded.source === 'jira' ? planFromJira(loaded.rows, name, loaded.unread) : planFromCsv(loaded.rows, mapping!, name, loaded.unread));
     if (!parsed.ok) {
       setFileError(t(parsed.error === 'no_title' ? 'cardImport.mapping.titleRequired' : 'cardImport.file.empty'));
       return;
     }
     setStage('checking');
     try {
+      // The Lanefold ZIP's own files, found by the JSON's ZIP paths; a Jira CSV's, from the ZIP picked next to it.
+      const files = lanefold && loaded.zip && lanefold.files?.length ? await planFiles(workspaceId, loaded.zip, lanefold.files) : loaded.source === 'jira' ? jiraFiles : null;
       const s = parsed.summary;
       const dry = await call<DryRun>('POST', `/workspaces/${workspaceId}/import/cards/dry-run`, {
         source: loaded.source,
@@ -181,10 +228,10 @@ export function ImportCards({workspaceId}: {workspaceId: number}) {
         labelNames: parsed.plan.labels.map(l => l.name),
         people: parsed.people,
       });
-      setChecked({parsed, dry, importId: crypto.randomUUID(), boardId, name, workspaceId});
+      setChecked({parsed, dry, importId: crypto.randomUUID(), boardId, name, workspaceId, files});
       setStage('ready');
     } catch (error) {
-      setFileError(errorMessage(error));
+      setFileError(error instanceof ZipRefused ? t(error.key) : errorMessage(error));
       setStage('setup');
     }
   };
@@ -234,6 +281,7 @@ export function ImportCards({workspaceId}: {workspaceId: number}) {
         done += chunks[i]!.length;
         setProgress({done, total: plan.cards.length, starting: false});
       }
+      if (checked.files?.match.matched.length) await uploads.run(boardId, importId, checked.files);
       setResult({boardId, cards: plan.cards.length});
       setStage('done');
       void queryClient.invalidateQueries({queryKey: ['boards']});
@@ -262,8 +310,16 @@ export function ImportCards({workspaceId}: {workspaceId: number}) {
         {key: 'comments', label: t('importExport.preview.comments'), count: summary.comments},
         {key: 'matched', label: t('cardImport.preview.peopleMatched'), count: checked!.dry.people.matched},
         {key: 'unmatched', label: t('cardImport.preview.peopleUnmatched'), count: checked!.dry.people.unmatched},
+        ...(checked!.files ? [{key: 'files', label: t('zipImport.preview.files'), count: checked!.files.match.matched.length}] : []),
       ]
     : [];
+  // A Jira CSV's attachments, by file name, for the optional ZIP (the same card exts the plan gives).
+  const jiraRefs = useMemo(() => {
+    if (loaded?.source !== 'jira') return [];
+    const plan = planFromJira(loaded.rows, 'x', loaded.unread);
+    return plan.ok ? jiraFileRefs(loaded.rows, new Set(plan.plan.cards.map(c => c.ext))) : [];
+  }, [loaded]);
+  const lanefoldBoards = loaded?.ws?.boards ?? [];
 
   const idle = stage === 'idle' || stage === 'reading';
   const setup = stage === 'setup' || stage === 'checking';
@@ -274,7 +330,7 @@ export function ImportCards({workspaceId}: {workspaceId: number}) {
         id="f-card-import-file"
         className="visually-hidden"
         type="file"
-        accept=".csv,text/csv"
+        accept=".csv,text/csv,.zip,application/zip"
         disabled={busy}
         aria-label={t('cardImport.file.label')}
         aria-invalid={fileError && idle ? true : undefined}
@@ -289,6 +345,7 @@ export function ImportCards({workspaceId}: {workspaceId: number}) {
               <li>{t('cardImport.steps.csv')}</li>
               <li>{t('cardImport.steps.jira')}</li>
               <li>{t('cardImport.steps.map')}</li>
+              <li>{t('cardImport.steps.zip')}</li>
             </ol>
           </div>
           <div className="lf-io-drop" data-dragging={dragging || undefined} data-invalid={fileError ? '' : undefined} onDragEnter={onDrag} onDragOver={onDrag} onDragLeave={onDrag} onDrop={onDrop}>
@@ -301,7 +358,7 @@ export function ImportCards({workspaceId}: {workspaceId: number}) {
               {t('importExport.drop.choose')}
             </label>
             <p id="f-card-import-hint" className="lf-io-drop-hint">
-              {t('cardImport.file.hint')}
+              {t('cardImport.file.hint')} {t('zipImport.dropHint')}
             </p>
             {fileError && (
               <p id="f-card-import-error" className="field-error" role="alert">
@@ -320,7 +377,28 @@ export function ImportCards({workspaceId}: {workspaceId: number}) {
               event.preventDefault();
               void check();
             }}>
-            <p>{t(loaded.source === 'jira' ? 'cardImport.detected.jira' : 'cardImport.detected.csv', {name: loaded.fileName, rows: formatNumber(loaded.rows.length - 1 + loaded.unread.rows)})}</p>
+            {loaded.source === 'lanefold' ? (
+              <>
+                <p>{t('zipImport.detected', {name: loaded.fileName, boards: formatNumber(lanefoldBoards.length)})}</p>
+                {loaded.ws?.truncated && <p className="muted">{t('zipImport.truncated')}</p>}
+                <Field id="f-import-lanefold-board" label={t('zipImport.board')} hint={t('zipImport.boardHint')}>
+                  <Select
+                    id="f-import-lanefold-board"
+                    value={lanefoldBoard}
+                    onChange={event => {
+                      setLanefoldBoard(event.target.value);
+                      const b = lanefoldBoards.find(x => String(x.id) === event.target.value);
+                      if (b) setBoardName(b.name.slice(0, CARD_IMPORT_LIMITS.name));
+                    }}
+                    options={lanefoldBoards.map(b => ({value: String(b.id), label: t('zipImport.boardOption', {name: b.name, cards: formatNumber(b.cards), files: formatNumber(b.files)})}))}
+                  />
+                </Field>
+                <p className="muted">{t('zipImport.notBrought')}</p>
+              </>
+            ) : (
+              <p>{t(loaded.source === 'jira' ? 'cardImport.detected.jira' : 'cardImport.detected.csv', {name: loaded.fileName, rows: formatNumber(loaded.rows.length - 1 + loaded.unread.rows)})}</p>
+            )}
+            {loaded.source === 'jira' && jiraRefs.length > 0 && <AttachmentZipField id="f-jira-zip" workspaceId={workspaceId} refs={jiraRefs} value={jiraFiles} onChange={setJiraFiles} />}
             {loaded.source === 'csv' && mapping && (
               <fieldset className="lf-io-mapping">
                 <legend>{t('cardImport.mapping.title')}</legend>
@@ -399,10 +477,11 @@ export function ImportCards({workspaceId}: {workspaceId: number}) {
                 {t(`importExport.problem.${p.code}` as MessageKey, {limit: p.limit ?? 0, value: p.value ?? 0})}
               </Notice>
             ))}
-            {checked.parsed.warnings.length > 0 && (
+            {checked.files && <FilesSummary plan={checked.files} />}
+            {checked.parsed.warnings.filter(w => !(checked.files && w.code === 'attachments_skipped')).length > 0 && (
               <Notice tone="warning" title={t('importExport.warnings.title')}>
                 <ul>
-                  {checked.parsed.warnings.map(w => (
+                  {checked.parsed.warnings.filter(w => !(checked.files && w.code === 'attachments_skipped')).map(w => (
                     <li key={w.code}>{t(`cardImport.warn.${w.code}` as MessageKey, {count: w.count})}</li>
                   ))}
                 </ul>
@@ -419,6 +498,8 @@ export function ImportCards({workspaceId}: {workspaceId: number}) {
             <p className="muted">{progress.starting ? t('cardImport.progress.starting') : t('importExport.progress.text', {done: progress.done, total: progress.total})}</p>
           </div>
         )}
+
+        {(stage === 'importing' || stage === 'done' || stage === 'failed') && <FilesProgress progress={uploads.progress} />}
 
         {stage === 'failed' && failure && (
           <p className="field-error" role="alert">

@@ -2,6 +2,7 @@ import {Prisma, type PrismaClient} from '../generated/prisma/client';
 import {DontRetry, type JobInfo, sendJob} from '../platform/background';
 import {config} from '../platform/config';
 import {looksLikeEmail} from '../lib/card-import';
+import {BoardFolders, cardFilePaths} from '../lib/zip-paths';
 import {forgetEntitlements, getEntitlements} from './entitlements';
 import {completeUpload, createUpload} from './files';
 import {deliver, EmailHealth, type Send} from './mail/deliver';
@@ -22,7 +23,8 @@ import {membership} from './workspaces';
  *
  * Never in the file: anyone's email address (people appear by NAME; a name that looks like an address is `Member`),
  * password data, tokens, webhook endpoints or secrets, share or invite links, session data. Attachments are metadata
- * (name, size, type; a link attachment keeps its address), never file contents. Activity is left out.
+ * (name, size, type; a link attachment keeps its address; a file its attachment `id` and `zipPath`, item 20), never file
+ * contents or a link to them. Activity is left out.
  */
 
 export const WORKSPACE_EXPORT_LIST = 'workspace-export';
@@ -130,6 +132,8 @@ export async function buildWorkspaceExport(db: PrismaClient, workspaceId: number
 
   // Boards: every shared board (no personal Inbox), archived ones too, keyset by id.
   const boardIds: number[] = [];
+  // Item 20: each board's folder in "Download with files" (the browser names them the same way, in the same order).
+  const folders = new BoardFolders();
   let after = 0;
   let truncated = false;
   for (;;) {
@@ -179,6 +183,7 @@ export async function buildWorkspaceExport(db: PrismaClient, workspaceId: number
         })}`
       );
       boardIds.push(b.id);
+      folders.add(b.id, b.name);
     }
     after = ids[ids.length - 1]!;
     if (boardIds.length >= EXPORT_RULES.maxBoards) {
@@ -222,7 +227,7 @@ export async function buildWorkspaceExport(db: PrismaClient, workspaceId: number
         if (stop) break;
         const kids = await children(db, workspaceId, group.map(r => r.id), boardIds);
         for (const r of group) {
-          const text = JSON.stringify(cardJson(r, kids));
+          const text = JSON.stringify(cardJson(r, kids, folders));
           // Room for the closing brackets and counts.
           if (out.size() + text.length * 3 + 1024 > maxBytes) {
             stop = true;
@@ -267,7 +272,7 @@ async function children(db: PrismaClient, workspaceId: number, ids: number[], bo
       where: {workspaceId, cardId: {in: ids}, ready: true},
       orderBy: {id: 'asc'},
       take: ids.length * 50,
-      select: {cardId: true, name: true, size: true, contentType: true, url: true, fileId: true},
+      select: {id: true, cardId: true, name: true, size: true, contentType: true, url: true, fileId: true},
     }),
     // Links whose other card is in the export (same workspace, an exported board).
     db.$queryRaw<{card_id: number; linked_card_id: number; kind: string}[]>`
@@ -311,7 +316,7 @@ async function children(db: PrismaClient, workspaceId: number, ids: number[], bo
   };
 }
 
-function cardJson(r: CardRow, k: Kids) {
+function cardJson(r: CardRow, k: Kids, folders: BoardFolders) {
   const name = (id: number | null) => (id === null ? null : (k.names.get(id) ?? 'Member'));
   const picksBy = new Map<number, number[]>();
   for (const p of k.picks.get(r.id) ?? []) (picksBy.get(p.fieldId) ?? picksBy.set(p.fieldId, []).get(p.fieldId)!).push(p.optionId);
@@ -352,9 +357,23 @@ function cardJson(r: CardRow, k: Kids) {
       items: cl.items.map(i => ({text: i.text, done: i.doneAt !== null, assignee: name(i.assigneeId), dueDate: day(i.dueDate)})),
     })),
     comments: (k.comments.get(r.id) ?? []).map(c => ({author: c.author_id === null ? null : name(c.author_id), createdAt: c.created_at.toISOString(), text: c.body_md})),
-    // Metadata only: never the bytes, never a link to a stored file.
-    attachments: (k.attachments.get(r.id) ?? []).map(a => ({name: a.name, size: a.size, type: a.contentType, ...(a.fileId === null && a.url ? {url: a.url} : {})})),
+    // Metadata only: never the bytes, never a link to a stored file. A file names its attachment id and its place in
+    // "Download with files" (item 20), where the browser puts the bytes it fetched through a checked, short link.
+    attachments: attachmentsJson(k.attachments.get(r.id) ?? [], folders.get(r.board_id) ?? 'board', r),
   };
+}
+
+type AttachmentRow = {id: number; name: string; size: number; contentType: string; url: string | null; fileId: string | null};
+
+/** A card's attachments in the export: a link keeps its address; a file gets `id` and `zipPath` (src/lib/zip-paths.ts). */
+function attachmentsJson(rows: AttachmentRow[], boardFolder: string, card: CardRow) {
+  const paths = cardFilePaths(boardFolder, {id: card.id, number: card.number, title: card.title}, rows.filter(a => a.fileId !== null).map(a => a.name));
+  let i = 0;
+  return rows.map(a =>
+    a.fileId !== null
+      ? {id: a.id, name: a.name, size: a.size, type: a.contentType, zipPath: paths[i++]!}
+      : {name: a.name, size: a.size, type: a.contentType, ...(a.url ? {url: a.url} : {})}
+  );
 }
 
 /* --------------------------------------------------------------------- job */
