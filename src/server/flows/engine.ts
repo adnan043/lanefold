@@ -753,17 +753,17 @@ export async function runFlows(db: PrismaClient, events: readonly FlowEvent[], r
   try {
     const first = events[0];
     if (!first || run.depth >= MAX_DEPTH || run.budget.left <= 0) return;
-    const [flows, allowed, board] = await Promise.all([
-      db.flow.findMany({
-        where: {boardId: first.boardId, workspaceId: first.workspaceId, triggerKind: first.kind, enabled: true},
-        select: {id: true, name: true, config: true, createdBy: true},
-        orderBy: {id: 'asc'},
-        take: MAX_FLOWS_PER_BOARD,
-      }),
-      mayRun(db, first.workspaceId),
-      loadBoard(db, first.boardId, first.workspaceId),
-    ]);
-    if (flows.length === 0 || !allowed || !board) return;
+    // Most card changes (a comment, a label, a tick) happen on boards with no flow for them: one indexed read
+    // (flows(board_id, trigger_kind, enabled)) settles that, and the plan and board are read only when a flow is there.
+    const flows = await db.flow.findMany({
+      where: {boardId: first.boardId, workspaceId: first.workspaceId, triggerKind: first.kind, enabled: true},
+      select: {id: true, name: true, config: true, createdBy: true},
+      orderBy: {id: 'asc'},
+      take: MAX_FLOWS_PER_BOARD,
+    });
+    if (flows.length === 0) return;
+    const [allowed, board] = await Promise.all([mayRun(db, first.workspaceId), loadBoard(db, first.boardId, first.workspaceId)]);
+    if (!allowed || !board) return;
     const next = {...run, depth: run.depth + 1};
     // An archived card is what a "card archived" flow is about; every other trigger needs the card still open.
     const archivedToo = first.kind === 'card_archived';

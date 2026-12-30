@@ -122,6 +122,10 @@ describe.skipIf(!DATABASE_URL)('flows expansion (integration, real Postgres)', (
   it('a card button runs its actions now, counts one run and logs it; a card that does not match is skipped and spends none', async () => {
     const field = (await ann.post(`/site-api/boards/${board}/fields`, {name: 'Team', type: 'text'})).json.field?.id as number;
     expect(field).toBeTruthy();
+    // The editor's pick lists come with the flows list: the board's labels and the fields a flow can set.
+    const list = (await ann.get(`/site-api/boards/${board}/flows`)).json;
+    expect(list.fields).toEqual(expect.arrayContaining([expect.objectContaining({id: field, name: 'Team', type: 'text'})]));
+    expect(Array.isArray(list.labels)).toBe(true);
     const button = await made({
       trigger: {kind: 'card_button'},
       conditions: [{type: 'priority', priority: 'high', is: false}],
