@@ -75,13 +75,15 @@ export function renderFlowEmail(input: FlowEmailInput): {subject: string; text: 
   const locale: MailLocale = isMailLocale(input.locale) ? input.locale : 'en';
   const s = S[locale];
   const n = NOTIFICATION_STRINGS[locale];
-  const names = {card: defang(clean(input.card, 200)), list: defang(clean(input.list, 100)), board: defang(clean(input.board, 100))};
-  const subject = clean(fill(clean(input.subject, 200), names), 150) || clean(names.card, 150);
-  // Line breaks of the body are kept; each line is cleaned (no control or bidi characters) and defanged.
+  // Placeholders are filled with CLEANED names, the result cleaned once more (the author's text), and defanged ONCE at
+  // the very end, subject included: defang's word joiner would be turned into a space by a later clean().
+  const names = {card: clean(input.card, 200), list: clean(input.list, 100), board: clean(input.board, 100)};
+  const subject = defang(clean(fill(clean(input.subject, 200), names), 150) || clean(names.card, 150));
+  // Line breaks of the body are kept; each line is cleaned (no control or bidi characters), then defanged.
   const lines = input.body.split(/\r?\n/).slice(0, 40).map(line => defang(clean(fill(clean(line, 1000), names), 1200)));
   const link = clean(input.link, 400);
   const settings = `${clean(input.appLink, 300).replace(/\/+$/, '')}/settings/notifications`;
-  const intro = fill(s.intro, {flow: defang(clean(input.flowName, 80)), board: names.board});
+  const intro = fill(s.intro, {flow: defang(clean(input.flowName, 80)), board: defang(names.board)});
   const footer = mailFooter(locale, {privacy: privacyUrlFrom(link)});
   const text = [intro, '', ...lines, '', `${s.openCard} ${link}`, '', `${n.reason} ${n.stop} ${settings}`, n.noreply, ...footer.text].join('\n');
   const dir = locale === 'ar' || locale === 'ur' || locale === 'fa' ? 'rtl' : 'ltr';

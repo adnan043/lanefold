@@ -8,7 +8,7 @@ import {LaneFull, LaneGone, moveCardToBoard, StaleMove} from '../card-board-move
 import {getEntitlements, MAX_CARDS_PER_LANE} from '../entitlements';
 import {notify} from '../notifications';
 import {boardAccess} from '../workspaces';
-import {type CardFacts, dayOf, matches, plusDays} from './conditions';
+import {type CardFacts, dayInZone, dayOf, matches, plusDays} from './conditions';
 import {type EventKind, type FlowAction, type FlowConfig, MAX_FLOWS_PER_BOARD, readConfig, type Trigger, type TriggerKind} from './config';
 import {emailJobKey, epochHour} from './email';
 import {releaseFlowRuns, reserveFlowRuns} from './runs';
@@ -98,6 +98,16 @@ export async function mayRun(db: PrismaClient, workspaceId: number): Promise<{ru
   return {runLimit: ent.limits.flowRunsPerMonth};
 }
 
+/**
+ * A button presser's own day (their profile's time zone, as the rest of the app shows dates): "due in 0 days" pressed
+ * at 07:00 in Sydney is that Sydney day, not yesterday's UTC day. No profile: the UTC day.
+ */
+export async function presserDay(db: PrismaClient, userId: number | null, now: Date = new Date()): Promise<string> {
+  if (!userId) return dayOf(now);
+  const profile = await db.userProfile.findUnique({where: {userId}, select: {timezone: true}});
+  return dayInZone(now, profile?.timezone);
+}
+
 /** Of `ids`, the active workspace members who can see this board. */
 export async function eligible(db: PrismaClient, board: BoardInfo, ids: number[]): Promise<number[]> {
   if (ids.length === 0) return [];
@@ -123,13 +133,14 @@ type Ctx = {
   db: PrismaClient;
   board: BoardInfo;
   cardId: number;
+  /** `createdBy` = whose authority the flow acts with: the person who last saved its settings (routes/flows.ts). */
   flow: {id: number; name: string; createdBy: number | null};
   kind: TriggerKind;
   run: Run;
   /** The person whose action started this (never notified or emailed by it); null for jobs and chains of jobs. */
   by: number | null;
-  /** The UTC day the run started (due dates of `set_due`). */
-  today: string;
+  /** The day `set_due` counts from: the presser's own day for a button press, else the UTC day. */
+  dueToday: string;
   /** The action's position in the flow (the email job's key). */
   index: number;
   /** The card left the board or was archived by an earlier action: the rest of its actions skip. */
@@ -321,7 +332,7 @@ async function doSetDue(ctx: Ctx, days: number | null, hour: number | null): Pro
   const {db, board, cardId} = ctx;
   const card = await db.card.findFirst({where: {id: cardId, boardId: board.id, workspaceId: board.workspaceId, archivedAt: null}, select: {startDate: true, dueDate: true, dueAt: true}});
   if (!card) return NOTHING;
-  const day = days === null ? null : plusDays(ctx.today, days);
+  const day = days === null ? null : plusDays(ctx.dueToday, days);
   const dueDate = day ? new Date(`${day}T00:00:00.000Z`) : null;
   const dueAt = day && hour !== null ? new Date(`${day}T${String(hour).padStart(2, '0')}:00:00.000Z`) : null;
   if ((card.dueDate?.getTime() ?? null) === (dueDate?.getTime() ?? null) && (card.dueAt?.getTime() ?? null) === (dueAt?.getTime() ?? null)) return NOTHING;
@@ -418,6 +429,16 @@ async function doAddChecklist(ctx: Ctx, title: string, items: readonly string[])
 }
 
 type FieldInfo = {id: number; name: string; type: string} | null;
+type FieldRow = {textValue?: string | null; numberValue?: unknown; boolValue?: boolean | null; optionId?: number | null};
+
+/** Does the stored value equal the one the action sets? (A number column may come back as a Decimal.) */
+function sameValue(now: FieldRow, row: FieldRow): boolean {
+  if (row.textValue !== undefined) return now.textValue === row.textValue;
+  if (row.numberValue !== undefined) return now.numberValue !== null && now.numberValue !== undefined && Number(now.numberValue) === row.numberValue;
+  if (row.boolValue !== undefined) return now.boolValue === row.boolValue;
+  if (row.optionId !== undefined) return now.optionId === row.optionId;
+  return false;
+}
 
 async function doSetField(ctx: Ctx, fieldId: number, value: string | number | boolean | null): Promise<Outcome> {
   const {db, board, cardId} = ctx;
@@ -440,6 +461,12 @@ async function doSetField(ctx: Ctx, fieldId: number, value: string | number | bo
     } else return NOTHING;
   }
   const clears = value === null;
+  // Already so: no rev bump, no activity, not counted.
+  const now = await db.cardFieldValue.findFirst({
+    where: {cardId, fieldId, workspaceId: board.workspaceId},
+    select: {textValue: true, numberValue: true, boolValue: true, optionId: true},
+  });
+  if (clears ? !now && field.type !== 'multi' : now && sameValue(now, row)) return NOTHING;
   const done = await inTx(ctx, async tx => {
     const rev = await bump(tx, board.id, board.workspaceId);
     await touch(tx, ctx, rev);
@@ -457,18 +484,24 @@ async function doSetField(ctx: Ctx, fieldId: number, value: string | number | bo
   return done ? DONE : NOTHING;
 }
 
-/** The target of a `move_board`: a live board of the same workspace that the flow's creator can still write on. */
+/**
+ * The target of a `move_board`: a live board of the same workspace that the person the flow acts for (`createdBy`, the
+ * last to save its settings) can still write on, AND this board, which they must still be able to write on too (a
+ * seat lost, or made a viewer, since they saved it: the flow no longer moves cards out). Both read once per call.
+ */
 async function moveTarget(ctx: Ctx, boardId: number, laneId: number) {
   const {db, board, flow} = ctx;
   if (boardId === board.id || !flow.createdBy) return null;
-  const creator = flow.createdBy;
+  const actor = flow.createdBy;
+  const writable = (a: Awaited<ReturnType<typeof boardAccess>>) => !!a && a.workspaceId === board.workspaceId && a.canWrite && !a.archived && !a.inbox;
   return once(ctx, `target:${boardId}:${laneId}`, async () => {
-    const [access, lane] = await Promise.all([
-      boardAccess(db, boardId, creator),
+    const [source, access, lane] = await Promise.all([
+      once(ctx, 'source-access', () => boardAccess(db, board.id, actor)),
+      boardAccess(db, boardId, actor),
       db.lane.findFirst({where: {id: laneId, boardId, workspaceId: board.workspaceId, archivedAt: null}, select: {id: true}}),
     ]);
-    if (!access || !lane || access.workspaceId !== board.workspaceId || !access.canWrite || access.archived || access.inbox) return null;
-    return {boardId, laneId, visibility: access.visibility, inboxOf: null};
+    if (!writable(source) || !writable(access) || !lane) return null;
+    return {boardId, laneId, visibility: access!.visibility, inboxOf: null};
   });
 }
 
@@ -486,6 +519,7 @@ async function doMoveBoard(ctx: Ctx, boardId: number, laneId: number): Promise<O
       fromLane: card.laneId,
       target,
       actorId: null,
+      // On this board's row only (card-board-move.ts): the target board never learns this flow's name.
       meta: {flowId: ctx.flow.id, flowName: ctx.flow.name},
       position: async t => {
         const last = await t.card.findFirst({where: {workspaceId: board.workspaceId, laneId, archivedAt: null}, orderBy: [{position: 'desc'}, {id: 'desc'}], select: {position: true}});
@@ -620,8 +654,10 @@ export async function writeRunLog(db: PrismaClient, board: BoardInfo, flowId: nu
 }
 
 export type ApplyResult = {
-  /** The first card not started because the deadline passed or the action budget was spent; null = went through. */
+  /** The first card not started because the deadline passed, the action budget was spent or `maxCards` ran; null = went through. */
   stoppedAt: number | null;
+  /** It stopped because `maxCards` cards ran (a sweep's cap), not for time or budget. */
+  capped: boolean;
   /** The month's flow runs ran out part-way. */
   spent: boolean;
   /** The run-log rows of this call (also written to `flow_runs`). */
@@ -637,6 +673,10 @@ export type ApplyOptions = {
   runLimit?: number | null;
   /** Who started it (never notified or emailed). */
   by?: number | null;
+  /** The day `set_due` counts from (a button press: the presser's own day); default the UTC day. */
+  dueToday?: string;
+  /** Run at most this many cards (a sweep's cards left); the next card is `stoppedAt` with `capped`. */
+  maxCards?: number;
 };
 
 /**
@@ -653,15 +693,22 @@ export async function applyFlow(
   run: Run,
   options: ApplyOptions = {},
 ): Promise<ApplyResult> {
-  const {onEvent, deadline, runLimit = null, by = null} = options;
+  const {onEvent, deadline, runLimit = null, by = null, maxCards} = options;
   const rows: RunRow[] = [];
   const config = readConfig(flow.config);
-  if (!config) return {stoppedAt: null, spent: false, rows};
+  if (!config) return {stoppedAt: null, capped: false, spent: false, rows};
   const fresh = cardIds.filter(cardId => !run.seen.has(`${flow.id}:${cardId}`));
-  if (fresh.length === 0) return {stoppedAt: null, spent: false, rows};
+  if (fresh.length === 0) return {stoppedAt: null, capped: false, spent: false, rows};
   const today = dayOf(new Date());
+  const dueToday = options.dueToday ?? today;
+  // A skipped card is logged only for a card button (the presser asked about THAT card); event flows and sweeps skip
+  // many cards that were never meant for them, which would push real runs out of the last 50.
+  const logSkips = kind === 'card_button';
+  let ran = 0;
+  let capped = false;
   const pass = await passing(db, board, fresh, config, today);
-  const runnable = pass ? fresh.filter(cardId => pass.has(cardId)).length : fresh.length;
+  const matching = pass ? fresh.filter(cardId => pass.has(cardId)).length : fresh.length;
+  const runnable = maxCards === undefined ? matching : Math.min(matching, maxCards);
   // The month's flow runs (one per card this flow acts on), reserved in one statement; what is not used goes back.
   let left = await reserveFlowRuns(db, board.workspaceId, runnable, runLimit);
   let spent = false;
@@ -678,8 +725,13 @@ export async function applyFlow(
       }
       if (pass && !pass.has(cardId)) {
         run.seen.add(key);
-        rows.push({cardId, status: 'skipped', reason: 'conditions', actionsDone: 0});
+        if (logSkips) rows.push({cardId, status: 'skipped', reason: 'conditions', actionsDone: 0});
         continue;
+      }
+      if (maxCards !== undefined && ran >= maxCards) {
+        stoppedAt = cardId;
+        capped = true;
+        break;
       }
       if (run.budget.left < config.actions.length) {
         rows.push({cardId, status: 'skipped', reason: 'budget', actionsDone: 0});
@@ -693,8 +745,9 @@ export async function applyFlow(
         break;
       }
       left--;
+      ran++;
       run.seen.add(key);
-      const ctx: Ctx = {db, board, cardId, flow: {id: flow.id, name: flow.name, createdBy: flow.createdBy ?? null}, kind, run, by, today, index: 0, gone: false, memo, hooks};
+      const ctx: Ctx = {db, board, cardId, flow: {id: flow.id, name: flow.name, createdBy: flow.createdBy ?? null}, kind, run, by, dueToday, index: 0, gone: false, memo, hooks};
       let done = 0;
       let failed = false;
       for (const [index, action] of config.actions.entries()) {
@@ -724,7 +777,20 @@ export async function applyFlow(
     await writeRunLog(db, board, flow.id, rows);
   }
   if (spent) console.warn(`flows: workspace ${board.workspaceId} has used this month's flow runs`);
-  return {stoppedAt, spent, rows};
+  return {stoppedAt, capped, spent, rows};
+}
+
+/**
+ * The chain runner for a job or button run: events a card's actions fire start event flows with that CARD's budget,
+ * one per card for the whole run (MAX_ACTIONS_PER_RUN, the flow's own actions included), never a new one per event.
+ */
+export function perCardChain(db: PrismaClient, run: Run, ownActions: number): (ev: FlowEvent) => Promise<void> {
+  const budgets = new Map<number, {left: number}>();
+  return ev => {
+    let budget = budgets.get(ev.cardId);
+    if (!budget) budgets.set(ev.cardId, (budget = {left: Math.max(0, MAX_ACTIONS_PER_RUN - ownActions)}));
+    return runFlows(db, [ev], {depth: 1, seen: run.seen, budget});
+  };
 }
 
 /**
