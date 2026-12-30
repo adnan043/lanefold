@@ -42,8 +42,9 @@ export const CARD_IMPORT_LIMITS = {
   ext: 64,
 } as const;
 
-export type ImportSource = 'csv' | 'jira';
-export const IMPORT_SOURCES: readonly ImportSource[] = ['csv', 'jira'];
+/** `lanefold`: one board of a Lanefold "Download with files" ZIP (item 20, src/lib/lanefold-import.ts). */
+export type ImportSource = 'csv' | 'jira' | 'lanefold';
+export const IMPORT_SOURCES: readonly ImportSource[] = ['csv', 'jira', 'lanefold'];
 export const PRIORITIES = ['none', 'low', 'medium', 'high', 'urgent'] as const;
 export type Priority = (typeof PRIORITIES)[number];
 
@@ -96,7 +97,9 @@ export type GenWarningCode =
   | 'subtask_depth'
   | 'parent_missing'
   | 'duplicate_keys'
-  | 'attachments_skipped';
+  | 'attachments_skipped'
+  | 'archived_skipped'
+  | 'checklists_skipped';
 
 export type GenWarning = {code: GenWarningCode; count: number};
 
@@ -109,9 +112,9 @@ export type GenParseResult =
 const EXT_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const GREY = '#8B8F97';
 
-const clean = (s: string): string => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+export const clean = (s: string): string => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
 
-function cut(s: string, max: number): string {
+export function cut(s: string, max: number): string {
   if (s.length <= max) return s;
   let end = max;
   const code = s.charCodeAt(end - 1);
@@ -125,7 +128,7 @@ export const looksLikeEmail = (s: string): boolean => /[^\s@]+@[^\s@]+/.test(s);
 /** The key a name is matched by, here and in the server's SQL (`lower(btrim(name))`). */
 export const nameKey = (s: string): string => s.trim().toLowerCase();
 
-class Warnings {
+export class Warnings {
   private map = new Map<GenWarningCode, number>();
   bump(code: GenWarningCode, n = 1) {
     if (n > 0) this.map.set(code, (this.map.get(code) ?? 0) + n);
@@ -297,7 +300,7 @@ class PlanBuilder {
 export type Unread = {rows: number; cols: number};
 
 /** `shortened`: the cards (by ext) whose text was already cut; a card that has to shrink to fit joins them. */
-function finish(builder: PlanBuilder, cards: GenCard[], boardName: string, warn: Warnings, shortened: Set<string>, unread?: Unread): GenParseResult {
+export function finish(builder: Pick<PlanBuilder, 'lanes' | 'labels' | 'allPeople'>, cards: GenCard[], boardName: string, warn: Warnings, shortened: Set<string>, unread?: Unread): GenParseResult {
   if (cards.length === 0) return {ok: false, error: 'empty'};
   warn.bump('cards_over_limit', unread?.rows ?? 0);
   warn.bump('columns_over_limit', unread?.cols ?? 0);
