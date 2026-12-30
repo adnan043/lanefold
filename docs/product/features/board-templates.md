@@ -104,8 +104,8 @@ In `src/server/routes/board-templates.ts`, mounted once in `app.ts`.
   `src/content/templates.ts`. `listNames` (optional) are the list names in the person's language, exactly as many as
   the starter has, each 1–80; anything else is 422. No other client-built payload is accepted.
 - Create from template: one transaction through `idempotent()` (`src/platform/idempotency.ts`, scope
-  `board-template:<userId>`): the board cap per hour (the existing per-user `boardCapReached`, 20 an hour, also
-  checked before the transaction: 429 `board_rate_limited`), the plan's board limit (409 `board_limit_reached`), then
+  `board-template:<userId>`): the board cap per hour (the existing per-user `boardCapReached`, 20 an hour: 429
+  `board_rate_limited`; checked after the key, so a retry of a board already made answers that board), the plan's board limit (409 `board_limit_reached`), then
   the board, its admin seat, lists, labels, fields, options, cards, sub-card links, card labels, field values, picks,
   checklists, items, flows and the activity row: a fixed number of statements, never one per card. Card numbers are
   1…n. Due reminders are not sent: the `due-reminders` sweep finds them, as with duplicate.

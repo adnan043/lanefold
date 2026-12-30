@@ -34,7 +34,6 @@ import {boardCapReached, noStore} from './boards';
  * refuses the read-only demo admin (ROADMAP D11).
  */
 
-const BOARDS_PER_HOUR = 20;
 const BUILTINS = STARTERS.map(s => s.id) as string[];
 
 const readOnly = () => problem('workspace_read_only', 'This workspace is read-only until its plan limits are fixed.');
@@ -156,28 +155,32 @@ export const boardTemplateRoutes = new Hono()
     if (!boardId || !access || access.inbox) return notFound(c, 'board');
     const {workspaceId} = access;
     if (!access.canAdmin || access.guest || rankOf(access.workspaceRole) < rankOf('member')) return forbidden(c);
-    if (await isDemoViewer(c)) return refuseDemo(c);
     const body = c.req.valid('json');
+    // The demo check, the plan state and the bounded item count are independent: one round trip.
+    const [demo, ent, items] = await Promise.all([
+      isDemoViewer(c),
+      getEntitlements(db, workspaceId),
+      body.cards
+        ? // Counted BEFORE anything is loaded, and bounded: it stops at totalItems + 1 rows.
+          db.$queryRaw<{n: number}[]>`
+            SELECT count(*)::int AS n FROM (
+              SELECT 1 FROM cards k
+              JOIN lanes l ON l.id = k.lane_id AND l.archived_at IS NULL
+              JOIN checklists ch ON ch.workspace_id = ${workspaceId} AND ch.card_id = k.id
+              JOIN checklist_items i ON i.workspace_id = ${workspaceId} AND i.checklist_id = ch.id
+              WHERE k.board_id = ${boardId} AND k.workspace_id = ${workspaceId} AND k.archived_at IS NULL
+              LIMIT ${L.totalItems + 1}
+            ) x`.then(r => r[0]?.n ?? 0)
+        : Promise.resolve(0),
+    ]);
+    if (demo) return refuseDemo(c);
     // Every member of the workspace sees its templates: a private board's content needs an explicit confirmation.
     if (access.visibility === 'private' && !body.sharePrivate) {
       return c.json(problem('template_private_board', 'This board is private. Everyone in the workspace will see the template: confirm to save it.'), 409);
     }
-    const ent = await getEntitlements(db, workspaceId);
     if (ent?.readOnly) return c.json(readOnly(), 409);
     const tooBig = (message: string) => c.json(problem('template_too_big', message), 409);
-    if (body.cards) {
-      // Counted BEFORE anything is loaded, and bounded: it stops at totalItems + 1 rows.
-      const [{n}] = await db.$queryRaw<{n: number}[]>`
-        SELECT count(*)::int AS n FROM (
-          SELECT 1 FROM cards k
-          JOIN lanes l ON l.id = k.lane_id AND l.archived_at IS NULL
-          JOIN checklists ch ON ch.workspace_id = ${workspaceId} AND ch.card_id = k.id
-          JOIN checklist_items i ON i.workspace_id = ${workspaceId} AND i.checklist_id = ch.id
-          WHERE k.board_id = ${boardId} AND k.workspace_id = ${workspaceId} AND k.archived_at IS NULL
-          LIMIT ${L.totalItems + 1}
-        ) x`;
-      if (n > L.totalItems) return tooBig(`A board with more than ${L.totalItems} checklist items cannot be saved with its cards. Save it without cards.`);
-    }
+    if (items > L.totalItems) return tooBig(`A board with more than ${L.totalItems} checklist items cannot be saved with its cards. Save it without cards.`);
     const [source, cards] = await Promise.all([
       db.board.findFirst({
         where: {id: boardId, workspaceId, inboxOf: null},
@@ -247,10 +250,10 @@ export const boardTemplateRoutes = new Hono()
     const id = idOf(c.req.param('id'));
     const row = id ? await db.cardTemplate.findFirst({where: {id, kind: 'board', workspace: {archivedAt: null, members: {some: {userId}}}}, select: {workspaceId: true, createdBy: true}}) : null;
     if (!id || !row) return notFound(c, 'template');
-    const member = await membership(db, row.workspaceId, userId);
+    const [member, demo] = await Promise.all([membership(db, row.workspaceId, userId), isDemoViewer(c)]);
     if (!member) return notFound(c, 'template');
     if (row.createdBy !== userId && member.rank < rankOf('admin')) return forbidden(c);
-    if (await isDemoViewer(c)) return refuseDemo(c);
+    if (demo) return refuseDemo(c);
     // Deleting frees room, so it is allowed in a read-only workspace.
     const {count} = await db.cardTemplate.deleteMany({where: {id, workspaceId: row.workspaceId, kind: 'board'}});
     return count ? c.json({ok: true}) : notFound(c, 'template');
@@ -263,31 +266,34 @@ export const boardTemplateRoutes = new Hono()
     const member = workspaceId ? await membership(db, workspaceId, userId) : null;
     if (!workspaceId || !member) return notFound(c);
     if (member.rank < rankOf('member')) return forbidden(c);
-    if (await isDemoViewer(c)) return refuseDemo(c);
     const body = c.req.valid('json') as FromBody;
+    // Independent reads in one round trip: the demo check, the template (workspace scope IN the query), the plan state
+    // and board:flows. The hourly cap is decided inside the transaction (under the per-user lock), AFTER the key: a retry
+    // of a board already made answers that board, never 429.
+    const [demo, row, ent, mayFlow] = await Promise.all([
+      isDemoViewer(c),
+      body.templateId !== null ? db.cardTemplate.findFirst({where: {id: body.templateId, workspaceId, kind: 'board'}, select: {name: true, payload: true}}) : Promise.resolve(null),
+      getEntitlements(db, workspaceId),
+      can(c as unknown as Parameters<typeof can>[0], PERMISSIONS.BOARD_FLOWS),
+    ]);
+    if (demo) return refuseDemo(c);
 
     let payload: BoardPayload | null;
     let templateName: string;
     if (body.templateId !== null) {
-      // Workspace scope IN the query: a template of another workspace (or one that no longer parses) is a 404.
-      const t = await db.cardTemplate.findFirst({where: {id: body.templateId, workspaceId, kind: 'board'}, select: {name: true, payload: true}});
-      const parsed = t ? parseBoardPayload(t.payload) : null;
-      if (!t || !parsed?.ok) return notFound(c, 'template');
+      // A template of another workspace (or one that no longer parses) is a 404.
+      const parsed = row ? parseBoardPayload(row.payload) : null;
+      if (!row || !parsed?.ok) return notFound(c, 'template');
       payload = parsed.value;
-      templateName = t.name;
+      templateName = row.name;
     } else {
       payload = starterPayload(body.builtin!, body.listNames ?? undefined);
       templateName = starterById(body.builtin!)?.name ?? 'Starter';
     }
     if (!payload) return notFound(c, 'template');
-
-    const ent = await getEntitlements(db, workspaceId);
     if (ent?.readOnly) return c.json(readOnly(), 409);
-    // The fast check of the hourly cap (the deciding one is inside the transaction, under the per-user lock).
-    const recent = await db.board.findMany({where: {workspaceId, createdBy: userId, createdAt: {gt: new Date(Date.now() - 3_600_000)}}, select: {id: true}, take: BOARDS_PER_HOUR});
-    if (recent.length >= BOARDS_PER_HOUR) return rateLimited(c);
     // Flows come along only where a flow could be made by hand: the plan has Flows and the person holds board:flows.
-    const withFlows = payload.flows.length > 0 && !!ent?.features.flows && (await can(c as unknown as Parameters<typeof can>[0], PERMISSIONS.BOARD_FLOWS));
+    const withFlows = payload.flows.length > 0 && !!ent?.features.flows && mayFlow;
     const request = {workspaceId, name: body.name, templateId: body.templateId, builtin: body.builtin, listNames: body.listNames, cards: body.cards, visibility: body.visibility};
     try {
       const {value} = await idempotent(db, {scope: `board-template:${userId}`, key: body.key, request}, async tx => {

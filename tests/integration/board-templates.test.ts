@@ -220,6 +220,20 @@ describe.skipIf(!DATABASE_URL)('board templates (integration, real Postgres)', (
     expect(await db.board.count({where: {workspaceId: wsA}})).toBe(10);
   });
 
+  it('is rate limited by the hourly board cap (20 a person), and a replay of a made board still answers it', async () => {
+    const k = key();
+    const first = await ann.post(`/site-api/workspaces/${wsA}/boards/from-template`, {name: 'First', key: k, builtin: 'blank'});
+    expect(first.status).toBe(201);
+    await db.workspace.update({where: {id: wsA}, data: {plan: 'pro'}});
+    await db.board.createMany({data: Array.from({length: 20}, (_, i) => ({workspaceId: wsA, name: `Recent ${i}`, createdBy: ids.ann}))});
+    const res = await fromTemplate(ann, {builtin: 'sprint'});
+    expect(res.status).toBe(429);
+    expect(res.json.error).toBe('board_rate_limited');
+    const replay = await ann.post(`/site-api/workspaces/${wsA}/boards/from-template`, {name: 'First', key: k, builtin: 'blank'});
+    expect(replay.status).toBe(201);
+    expect(replay.json.board.id).toBe(first.json.board.id);
+  });
+
   it('skips flows where the plan has no Flows', async () => {
     await db.$executeRaw`UPDATE plan_limits SET flow_runs_per_month = 0 WHERE plan = 'free'`;
     await invalidateAppSettings();
