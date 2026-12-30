@@ -3,7 +3,7 @@ import {DontRetry, type JobInfo} from '../platform/background';
 import {config} from '../platform/config';
 import {sendEmail} from '../platform/email';
 import {looksLikeEmail} from '../lib/card-import';
-import {getEntitlements} from './entitlements';
+import {forgetEntitlements, getEntitlements} from './entitlements';
 import {completeUpload, createUpload} from './files';
 import {escapeHtml} from './mail/templates';
 import {membership} from './workspaces';
@@ -159,17 +159,25 @@ export async function buildWorkspaceExport(db: PrismaClient, workspaceId: number
   let cursor = 0;
   if (boardIds.length) {
     for (;;) {
-      if (now() - started > budget || cards >= maxCards) {
+      if (cards >= maxCards) {
+        // At the card cap: truncated only when a card is left.
+        const more = await db.$queryRaw<{id: number}[]>`
+          SELECT c.id FROM cards c WHERE c.workspace_id = ${workspaceId} AND c.id > ${cursor} AND c.board_id = ANY(${boardIds}::int[]) ORDER BY c.id LIMIT 1`;
+        truncated = more.length > 0 || truncated;
+        break;
+      }
+      if (now() - started > budget) {
         truncated = true;
         break;
       }
+      const take = Math.min(CARD_BATCH, maxCards - cards);
       const rows = await db.$queryRaw<CardRow[]>`
         SELECT c.id, c.board_id, c.lane_id, c.number, c.title, c.description_md, c.priority, c.start_date, c.due_date,
                c.completed_at, c.archived_at, c.created_at, c.parent_card_id, c.vote_count
         FROM cards c
         WHERE c.workspace_id = ${workspaceId} AND c.id > ${cursor} AND c.board_id = ANY(${boardIds}::int[])
         ORDER BY c.id
-        LIMIT ${Math.min(CARD_BATCH, maxCards - cards)}::int`;
+        LIMIT ${take}::int`;
       if (!rows.length) break;
       cursor = rows[rows.length - 1]!.id;
       const kids = await children(db, workspaceId, rows.map(r => r.id), boardIds);
@@ -188,7 +196,7 @@ export async function buildWorkspaceExport(db: PrismaClient, workspaceId: number
         truncated = true;
         break;
       }
-      if (rows.length < CARD_BATCH) break;
+      if (rows.length < take) break;
     }
   }
   out.write(`],"truncated":${truncated},"counts":${JSON.stringify({boards: boardIds.length, cards})}}`);
@@ -377,6 +385,8 @@ export async function runWorkspaceExport(db: PrismaClient, data: unknown, job?: 
   if (!row) return;
   const {workspace_id: workspaceId, requested_by: requester} = row;
   try {
+    // Read the plan now, never a memo from earlier on this client (a job may share one for a long time).
+    forgetEntitlements(db, workspaceId);
     const [member, ent] = await Promise.all([requester === null ? null : membership(db, workspaceId, requester), getEntitlements(db, workspaceId)]);
     if (!member || member.rank < 3) return void (await fail(db, id, 'forbidden'));
     if (!ent?.features.workspaceExport) return void (await fail(db, id, 'plan_feature'));
