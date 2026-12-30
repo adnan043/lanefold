@@ -3,7 +3,7 @@ import {describe, expect, it} from 'vitest';
 
 import {readEntry, readZipIndex} from '../src/app/settings/zip-browser';
 import {boardJsonEntry, matchFiles, slugKey, trelloFileRefs, type FileRef} from '../src/lib/import-files';
-import {checkCard, checkLanes, IMPORT_LIMITS, parseTrelloExport, slimTrelloExport} from '../src/lib/trello-import';
+import {checkCard, checkLanes, IMPORT_LIMITS, parseTrelloExport, slimTrelloExport, warningsWithZip} from '../src/lib/trello-import';
 import type {ZipFile} from '../src/lib/zip-read';
 
 // Item 22: a Trello Premium export (thousands of cards, a ZIP of every attachment) imports without a file on the
@@ -289,5 +289,21 @@ describe('Trello Premium: big JSON', () => {
     expect(boardJsonEntry([zf('x/a.json'), zf('y/b.json')], 100)).toEqual({error: 'many'});
     expect(boardJsonEntry([zf('board.json', 201)], 200)).toEqual({error: 'too_big'});
     expect(boardJsonEntry([zf('in/folder/board.json')], 100)).toEqual({entry: zf('in/folder/board.json')});
+  });
+});
+
+describe('Import screen words with a ZIP', () => {
+  it('the summary counts Trello-hosted files apart from the other links', () => {
+    const r = parseTrelloExport(twoCards());
+    if (!r.ok) throw new Error('parse failed');
+    expect(r.summary).toMatchObject({links: 3, uploads: 2});
+  });
+
+  it('"not copied" without a ZIP; with one, only the unmatched uploads stay links, and none means no warning', () => {
+    const w = [{code: 'uploads_not_copied' as const, count: 3}, {code: 'members_not_imported' as const, count: 1}];
+    expect(warningsWithZip(w, null)).toEqual(w);
+    expect(warningsWithZip(w, 2)).toEqual([{code: 'uploads_not_in_zip', count: 1}, w[1]]);
+    expect(warningsWithZip(w, 3)).toEqual([w[1]]);
+    expect(warningsWithZip(w, 5)).toEqual([w[1]]);
   });
 });
