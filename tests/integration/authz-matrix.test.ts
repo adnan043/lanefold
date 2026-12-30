@@ -417,6 +417,18 @@ const TABLE: Row[] = [
   row('GET /workspaces/:id/export', 'resource', {path: r => `/workspaces/${r.ws}/export`, min: 'admin'}),
   row('POST /workspaces/:id/export', 'resource', {path: r => `/workspaces/${r.ws}/export`, body: () => ({confirmName: 'zqx-not-the-name'}), min: 'admin', note: 'Team plan: workspace-export.test.ts checks the allowed start'}),
   row('GET /workspaces/:id/export/:exportId/download', 'resource', {path: r => `/workspaces/${r.ws}/export/999999/download`, min: 'admin', noPositive: true}),
+  // ---- export-files.ts / import-files.ts (roadmap item 20): file links need the requester's own ready export; import files need the import's own key ---
+  row('GET /workspaces/:id/export/:exportId/link', 'resource', {path: r => `/workspaces/${r.ws}/export/999999/link`, min: 'admin', noPositive: true}),
+  row('POST /workspaces/:id/export/:exportId/file-links', 'resource', {path: r => `/workspaces/${r.ws}/export/999999/file-links`, body: () => ({ids: [1]}), min: 'admin', noPositive: true}),
+  row('POST /workspaces/:id/import/files/check', 'resource', {path: r => `/workspaces/${r.ws}/import/files/check`, body: () => ({files: 1, bytes: 1}), min: 'member'}),
+  row('POST /boards/:id/import/files', 'resource', {
+    path: r => `/boards/${r.board}/import/files`,
+    body: () => ({importId: 'authz-matrix-files', ext: 'c1', key: 'f0123456789abcdef', name: 'a.png', contentType: 'image/png', size: 10}),
+    min: 'member',
+    priv: true,
+    noPositive: true,
+    note: 'a file joins a card the requester\'s own import made: import-export-files.test.ts checks the allowed path',
+  }),
   row('GET /boards/:id/export.json', 'resource', {path: r => `/boards/${r.board}/export.json`, min: 'admin', priv: true, noPositive: true}),
   row('GET /boards/:id/export.csv', 'resource', {path: r => `/boards/${r.board}/export.csv`, min: 'admin', priv: true, noPositive: true}),
 
