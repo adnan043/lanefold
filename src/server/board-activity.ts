@@ -48,6 +48,8 @@ export type BoardActivityItem = {
   action: string | null;
   away: boolean;
   here: boolean;
+  /** `board.from_template` rows only: the template's name as it was when the board was made. */
+  template?: string | null;
 };
 
 const BULK_ACTIONS = new Set(['move', 'archive', 'restore', 'assign', 'unassign', 'label_add', 'label_remove', 'set_due', 'set_priority']);
@@ -85,5 +87,6 @@ export function shapeBoardActivity(row: BoardActivityRow, boardId: number): Boar
     action: row.kind === 'cards.bulk' && row.bulk_action !== null && BULK_ACTIONS.has(row.bulk_action) ? row.bulk_action : null,
     away: crossBoard && fromBoard === boardId,
     here: crossBoard && toBoard === boardId,
+    ...(row.kind === 'board.from_template' ? {template: text(row.meta_name, 80)} : {}),
   };
 }

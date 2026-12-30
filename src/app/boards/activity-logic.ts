@@ -22,6 +22,8 @@ export type BoardActivityItem = {
   action: string | null;
   away: boolean;
   here: boolean;
+  /** `board.from_template` rows only. */
+  template?: string | null;
 };
 
 export type ActivityPage = {items: BoardActivityItem[]; next: string | null};
@@ -100,6 +102,7 @@ export function activitySentence(item: BoardActivityItem): Sentence {
   if (k === 'field.reordered') return {key: 'ba.field.reordered', slots: [], vars: {}};
   if (k === 'board.member_added') return {key: 'ba.board.added', slots: ['person'], vars: {}};
   if (k === 'board.member_removed') return {key: 'ba.board.removed', slots: ['person'], vars: {}};
+  if (k === 'board.from_template') return item.template ? {key: 'ba.board.fromTemplate', slots: [], vars: {template: item.template}} : {key: 'ba.board.created', slots: [], vars: {}};
   if (BOARD_KEYS[k]) return {key: BOARD_KEYS[k]!, slots: [], vars: {}};
   return {key: 'ba.other', slots: [], vars: {}};
 }

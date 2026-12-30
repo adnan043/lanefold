@@ -95,7 +95,7 @@ In `src/server/routes/board-templates.ts`, mounted once in `app.ts`.
 | `GET /board-templates/:id` | members of its workspace | the preview: lists with card counts, label/field/flow counts |
 | `POST /boards/:id/save-template` `{name, description?, cards?, sharePrivate?}` | board admin and workspace member+ | 201 `{item, dropped}`; 409 `template_too_big`, `template_private_board`, `limit_reached`, `workspace_read_only` |
 | `DELETE /board-templates/:id` | its author or a workspace admin | allowed in a read-only workspace (frees room) |
-| `POST /workspaces/:id/boards/from-template` `{name, templateId \| builtin, listNames?, cards?, visibility?}` + `Idempotency-Key` header | workspace member+ | 201 `{board, skipped}`; the same key answers the same board |
+| `POST /workspaces/:id/boards/from-template` `{name, key, templateId \| builtin, listNames?, cards?, visibility?}` | workspace member+ | 201 `{board, skipped}`; `key` (16–64 letters, digits, `-`, `_`; one per attempt, the app's `call()` sends no custom headers) makes it idempotent: the same key answers the same board |
 
 - Guards in order: `validator → withViewer → requireAuth → withDb`, then membership with the workspace **in the
   query** (another workspace's ids answer 404, never 403), the role check (403), the read-only demo admin refused
@@ -137,6 +137,6 @@ social image: no per-template image yet). Words in `src/content/templates.ts`. "
 
 - A template whose lists were all archived saves with no lists; Keep cards then has nothing to keep.
 - A card in a list beyond the template's lists cannot exist (lists are saved first, cards only from saved lists).
-- Retry after a lost answer: the same `Idempotency-Key` gives the same board, never two.
+- Retry after a lost answer: the same `key` gives the same board, never two; the same key with another request is 409 `idempotency_conflict`.
 - A template made on a board whose flows name people: the toast says "N flow actions were left out".
 - The board limit is the plan's open-board count, the same as any new board.

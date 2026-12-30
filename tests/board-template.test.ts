@@ -270,3 +270,18 @@ describe('board template payload: build from a board', () => {
     expect(previewOf(base())).toEqual({description: 'Sprint board', lists: [{name: 'To do', cards: 1}, {name: 'Done', cards: 1}], cards: 2, labels: 1, fields: 2, flows: 1});
   });
 });
+
+describe('board template activity', () => {
+  it('says which template a board came from, and only on that kind of row', async () => {
+    const {shapeBoardActivity} = await import('../src/server/board-activity');
+    const {activitySentence} = await import('../src/app/boards/activity-logic');
+    const row = {
+      id: '1', kind: 'board.from_template', created_at: TODAY, actor_name: 'Ana', flow_name: null, card_id: null, card_title: null, from_name: null, to_name: null, list_name: null,
+      label_name: null, field_name: null, person_name: null, meta_name: 'Team sprint', meta_count: null, bulk_action: null, from_board: null, to_board: null,
+    };
+    const item = shapeBoardActivity(row, 3);
+    expect(item.template).toBe('Team sprint');
+    expect(activitySentence(item)).toEqual({key: 'ba.board.fromTemplate', slots: [], vars: {template: 'Team sprint'}});
+    expect('template' in shapeBoardActivity({...row, kind: 'board.created'}, 3)).toBe(false);
+  });
+});
