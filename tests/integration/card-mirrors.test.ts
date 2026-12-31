@@ -214,6 +214,20 @@ describe.skipIf(!DATABASE_URL)('mirror cards (integration, real Postgres)', () =
     expect((await gus.delete(`/site-api/mirrors/${id}`)).status).toBe(200);
   });
 
+  it('a read-only seat on a PRIVATE source may not mirror its card out, even to a board it writes (AUTHZ-01)', async () => {
+    // Source board private; cat is seated on it as a VIEWER (reads, cannot write), but is a full member of
+    // the target board B. Mirroring would re-expose the private card to B's members, so it must be refused —
+    // exactly as moving/copying it is (card-move-board.ts). A writer on the source (the owner) still may.
+    expect((await ann.request('PATCH', `/site-api/boards/${boardA}`, {visibility: 'private'})).status).toBe(200);
+    await db.boardMember.create({data: {boardId: boardA, userId: catId, workspaceId: wsA, role: 'viewer'}});
+    expect((await cat.get(`/site-api/boards/${boardA}`)).status).toBe(200); // cat can READ the private source
+    const leak = await mirror(cat); // ...but not re-share it
+    expect(leak.status).toBe(403);
+    expect(leak.json.error).toBe('forbidden');
+    expect(await mirrorIds()).toEqual([]); // nothing leaked
+    expect((await mirror(ann)).status).toBe(201); // a writer on the source still may
+  });
+
   it('refuses the read-only demo admin on create, move and remove (D11)', async () => {
     await mirror(ann);
     const [id] = await mirrorIds();
