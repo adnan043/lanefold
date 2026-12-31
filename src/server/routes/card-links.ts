@@ -115,6 +115,12 @@ export const cardLinkRoutes = new Hono()
     // An archived card, or a card of an archived board, is not offered to other boards.
     if (ctx.card.archivedAt) return notFound(c, 'card');
     if (ctx.access.archived) return c.json(problem('board_archived', 'This board is archived.'), 409);
+    // A private board's (or an Inbox's) card may be shown on another board only by someone who may WRITE it at the
+    // source, exactly as moving or copying it requires (card-move-board.ts): a read-only seat must not re-expose
+    // private content to a board whose members were never granted access to it.
+    if ((ctx.access.visibility === 'private' || ctx.inboxOf !== null) && boardId !== ctx.boardId && !ctx.access.canWrite) {
+      return c.json(problem('forbidden', 'You do not have access to this.'), 403);
+    }
     if (boardRefused(target)) return c.json(target.body, target.status);
     if (target.access.workspaceId !== ctx.workspaceId) return notFound(c, 'board');
     if (target.boardId === ctx.boardId) {
